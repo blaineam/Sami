@@ -1,6 +1,10 @@
 import SwiftUI
 import Photos
 
+#if os(iOS)
+import UIKit
+#endif
+
 /// Global application state using the Observation framework
 @Observable
 final class AppState {
@@ -128,6 +132,11 @@ final class AppState {
         if case .completed = status {
             runningTaskId = nil
             isOptimizing = false
+
+            // Re-enable idle timer
+            #if os(iOS)
+            UIApplication.shared.isIdleTimerDisabled = false
+            #endif
         }
     }
 
@@ -163,11 +172,21 @@ final class AppState {
         optimizationProgress = progress
         taskStatuses[taskId] = .running(progress: progress)
         taskCompletedResults[taskId] = []
+
+        // Prevent device from sleeping during optimization
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = true
+        #endif
     }
 
     func startOptimization(totalItems: Int, totalBytes: Int64) {
         isOptimizing = true
         optimizationProgress = OptimizationProgress(totalItems: totalItems, totalBytes: totalBytes)
+
+        // Prevent device from sleeping during optimization
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = true
+        #endif
     }
 
     func updateCurrentItemProgress(assetId: String, fileName: String, phase: ProcessingPhase, progress: Double) {
@@ -214,6 +233,11 @@ final class AppState {
         optimizationProgress.currentItem = nil
         currentOptimizationAsset = nil
 
+        // Re-enable idle timer
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
+
         if let taskId = runningTaskId {
             let results = taskCompletedResults[taskId] ?? []
             let summary = OptimizationSummary(
@@ -251,6 +275,11 @@ final class AppState {
         }
         optimizationProgress = OptimizationProgress()
         currentOptimizationAsset = nil
+
+        // Re-enable idle timer
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
     }
 }
 

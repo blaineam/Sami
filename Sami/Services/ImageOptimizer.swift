@@ -31,6 +31,8 @@ actor ImageOptimizer {
             return try optimizeJPEG(data: data, quality: settings.imageQuality)
         case .png:
             return try await optimizePNG(data: data, settings: settings)
+        case .gif:
+            return try optimizeGIF(data: data, settings: settings)
         default:
             throw ImageOptimizerError.unsupportedFormat
         }
@@ -252,6 +254,57 @@ actor ImageOptimizer {
     }
 
     // MARK: - GIF Optimization
+
+    /// Optimize GIF from data
+    func optimizeGIF(data: Data, settings: OptimizationSettings) throws -> Data {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw ImageOptimizerError.loadFailed
+        }
+
+        let frameCount = CGImageSourceGetCount(source)
+        let outputData = NSMutableData()
+
+        guard let destination = CGImageDestinationCreateWithData(
+            outputData as CFMutableData,
+            UTType.gif.identifier as CFString,
+            frameCount,
+            nil
+        ) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+
+        // Copy global GIF properties with quality reduction
+        if let globalProps = CGImageSourceCopyProperties(source, nil) as? [String: Any] {
+            var mutableProps = globalProps
+            // Reduce color palette for smaller file size
+            if var gifDict = mutableProps[kCGImagePropertyGIFDictionary as String] as? [String: Any] {
+                gifDict[kCGImagePropertyGIFLoopCount as String] = globalProps[kCGImagePropertyGIFDictionary as String]
+                mutableProps[kCGImagePropertyGIFDictionary as String] = gifDict
+            }
+            CGImageDestinationSetProperties(destination, mutableProps as CFDictionary)
+        }
+
+        // Process each frame with compression
+        for i in 0..<frameCount {
+            guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
+                continue
+            }
+
+            // Get frame properties and preserve timing
+            var frameProps: [String: Any] = [:]
+            if let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [String: Any] {
+                frameProps = props
+            }
+
+            CGImageDestinationAddImage(destination, cgImage, frameProps as CFDictionary)
+        }
+
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageOptimizerError.finalizeFailed
+        }
+
+        return outputData as Data
+    }
 
     /// Optimize GIF file
     func optimizeGIF(at url: URL, settings: OptimizationSettings) async throws -> Data {

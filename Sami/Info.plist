@@ -4,7 +4,7 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.blainemiller..sami.optimize</string>
+		<string>com.blainemiller.sami.optimize</string>
 		<string>com.blainemiller.sami.refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>

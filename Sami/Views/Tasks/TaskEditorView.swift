@@ -19,6 +19,7 @@ struct TaskEditorView: View {
     @State private var expandedImageAdvanced = false
     @State private var expandedVideoAdvanced = false
     @State private var expandedAutomation = false
+    @State private var expandedNotifications = false
 
     // MARK: - Form State
 
@@ -79,6 +80,10 @@ struct TaskEditorView: View {
     @State private var runWhenCharging: Bool = true
     @State private var runOnWiFi: Bool = true
 
+    // Notifications
+    @State private var notifyOnSuccess: Bool = true
+    @State private var notifyOnFailure: Bool = true
+
     init(task: TaskDefinition?, onSave: @escaping (TaskDefinition) -> Void) {
         self.existingTask = task
         self.onSave = onSave
@@ -125,6 +130,9 @@ struct TaskEditorView: View {
                 _runWhenCharging = State(initialValue: automation.runWhenCharging)
                 _runOnWiFi = State(initialValue: automation.runOnWiFi)
             }
+
+            _notifyOnSuccess = State(initialValue: task.notifyOnSuccess)
+            _notifyOnFailure = State(initialValue: task.notifyOnFailure)
         }
     }
 
@@ -496,7 +504,6 @@ struct TaskEditorView: View {
                                     Text(format.rawValue).tag(format)
                                 }
                             }
-                            Toggle("Preserve HDR", isOn: $preserveImageHDR)
                         }
                         .padding(.vertical, 8)
                     }
@@ -512,7 +519,7 @@ struct TaskEditorView: View {
                             Text("Codec")
                                 .frame(width: 120, alignment: .leading)
                             Picker("Codec", selection: $videoCodec) {
-                                ForEach(VideoCodec.allCases) { codec in
+                                ForEach(VideoCodec.availableCases) { codec in
                                     HStack {
                                         Image(systemName: codec.icon)
                                         Text(codec.rawValue)
@@ -683,6 +690,23 @@ struct TaskEditorView: View {
                             Toggle("Only When Charging", isOn: $runWhenCharging)
                             Toggle("Only on Wi-Fi", isOn: $runOnWiFi)
                         }
+                    }
+                    .padding(.vertical, 8)
+                }
+
+                // Notifications Section
+                expandableSection(
+                    title: "Notifications",
+                    icon: "bell.badge",
+                    isExpanded: $expandedNotifications
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle("Notify on Success", isOn: $notifyOnSuccess)
+                        Toggle("Notify on Failure", isOn: $notifyOnFailure)
+
+                        Text("Receive notifications when this task completes. Choose whether to be notified on successful optimization, failures, or both.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 8)
                 }
@@ -980,6 +1004,10 @@ struct TaskEditorView: View {
         } else {
             task.automationRules = nil
         }
+
+        // Notifications
+        task.notifyOnSuccess = notifyOnSuccess
+        task.notifyOnFailure = notifyOnFailure
 
         onSave(task)
         dismiss()

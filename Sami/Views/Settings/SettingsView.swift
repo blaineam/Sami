@@ -116,7 +116,7 @@ struct SettingsView: View {
                         title: "Image Compression",
                         icon: "photo",
                         isExpanded: $isImageCompressionExpanded,
-                        summary: "Quality: \(Int(appState.settings.imageQuality * 100))%, HDR: \(appState.settings.preserveImageHDR ? "On" : "Off")"
+                        summary: "Quality: \(Int(appState.settings.imageQuality * 100))%"
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Configure how images are compressed. Higher quality means larger file sizes.")
@@ -168,11 +168,6 @@ struct SettingsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-
-                            Toggle("Preserve HDR", isOn: Binding(
-                                get: { appState.settings.preserveImageHDR },
-                                set: { appState.settings.preserveImageHDR = $0; saveSettings() }
-                            ))
                         }
                     }
 
@@ -585,6 +580,11 @@ struct SettingsView: View {
 
     private func loadStatistics() {
         Task {
+            // Trigger iCloud sync to get latest stats from other devices
+            _ = await MainActor.run {
+                NSUbiquitousKeyValueStore.default.synchronize()
+            }
+
             let store = OptimizedAssetStore(modelContainer: modelContext.container)
             do {
                 let stats = try await store.getStatistics()

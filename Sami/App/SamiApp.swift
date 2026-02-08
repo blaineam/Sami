@@ -106,7 +106,7 @@ struct SamiApp: App {
     }
 
     func scheduleBackgroundOptimization() {
-        let request = BGProcessingTaskRequest(identifier: "com.sami.optimize")
+        let request = BGProcessingTaskRequest(identifier: "com.blainemiller.sami.optimize")
         request.requiresNetworkConnectivity = false
         request.requiresExternalPower = true
 
@@ -118,7 +118,7 @@ struct SamiApp: App {
     }
 
     func scheduleAppRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: "com.sami.refresh")
+        let request = BGAppRefreshTaskRequest(identifier: "com.blainemiller.sami.refresh")
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60) // 15 minutes
 
         do {

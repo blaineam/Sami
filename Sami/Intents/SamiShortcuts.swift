@@ -1,343 +1,112 @@
 import AppIntents
 import SwiftUI
 import SwiftData
+import Photos
 
 // MARK: - App Shortcuts Provider
 
 struct SamiShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: OptimizeLibraryIntent(),
+            intent: RunTaskIntent(),
             phrases: [
+                "Run \(.applicationName) task",
                 "Optimize photos with \(.applicationName)",
-                "Compress photos in \(.applicationName)",
-                "Free up space with \(.applicationName)"
+                "Compress photos in \(.applicationName)"
             ],
-            shortTitle: "Optimize Photos",
-            systemImageName: "photo.stack"
-        )
-
-        AppShortcut(
-            intent: AnalyzeLibraryIntent(),
-            phrases: [
-                "Analyze photos with \(.applicationName)",
-                "Check photo storage with \(.applicationName)",
-                "How much space can \(.applicationName) save"
-            ],
-            shortTitle: "Analyze Library",
-            systemImageName: "chart.bar"
+            shortTitle: "Run Task",
+            systemImageName: "play.circle.fill"
         )
     }
 }
 
-// MARK: - Time Window Enum for Intents
+// MARK: - Task Entity for Shortcuts
 
-enum TimeWindowEnum: String, AppEnum {
-    case oneWeek = "1 Week"
-    case twoWeeks = "2 Weeks"
-    case oneMonth = "1 Month"
-    case threeMonths = "3 Months"
-    case sixMonths = "6 Months"
-    case oneYear = "1 Year"
-
+struct TaskEntity: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation {
-        TypeDisplayRepresentation(name: "Time Window")
+        TypeDisplayRepresentation(name: "Task")
     }
 
-    static var caseDisplayRepresentations: [TimeWindowEnum: DisplayRepresentation] {
-        [
-            .oneWeek: "1 Week",
-            .twoWeeks: "2 Weeks",
-            .oneMonth: "1 Month",
-            .threeMonths: "3 Months",
-            .sixMonths: "6 Months",
-            .oneYear: "1 Year"
-        ]
+    static var defaultQuery = TaskQuery()
+
+    var id: String
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
     }
 
-    var toTimeWindow: TimeWindow {
-        switch self {
-        case .oneWeek: return .oneWeek
-        case .twoWeeks: return .twoWeeks
-        case .oneMonth: return .oneMonth
-        case .threeMonths: return .threeMonths
-        case .sixMonths: return .sixMonths
-        case .oneYear: return .oneYear
-        }
+    var name: String
+    var taskDefinition: TaskDefinition
+}
+
+struct TaskQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [TaskEntity] {
+        let tasks = TaskDefinition.loadAll()
+        return tasks
+            .filter { identifiers.contains($0.id.uuidString) }
+            .map { TaskEntity(id: $0.id.uuidString, name: $0.name, taskDefinition: $0) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [TaskEntity] {
+        let tasks = TaskDefinition.loadAll().filter { $0.isEnabled }
+        return tasks.map { TaskEntity(id: $0.id.uuidString, name: $0.name, taskDefinition: $0) }
+    }
+
+    func defaultResult() async -> TaskEntity? {
+        try? await suggestedEntities().first
     }
 }
 
-// MARK: - Optimize Library Intent
+// MARK: - Run Task Intent
 
-struct OptimizeLibraryIntent: AppIntent {
-    static var title: LocalizedStringResource = "Optimize Photo Library"
-    static var description = IntentDescription("Compress large photos and videos to save storage space")
+struct RunTaskIntent: AppIntent {
+    static var title: LocalizedStringResource = "Run Sami Task"
+    static var description = IntentDescription("Run a configured optimization task from Sami")
 
-    @Parameter(title: "Time Window", default: .oneMonth)
-    var timeWindow: TimeWindowEnum
-
-    @Parameter(title: "Include Videos", default: true)
-    var includeVideos: Bool
-
-    @Parameter(title: "Dry Run (Analysis Only)", default: false)
-    var dryRun: Bool
+    @Parameter(title: "Task")
+    var task: TaskEntity?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Optimize media older than \(\.$timeWindow)") {
-            \.$includeVideos
-            \.$dryRun
-        }
+        Summary("Run \(\.$task)")
     }
 
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        var settings = await MainActor.run { OptimizationSettings.load() }
-        settings.timeWindow = timeWindow.toTimeWindow
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        guard let taskEntity = task else {
+            return .result(value: "No task selected", dialog: "Please select a task to run")
+        }
 
-        let photosService = PhotosService()
-        let store = try await createStore()
-        let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
+        let taskDef = taskEntity.taskDefinition
 
-        let assets = try await photosService.fetchOptimizableAssets(
-            settings: settings,
-            optimizedIdentifiers: optimizedIdentifiers
+        // Only support Photos Library tasks for now (folder tasks need UI)
+        guard case .photosLibrary = taskDef.sourceType else {
+            return .result(
+                value: "Task type not supported in Shortcuts",
+                dialog: "This task requires the Sami app to run. Only Photos Library tasks can be run from Shortcuts."
+            )
+        }
+
+        // Queue the task for background processing and return immediately
+        // Don't fetch assets here - that happens in the app to avoid timeout
+        await MainActor.run {
+            ShortcutTaskQueue.shared.enqueueTask(
+                taskId: taskDef.id,
+                taskName: taskDef.name,
+                estimatedItemCount: 0  // Unknown until app processes it
+            )
+        }
+
+        // Schedule background task to process it
+        #if os(iOS)
+        BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+        #endif
+
+        let message = "Queued '\(taskDef.name)' for processing. Task will run when the app is active or in background."
+
+        return .result(
+            value: message,
+            dialog: IntentDialog(stringLiteral: message)
         )
-
-        // Filter videos if needed
-        let filteredAssets = includeVideos ? assets : assets.filter { $0.isImage }
-
-        if filteredAssets.isEmpty {
-            return .result(value: "No media found to optimize")
-        }
-
-        if dryRun {
-            // Just analyze
-            let totalSize = filteredAssets.reduce(0) { $0 + $1.fileSize }
-            let estimatedSavings = Int64(Double(totalSize) * 0.4) // Rough estimate
-            let formattedSavings = ByteCountFormatter.string(fromByteCount: estimatedSavings, countStyle: .file)
-            return .result(value: "Found \(filteredAssets.count) items. Estimated savings: \(formattedSavings)")
-        }
-
-        // Perform optimization
-        let imageOptimizer = ImageOptimizer()
-        let videoOptimizer = VideoOptimizer()
-
-        var successCount = 0
-        var totalSaved: Int64 = 0
-
-        for asset in filteredAssets {
-            do {
-                if asset.isImage {
-                    let (data, _) = try await photosService.requestImageData(for: asset.phAsset)
-                    let optimizedData = try await imageOptimizer.optimizeImage(
-                        data: data,
-                        sourceType: asset.resourceType,
-                        settings: settings
-                    )
-                    try await photosService.replaceAsset(asset.phAsset, withImageData: optimizedData)
-                    totalSaved += asset.fileSize - Int64(optimizedData.count)
-
-                    try await store.recordOptimization(
-                        assetIdentifier: asset.id,
-                        originalSize: asset.fileSize,
-                        optimizedSize: Int64(optimizedData.count),
-                        compressionType: asset.resourceType
-                    )
-
-                } else if asset.isVideo && includeVideos {
-                    let videoURL = try await photosService.requestVideoURL(for: asset.phAsset)
-                    let outputDir = FileManager.default.temporaryDirectory
-                    let optimizedURL = try await videoOptimizer.optimizeVideo(
-                        at: videoURL,
-                        settings: settings,
-                        outputDirectory: outputDir
-                    )
-
-                    let optimizedSize = try FileManager.default.attributesOfItem(atPath: optimizedURL.path)[.size] as? Int64 ?? 0
-                    try await photosService.replaceAsset(asset.phAsset, withVideoURL: optimizedURL)
-                    totalSaved += asset.fileSize - optimizedSize
-
-                    try await store.recordOptimization(
-                        assetIdentifier: asset.id,
-                        originalSize: asset.fileSize,
-                        optimizedSize: optimizedSize,
-                        compressionType: .video
-                    )
-
-                    try? FileManager.default.removeItem(at: optimizedURL)
-                }
-
-                successCount += 1
-            } catch {
-                // Continue with next asset
-                print("Failed to optimize asset: \(error)")
-            }
-        }
-
-        let formattedSaved = ByteCountFormatter.string(fromByteCount: totalSaved, countStyle: .file)
-        return .result(value: "Optimized \(successCount) items. Saved \(formattedSaved)")
-    }
-
-    private func createStore() async throws -> OptimizedAssetStore {
-        let schema = Schema([OptimizedAssetRecord.self])
-        let config = ModelConfiguration(schema: schema)
-        let container = try ModelContainer(for: schema, configurations: [config])
-        return OptimizedAssetStore(modelContainer: container)
-    }
-}
-
-// MARK: - Analyze Library Intent
-
-struct AnalyzeLibraryIntent: AppIntent {
-    static var title: LocalizedStringResource = "Analyze Photo Library"
-    static var description = IntentDescription("Check how much storage space can be saved by optimizing media")
-
-    @Parameter(title: "Time Window", default: .oneMonth)
-    var timeWindow: TimeWindowEnum
-
-    @Parameter(title: "Include Videos", default: true)
-    var includeVideos: Bool
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("Analyze media older than \(\.$timeWindow)") {
-            \.$includeVideos
-        }
-    }
-
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        var settings = await MainActor.run { OptimizationSettings.load() }
-        settings.timeWindow = timeWindow.toTimeWindow
-
-        let photosService = PhotosService()
-        let store = try await createStore()
-        let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
-
-        let assets = try await photosService.fetchOptimizableAssets(
-            settings: settings,
-            optimizedIdentifiers: optimizedIdentifiers
-        )
-
-        let filteredAssets = includeVideos ? assets : assets.filter { $0.isImage }
-
-        if filteredAssets.isEmpty {
-            return .result(value: "No media found that can be optimized")
-        }
-
-        let totalSize = filteredAssets.reduce(0) { $0 + $1.fileSize }
-        let imageCount = filteredAssets.filter { $0.isImage }.count
-        let videoCount = filteredAssets.filter { $0.isVideo }.count
-
-        // Estimate savings
-        var estimatedSavings: Int64 = 0
-        for asset in filteredAssets {
-            switch asset.resourceType {
-            case .raw:
-                estimatedSavings += Int64(Double(asset.fileSize) * 0.85)
-            case .jpeg:
-                estimatedSavings += Int64(Double(asset.fileSize) * 0.3)
-            case .png:
-                estimatedSavings += Int64(Double(asset.fileSize) * 0.6)
-            case .gif:
-                estimatedSavings += Int64(Double(asset.fileSize) * 0.4)
-            case .video:
-                estimatedSavings += Int64(Double(asset.fileSize) * 0.5)
-            default:
-                break
-            }
-        }
-
-        let formattedSize = ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)
-        let formattedSavings = ByteCountFormatter.string(fromByteCount: estimatedSavings, countStyle: .file)
-
-        var summary = "Found \(filteredAssets.count) items (\(formattedSize))"
-        if imageCount > 0 { summary += "\n• \(imageCount) images" }
-        if videoCount > 0 { summary += "\n• \(videoCount) videos" }
-        summary += "\nEstimated savings: \(formattedSavings)"
-
-        return .result(value: summary)
-    }
-
-    private func createStore() async throws -> OptimizedAssetStore {
-        let schema = Schema([OptimizedAssetRecord.self])
-        let config = ModelConfiguration(schema: schema)
-        let container = try ModelContainer(for: schema, configurations: [config])
-        return OptimizedAssetStore(modelContainer: container)
-    }
-}
-
-// MARK: - Optimize Folder Intent
-
-struct OptimizeFolderIntent: AppIntent {
-    static var title: LocalizedStringResource = "Optimize Folder"
-    static var description = IntentDescription("Compress media files in a selected folder")
-
-    @Parameter(title: "Folder")
-    var folder: IntentFile?
-
-    @Parameter(title: "Dry Run (Analysis Only)", default: false)
-    var dryRun: Bool
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("Optimize media in \(\.$folder)") {
-            \.$dryRun
-        }
-    }
-
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        guard let folder = folder, let url = folder.fileURL else {
-            return .result(value: "No folder selected")
-        }
-
-        let settings = await MainActor.run { OptimizationSettings.load() }
-        let folderService = FolderService()
-
-        let assets = try await folderService.scanFolder(
-            at: url,
-            settings: settings,
-            optimizedPaths: []
-        )
-
-        if assets.isEmpty {
-            return .result(value: "No optimizable files found in folder")
-        }
-
-        let totalSize = assets.reduce(0) { $0 + $1.fileSize }
-
-        if dryRun {
-            let formattedSize = ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)
-            let estimatedSavings = Int64(Double(totalSize) * 0.4)
-            let formattedSavings = ByteCountFormatter.string(fromByteCount: estimatedSavings, countStyle: .file)
-            return .result(value: "Found \(assets.count) files (\(formattedSize)). Estimated savings: \(formattedSavings)")
-        }
-
-        // Perform optimization
-        let imageOptimizer = ImageOptimizer()
-        let videoOptimizer = VideoOptimizer()
-        let pdfOptimizer = PDFOptimizer()
-
-        var successCount = 0
-        var totalSaved: Int64 = 0
-
-        for asset in assets {
-            do {
-                let result = try await folderService.optimizeFileInPlace(
-                    at: asset.url,
-                    settings: settings,
-                    imageOptimizer: imageOptimizer,
-                    videoOptimizer: videoOptimizer,
-                    pdfOptimizer: pdfOptimizer,
-                    backupService: nil
-                )
-
-                if result.success {
-                    successCount += 1
-                    totalSaved += result.bytesSaved
-                }
-            } catch {
-                print("Failed to optimize \(asset.fileName): \(error)")
-            }
-        }
-
-        let formattedSaved = ByteCountFormatter.string(fromByteCount: totalSaved, countStyle: .file)
-        return .result(value: "Optimized \(successCount) files. Saved \(formattedSaved)")
     }
 }

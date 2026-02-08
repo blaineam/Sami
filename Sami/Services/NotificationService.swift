@@ -1,0 +1,144 @@
+import Foundation
+import UserNotifications
+
+/// Service for managing local notifications
+@MainActor
+final class NotificationService {
+    static let shared = NotificationService()
+
+    private init() {}
+
+    // MARK: - Permission
+
+    /// Request notification permission from the user
+    func requestPermission() async -> Bool {
+        do {
+            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            print("📬 Notification permission: \(granted ? "granted" : "denied")")
+            return granted
+        } catch {
+            print("❌ Failed to request notification permission: \(error)")
+            return false
+        }
+    }
+
+    /// Check current notification authorization status
+    func checkAuthorizationStatus() async -> UNAuthorizationStatus {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus
+    }
+
+    // MARK: - Task Completion Notifications
+
+    /// Send notification when a task completes successfully
+    func notifyTaskCompleted(
+        taskName: String,
+        itemsOptimized: Int,
+        spaceSaved: Int64
+    ) async {
+        let content = UNMutableNotificationContent()
+        content.title = "✅ Task Completed"
+        content.body = "\(taskName) optimized \(itemsOptimized) item\(itemsOptimized == 1 ? "" : "s"), saving \(formatBytes(spaceSaved))"
+        content.sound = .default
+        content.badge = 0
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil // Deliver immediately
+        )
+
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            print("📬 Sent task completion notification")
+        } catch {
+            print("❌ Failed to send notification: \(error)")
+        }
+    }
+
+    /// Send notification when a task fails
+    func notifyTaskFailed(
+        taskName: String,
+        error: String
+    ) async {
+        let content = UNMutableNotificationContent()
+        content.title = "⚠️ Task Failed"
+        content.body = "\(taskName) encountered an error: \(error)"
+        content.sound = .default
+        content.badge = 0
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            print("📬 Sent task failure notification")
+        } catch {
+            print("❌ Failed to send notification: \(error)")
+        }
+    }
+
+    /// Send notification when a task is paused due to user interaction
+    func notifyTaskPaused(taskName: String, itemsProcessed: Int, itemsRemaining: Int) async {
+        let content = UNMutableNotificationContent()
+        content.title = "⏸️ Task Paused"
+        content.body = "\(taskName) paused after processing \(itemsProcessed) item\(itemsProcessed == 1 ? "" : "s"). \(itemsRemaining) remaining."
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            print("📬 Sent task paused notification")
+        } catch {
+            print("❌ Failed to send notification: \(error)")
+        }
+    }
+
+    // MARK: - Background Task Notifications
+
+    /// Send notification when background optimization completes
+    func notifyBackgroundOptimizationCompleted(itemsOptimized: Int, spaceSaved: Int64) async {
+        let content = UNMutableNotificationContent()
+        content.title = "🌙 Background Optimization Complete"
+        content.body = "Optimized \(itemsOptimized) item\(itemsOptimized == 1 ? "" : "s") while you were away, saving \(formatBytes(spaceSaved))"
+        content.sound = .default
+        content.badge = 0
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            print("📬 Sent background optimization notification")
+        } catch {
+            print("❌ Failed to send notification: \(error)")
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    /// Remove all pending notifications
+    func removeAllPendingNotifications() {
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+    }
+
+    /// Remove all delivered notifications
+    func removeAllDeliveredNotifications() {
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
+}

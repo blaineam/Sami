@@ -30,76 +30,81 @@ struct WelcomeView: View {
             .ignoresSafeArea()
 
             // Content overlay
-            VStack(spacing: 0) {
-                Spacer()
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer()
+                        .frame(height: 60)
 
-                // App identity
-                VStack(spacing: 12) {
-                    AppIconView(size: 80)
-                        .shadow(color: .cyan.opacity(0.4), radius: 12)
+                    // App identity
+                    VStack(spacing: 12) {
+                        AppIconView(size: 80)
+                            .shadow(color: .cyan.opacity(0.4), radius: 12)
 
-                    Text("Sami")
-                        .font(.system(size: 42, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        Text("Sami")
+                            .font(.system(size: 42, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
 
-                    Text("Smart media optimization")
-                        .font(.title3)
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                .opacity(contentAppeared ? 1 : 0)
-                .offset(y: contentAppeared ? 0 : 20)
-
-                Spacer()
-
-                // Feature highlights
-                VStack(spacing: 12) {
-                    FeatureRow(
-                        icon: "photo.stack",
-                        title: "Optimize Photos",
-                        description: "Compress RAW, JPEG, PNG while preserving quality"
-                    )
-                    FeatureRow(
-                        icon: "video",
-                        title: "Compress Videos",
-                        description: "Re-encode with H.265, control bitrate and frame rate"
-                    )
-                    FeatureRow(
-                        icon: "internaldrive",
-                        title: "Save Space",
-                        description: "Reclaim gigabytes from your photo library"
-                    )
-                    FeatureRow(
-                        icon: "clock.arrow.circlepath",
-                        title: "Automate",
-                        description: "Schedule tasks to run automatically"
-                    )
-                }
-                .padding(.horizontal, 32)
-                .opacity(contentAppeared ? 1 : 0)
-                .offset(y: contentAppeared ? 0 : 30)
-
-                Spacer()
-                    .frame(height: 32)
-
-                // Get started button
-                Button {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        appState.completeWelcome()
+                        Text("Smart media optimization")
+                            .font(.title3)
+                            .foregroundStyle(.white.opacity(0.6))
                     }
-                } label: {
-                    Text("Get Started")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.25), lineWidth: 1))
+                    .opacity(contentAppeared ? 1 : 0)
+                    .offset(y: contentAppeared ? 0 : 20)
+
+                    Spacer()
+                        .frame(height: 60)
+
+                    // Feature highlights
+                    VStack(spacing: 12) {
+                        FeatureRow(
+                            icon: "photo.stack",
+                            title: "Optimize Photos",
+                            description: "Compress RAW, JPEG, PNG while preserving quality"
+                        )
+                        FeatureRow(
+                            icon: "video",
+                            title: "Compress Videos",
+                            description: "Re-encode with H.265, control bitrate and frame rate"
+                        )
+                        FeatureRow(
+                            icon: "internaldrive",
+                            title: "Save Space",
+                            description: "Reclaim gigabytes from your photo library"
+                        )
+                        FeatureRow(
+                            icon: "clock.arrow.circlepath",
+                            title: "Automate",
+                            description: "Schedule tasks to run automatically"
+                        )
+                    }
+                    .padding(.horizontal, 32)
+                    .opacity(contentAppeared ? 1 : 0)
+                    .offset(y: contentAppeared ? 0 : 30)
+
+                    Spacer()
+                        .frame(height: 32)
+
+                    // Get started button
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            appState.completeWelcome()
+                        }
+                    } label: {
+                        Text("Get Started")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.25), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 40)
+                    .padding(.bottom, 60)
+                    .opacity(contentAppeared ? 1 : 0)
+                    .offset(y: contentAppeared ? 0 : 20)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 40)
-                .padding(.bottom, 60)
-                .opacity(contentAppeared ? 1 : 0)
-                .offset(y: contentAppeared ? 0 : 20)
             }
+            .scrollIndicators(.hidden)
         }
         .onAppear {
             withAnimation(.easeOut(duration: 0.8).delay(0.3)) {

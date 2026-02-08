@@ -210,6 +210,11 @@ enum VideoCodec: String, Codable, CaseIterable, Identifiable, Sendable {
         case .av1: return "sparkles"
         }
     }
+
+    /// Available codecs for UI selection (excludes AV1 - not production ready)
+    static var availableCases: [VideoCodec] {
+        [.h264, .hevc]
+    }
 }
 
 // MARK: - Max Frame Rate
