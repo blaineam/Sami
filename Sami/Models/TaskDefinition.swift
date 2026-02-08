@@ -31,6 +31,10 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     // MARK: - Preview Behavior
     var requirePreviewBeforeOptimization: Bool
 
+    // MARK: - Notifications
+    var notifyOnSuccess: Bool
+    var notifyOnFailure: Bool
+
     // MARK: - Last Run Summary (non-persisted convenience, populated at runtime)
     var lastRunSummary: OptimizationSummary?
 
@@ -48,6 +52,62 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.mediaTypeFilter = MediaTypeFilter()
         self.optimizationConfig = TaskOptimizationConfig()
         self.requirePreviewBeforeOptimization = true
+        self.notifyOnSuccess = true
+        self.notifyOnFailure = true
+    }
+
+    // MARK: - Backwards Compatibility
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, description, createdDate, lastRunDate, isEnabled
+        case sourceType, albumRules, mediaTypeFilter, optimizationConfig
+        case automationRules, requirePreviewBeforeOptimization
+        case notifyOnSuccess, notifyOnFailure
+        case sendCompletionNotifications // Old property for migration
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        createdDate = try container.decode(Date.self, forKey: .createdDate)
+        lastRunDate = try container.decodeIfPresent(Date.self, forKey: .lastRunDate)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        sourceType = try container.decode(TaskSourceType.self, forKey: .sourceType)
+        albumRules = try container.decode([AlbumRule].self, forKey: .albumRules)
+        mediaTypeFilter = try container.decode(MediaTypeFilter.self, forKey: .mediaTypeFilter)
+        optimizationConfig = try container.decode(TaskOptimizationConfig.self, forKey: .optimizationConfig)
+        automationRules = try container.decodeIfPresent(AutomationRules.self, forKey: .automationRules)
+        requirePreviewBeforeOptimization = try container.decode(Bool.self, forKey: .requirePreviewBeforeOptimization)
+
+        // Migrate old notification setting if present
+        if let oldSetting = try? container.decode(Bool.self, forKey: .sendCompletionNotifications) {
+            notifyOnSuccess = oldSetting
+            notifyOnFailure = oldSetting
+        } else {
+            notifyOnSuccess = try container.decodeIfPresent(Bool.self, forKey: .notifyOnSuccess) ?? true
+            notifyOnFailure = try container.decodeIfPresent(Bool.self, forKey: .notifyOnFailure) ?? true
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(description, forKey: .description)
+        try container.encode(createdDate, forKey: .createdDate)
+        try container.encodeIfPresent(lastRunDate, forKey: .lastRunDate)
+        try container.encode(isEnabled, forKey: .isEnabled)
+        try container.encode(sourceType, forKey: .sourceType)
+        try container.encode(albumRules, forKey: .albumRules)
+        try container.encode(mediaTypeFilter, forKey: .mediaTypeFilter)
+        try container.encode(optimizationConfig, forKey: .optimizationConfig)
+        try container.encodeIfPresent(automationRules, forKey: .automationRules)
+        try container.encode(requirePreviewBeforeOptimization, forKey: .requirePreviewBeforeOptimization)
+        try container.encode(notifyOnSuccess, forKey: .notifyOnSuccess)
+        try container.encode(notifyOnFailure, forKey: .notifyOnFailure)
+        // Don't encode sendCompletionNotifications - it's deprecated
     }
 
     // MARK: - Persistence

@@ -8,6 +8,7 @@ struct QuickTaskView: View {
 
     @State private var isProcessing = false
     @State private var completedFiles: [URL] = []
+    @State private var skippedFiles: [URL] = []
     @State private var totalSavings: Int64 = 0
     @State private var showingExport = false
 
@@ -180,15 +181,12 @@ struct QuickTaskView: View {
         }
         .padding()
         .frame(maxWidth: 500)
-        #if os(iOS)
-        .glassEffect(.regular)
-        #else
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        #endif
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .padding()
         .sheet(isPresented: $showingExport) {
             ExportCompletionView(
                 completedFiles: completedFiles,
+                skippedFiles: skippedFiles,
                 totalSavings: totalSavings,
                 onDismiss: {
                     showingExport = false
@@ -196,6 +194,7 @@ struct QuickTaskView: View {
                     appState.temporaryTask = nil
                     appState.temporaryFiles.removeAll()
                     completedFiles.removeAll()
+                    skippedFiles.removeAll()
                 }
             )
         }
@@ -206,6 +205,7 @@ struct QuickTaskView: View {
     private func optimizeFiles() async {
         isProcessing = true
         completedFiles.removeAll()
+        skippedFiles.removeAll()
         totalSavings = 0
 
         print("🚀 Starting quick optimization for \(appState.temporaryFiles.count) files")
@@ -256,6 +256,8 @@ struct QuickTaskView: View {
                         try optimizedData.write(to: fileURL)
                     } else {
                         print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")
+                        skippedFiles.append(fileURL)
+                        continue  // Skip - already optimized
                     }
 
                 } else if ["mov", "mp4", "m4v"].contains(pathExtension) {
@@ -277,11 +279,23 @@ struct QuickTaskView: View {
                         } else {
                             print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedSize), countStyle: .file))) >= original, skipping")
                             try? FileManager.default.removeItem(at: outputURL)
+                            skippedFiles.append(fileURL)
+                            continue  // Skip - already optimized
                         }
                     }
 
                 } else if pathExtension == "pdf" {
-                    try await pdfOptimizer.optimizePDF(at: fileURL, quality: settings.pdfImageQuality)
+                    let data = try Data(contentsOf: fileURL)
+                    let optimizedData = try await pdfOptimizer.optimizePDF(data: data, quality: settings.pdfImageQuality)
+
+                    // Only write if smaller than original
+                    if optimizedData.count < originalSize {
+                        try optimizedData.write(to: fileURL)
+                    } else {
+                        print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")
+                        skippedFiles.append(fileURL)
+                        continue  // Skip - already optimized
+                    }
 
                 } else {
                     print("⚠️ Unsupported file type: \(pathExtension)")
@@ -307,11 +321,13 @@ struct QuickTaskView: View {
 
         // Show completion or export
         await MainActor.run {
-            if !completedFiles.isEmpty {
+            if !completedFiles.isEmpty || !skippedFiles.isEmpty {
                 showingExport = true
 
                 // Request review if appropriate (after successful optimizations)
-                AppStoreRatingManager.shared.requestReviewIfAppropriate()
+                if !completedFiles.isEmpty {
+                    AppStoreRatingManager.shared.requestReviewIfAppropriate()
+                }
             } else {
                 appState.showingQuickTask = false
                 appState.temporaryTask = nil
@@ -325,6 +341,7 @@ struct QuickTaskView: View {
 
 struct ExportCompletionView: View {
     let completedFiles: [URL]
+    let skippedFiles: [URL]
     let totalSavings: Int64
     let onDismiss: () -> Void
 
@@ -334,44 +351,77 @@ struct ExportCompletionView: View {
         NavigationStack {
             VStack(spacing: 20) {
                 // Success icon
-                Image(systemName: "checkmark.circle.fill")
+                Image(systemName: completedFiles.isEmpty ? "info.circle.fill" : "checkmark.circle.fill")
                     .font(.system(size: 60))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(completedFiles.isEmpty ? .blue : .green)
 
                 // Summary
                 VStack(spacing: 8) {
-                    Text("Optimization Complete!")
+                    Text(completedFiles.isEmpty ? "Already Optimized" : "Optimization Complete!")
                         .font(.title2.bold())
 
-                    Text("Optimized \(completedFiles.count) file\(completedFiles.count == 1 ? "" : "s")")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    if !completedFiles.isEmpty {
+                        Text("Optimized \(completedFiles.count) file\(completedFiles.count == 1 ? "" : "s")")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
 
-                    Text("Saved \(ByteCountFormatter.string(fromByteCount: totalSavings, countStyle: .file))")
-                        .font(.headline)
-                        .foregroundStyle(.green)
+                        Text("Saved \(ByteCountFormatter.string(fromByteCount: totalSavings, countStyle: .file))")
+                            .font(.headline)
+                            .foregroundStyle(.green)
+                    }
+
+                    if !skippedFiles.isEmpty {
+                        Text("\(skippedFiles.count) file\(skippedFiles.count == 1 ? "" : "s") already optimized")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Spacer()
 
                 // File list
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Optimized Files:")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if !completedFiles.isEmpty {
+                        Text("Optimized Files:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
 
-                    ForEach(completedFiles, id: \.self) { url in
-                        HStack {
-                            Image(systemName: "doc.fill")
-                                .foregroundStyle(.secondary)
-                            Text(url.lastPathComponent)
-                                .font(.caption)
-                                .lineLimit(1)
-                            Spacer()
+                        ForEach(completedFiles, id: \.self) { url in
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                    .font(.caption)
+                                Text(url.lastPathComponent)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                    }
+
+                    if !skippedFiles.isEmpty {
+                        Text("Already Optimized:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, completedFiles.isEmpty ? 0 : 8)
+
+                        ForEach(skippedFiles, id: \.self) { url in
+                            HStack {
+                                Image(systemName: "info.circle")
+                                    .foregroundStyle(.blue)
+                                    .font(.caption)
+                                Text(url.lastPathComponent)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                        }
                     }
                 }
                 .padding()
@@ -381,13 +431,15 @@ struct ExportCompletionView: View {
 
                 // Actions
                 VStack(spacing: 12) {
-                    Button {
-                        showingShareSheet = true
-                    } label: {
-                        Label("Save Files", systemImage: "square.and.arrow.down")
-                            .frame(maxWidth: .infinity)
+                    if !completedFiles.isEmpty {
+                        Button {
+                            showingShareSheet = true
+                        } label: {
+                            Label("Save Files", systemImage: "square.and.arrow.down")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
 
                     Button("Done") {
                         onDismiss()

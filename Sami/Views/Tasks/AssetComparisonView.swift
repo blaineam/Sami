@@ -194,29 +194,50 @@ struct AssetComparisonView: View {
                     sizeSummary
 
                     // Quality settings (collapsible)
-                    DisclosureGroup("Quality Settings", isExpanded: $showQualitySettings) {
-                        VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showQualitySettings.toggle()
+                            }
+                        } label: {
                             HStack {
-                                Text("Image Quality")
+                                Text("Quality Settings")
                                     .font(.subheadline.weight(.medium))
                                 Spacer()
-                                Text("\(Int(quality * 100))%")
-                                    .font(.subheadline.monospacedDigit())
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(showQualitySettings ? 90 : 0))
                             }
-                            Slider(value: $quality, in: 0.5...1.0, step: 0.05)
-                            HStack {
-                                Text("Smaller").font(.caption2).foregroundStyle(.secondary)
-                                Spacer()
-                                Text("Higher Quality").font(.caption2).foregroundStyle(.secondary)
-                            }
+                            .contentShape(Rectangle())
                         }
-                        .padding(.top, 8)
-                        .onChange(of: quality) { _, _ in
-                            Task { await regenerateOptimized() }
+                        .buttonStyle(.plain)
+                        .padding()
+
+                        if showQualitySettings {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Image Quality")
+                                        .font(.subheadline.weight(.medium))
+                                    Spacer()
+                                    Text("\(Int(quality * 100))%")
+                                        .font(.subheadline.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: $quality, in: 0.5...1.0, step: 0.05)
+                                HStack {
+                                    Text("Smaller").font(.caption2).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text("Higher Quality").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding([.horizontal, .bottom])
+                            .padding(.top, 4)
+                            .onChange(of: quality) { _, _ in
+                                Task { await regenerateOptimized() }
+                            }
                         }
                     }
-                    .padding()
                     .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
                 }
                 .padding()
@@ -352,10 +373,32 @@ struct AssetComparisonView: View {
                     sizeSummary
 
                     // Video settings (collapsible)
-                    DisclosureGroup("Quality Settings", isExpanded: $showQualitySettings) {
-                        videoSettingsControls
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showQualitySettings.toggle()
+                            }
+                        } label: {
+                            HStack {
+                                Text("Quality Settings")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(showQualitySettings ? 90 : 0))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding()
+
+                        if showQualitySettings {
+                            videoSettingsControls
+                                .padding([.horizontal, .bottom])
+                                .padding(.top, 4)
+                        }
                     }
-                    .padding()
                     .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
                 }
                 .padding()
@@ -407,7 +450,6 @@ struct AssetComparisonView: View {
                 .frame(maxWidth: 200)
             }
         }
-        .padding(.top, 8)
         .onChange(of: videoCodec) { _, _ in
             Task { await regenerateOptimizedVideo() }
         }

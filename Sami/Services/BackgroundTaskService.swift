@@ -131,7 +131,7 @@ final class BackgroundTaskService: Sendable {
     #if os(iOS)
     /// Schedule background optimization task
     static func scheduleBackgroundOptimization(requiresExternalPower: Bool = true) {
-        let request = BGProcessingTaskRequest(identifier: "com.sami.optimize")
+        let request = BGProcessingTaskRequest(identifier: "com.blainemiller.sami.optimize")
         request.requiresNetworkConnectivity = false
         request.requiresExternalPower = requiresExternalPower
 
@@ -145,7 +145,7 @@ final class BackgroundTaskService: Sendable {
 
     /// Schedule app refresh task
     static func scheduleAppRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: "com.sami.refresh")
+        let request = BGAppRefreshTaskRequest(identifier: "com.blainemiller.sami.refresh")
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60) // 15 minutes
 
         do {
@@ -165,6 +165,6 @@ final class BackgroundTaskService: Sendable {
 // MARK: - Task Identifiers
 
 enum BackgroundTaskIdentifier {
-    static let optimize = "com.sami.optimize"
-    static let refresh = "com.sami.refresh"
+    static let optimize = "com.blainemiller.sami.optimize"
+    static let refresh = "com.blainemiller.sami.refresh"
 }

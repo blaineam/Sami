@@ -122,6 +122,30 @@ struct TaskListView: View {
                         }
                 }
             }
+            .onAppear {
+                checkForQueuedTasks()
+            }
+        }
+    }
+
+    // MARK: - Queued Tasks from Shortcuts
+
+    private func checkForQueuedTasks() {
+        Task { @MainActor in
+            guard let queuedTask = ShortcutTaskQueue.shared.dequeueNextTask() else {
+                return
+            }
+
+            // Find the task definition
+            guard let task = appState.taskDefinitions.first(where: { $0.id == queuedTask.taskId }) else {
+                print("⚠️ Queued task not found: \(queuedTask.taskName)")
+                return
+            }
+
+            print("🚀 Running queued task from Shortcut: \(task.name)")
+
+            // Run the task
+            runTask(task)
         }
     }
 
@@ -357,10 +381,29 @@ struct TaskListView: View {
             // Persist run record
             await persistRunRecord(task: task, store: store)
 
+            // Send success notification if enabled
+            if task.notifyOnSuccess {
+                if case .completed(let summary) = appState.taskStatus(for: task.id) {
+                    await NotificationService.shared.notifyTaskCompleted(
+                        taskName: task.name,
+                        itemsOptimized: summary.successfulOptimizations,
+                        spaceSaved: summary.totalSavings
+                    )
+                }
+            }
+
         } catch {
             await MainActor.run {
                 appState.setTaskStatus(.failed(error: error.localizedDescription), for: task.id)
                 appState.isOptimizing = false
+            }
+
+            // Send failure notification if enabled
+            if task.notifyOnFailure {
+                await NotificationService.shared.notifyTaskFailed(
+                    taskName: task.name,
+                    error: error.localizedDescription
+                )
             }
         }
     }

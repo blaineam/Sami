@@ -231,6 +231,21 @@ actor FolderService {
                 sourceType: fileAsset.resourceType,
                 settings: settings
             )
+
+            // Only proceed if optimized version is smaller
+            guard Int64(optimizedData.count) < originalSize else {
+                print("⚠️ Optimized image size >= original, keeping original")
+                return OptimizationResult(
+                    assetIdentifier: url.path,
+                    fileName: fileAsset.fileName,
+                    resourceType: fileAsset.resourceType,
+                    originalSize: originalSize,
+                    optimizedSize: originalSize,
+                    success: true,
+                    backupPath: nil
+                )
+            }
+
             // Write back to same location (with potentially different extension)
             let newURL = url.deletingPathExtension().appendingPathExtension("heic")
             try optimizedData.write(to: newURL)
@@ -245,27 +260,80 @@ actor FolderService {
 
         case .gif:
             let optimizedData = try await imageOptimizer.optimizeGIF(at: url, settings: settings)
+
+            // Only proceed if optimized version is smaller
+            guard Int64(optimizedData.count) < originalSize else {
+                print("⚠️ Optimized GIF size >= original, keeping original")
+                return OptimizationResult(
+                    assetIdentifier: url.path,
+                    fileName: fileAsset.fileName,
+                    resourceType: .gif,
+                    originalSize: originalSize,
+                    optimizedSize: originalSize,
+                    success: true,
+                    backupPath: nil
+                )
+            }
+
             try optimizedData.write(to: url)
             optimizedURL = url
             optimizedType = .gif
 
         case .video:
-            optimizedURL = try await videoOptimizer.optimizeVideo(
+            let tempOptimizedURL = try await videoOptimizer.optimizeVideo(
                 at: url,
                 settings: settings,
                 outputDirectory: url.deletingLastPathComponent()
             )
 
-            // Replace original if different file
-            if optimizedURL != url {
-                try FileManager.default.removeItem(at: url)
-                try FileManager.default.moveItem(at: optimizedURL, to: url)
+            let optimizedSize = try tempOptimizedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+
+            // Only replace if optimized version is smaller
+            guard Int64(optimizedSize) < originalSize else {
+                print("⚠️ Optimized video size >= original, keeping original")
+                // Clean up temp file if it's different
+                if tempOptimizedURL != url {
+                    try? FileManager.default.removeItem(at: tempOptimizedURL)
+                }
+                return OptimizationResult(
+                    assetIdentifier: url.path,
+                    fileName: fileAsset.fileName,
+                    resourceType: .video,
+                    originalSize: originalSize,
+                    optimizedSize: originalSize,
+                    success: true,
+                    backupPath: nil
+                )
             }
 
+            // Replace original if different file
+            if tempOptimizedURL != url {
+                try FileManager.default.removeItem(at: url)
+                try FileManager.default.moveItem(at: tempOptimizedURL, to: url)
+            }
+
+            optimizedURL = url
             optimizedType = .video
 
         case .pdf:
-            try await pdfOptimizer.optimizePDF(at: url, quality: settings.pdfImageQuality)
+            let data = try Data(contentsOf: url)
+            let optimizedData = try await pdfOptimizer.optimizePDF(data: data, quality: settings.pdfImageQuality)
+
+            // Only proceed if optimized version is smaller
+            guard Int64(optimizedData.count) < originalSize else {
+                print("⚠️ Optimized PDF size >= original, keeping original")
+                return OptimizationResult(
+                    assetIdentifier: url.path,
+                    fileName: fileAsset.fileName,
+                    resourceType: .pdf,
+                    originalSize: originalSize,
+                    optimizedSize: originalSize,
+                    success: true,
+                    backupPath: nil
+                )
+            }
+
+            try optimizedData.write(to: url)
             optimizedURL = url
             optimizedType = .pdf
 

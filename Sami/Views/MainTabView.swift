@@ -1,10 +1,12 @@
 import SwiftUI
+import SwiftData
 import UniformTypeIdentifiers
 
 /// Main app view - single-view layout with TaskListView as the primary view
 /// No tab navigation; all functionality is task-centric
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
     @State private var isDropTargeted = false
     @State private var cursorPosition: CGPoint = .zero
     @State private var isCursorInWindow = false
@@ -12,7 +14,8 @@ struct MainTabView: View {
     /// Supported media types for drag & drop
     private static let supportedTypes: [UTType] = [
         .image, .movie, .video, .mpeg4Movie, .quickTimeMovie,
-        .jpeg, .png, .heic, .gif, .rawImage, .tiff, .bmp
+        .jpeg, .png, .heic, .gif, .rawImage, .tiff, .bmp,
+        .pdf
     ]
 
     var body: some View {
@@ -95,6 +98,10 @@ struct MainTabView: View {
         .onAppear {
             Task {
                 await appState.requestPhotoLibraryAccess()
+                // Request notification permissions
+                _ = await NotificationService.shared.requestPermission()
+                // Migrate local stats to cloud if needed
+                await migrateStatsToCloud()
             }
         }
         .alert("Error", isPresented: Binding(
@@ -106,6 +113,40 @@ struct MainTabView: View {
             }
         } message: {
             Text(appState.errorMessage ?? "An unknown error occurred")
+        }
+    }
+
+    // MARK: - Stats Migration
+
+    private func migrateStatsToCloud() async {
+        do {
+            // Get local stats from SwiftData
+            let descriptor = FetchDescriptor<OptimizedAssetRecord>()
+            let records = try modelContext.fetch(descriptor)
+
+            guard !records.isEmpty else { return }
+
+            var totalOriginalSize: Int64 = 0
+            var totalOptimizedSize: Int64 = 0
+            var countByType: [String: Int] = [:]
+
+            for record in records {
+                totalOriginalSize += record.originalSize
+                totalOptimizedSize += record.optimizedSize
+                countByType[record.compressionType, default: 0] += 1
+            }
+
+            // Merge to cloud (only happens once per installation)
+            await MainActor.run {
+                CloudStatsService.shared.mergeLocalStats(
+                    totalItems: records.count,
+                    totalOriginal: totalOriginalSize,
+                    totalOptimized: totalOptimizedSize,
+                    typeBreakdown: countByType
+                )
+            }
+        } catch {
+            print("⚠️ Failed to migrate stats: \(error)")
         }
     }
 

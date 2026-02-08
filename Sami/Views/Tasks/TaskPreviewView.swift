@@ -145,7 +145,7 @@ struct TaskPreviewView: View {
             }
         }
         #else
-        .sheet(item: $selectedAsset) { asset in
+        .fullScreenCover(item: $selectedAsset) { asset in
             AssetComparisonView(asset: asset, config: task.optimizationConfig)
         }
         #endif

@@ -231,11 +231,7 @@ struct DualProgressIndicator: View {
             OverallProgressView(batch: progress.overall)
         }
         .padding()
-        #if os(iOS)
-        .glassEffect(.regular)
-        #else
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        #endif
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

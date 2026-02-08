@@ -154,6 +154,16 @@ actor OptimizedAssetStore {
         )
         modelContext.insert(record)
         try modelContext.save()
+
+        // Update cloud stats
+        Task { @MainActor in
+            CloudStatsService.shared.recordOptimization(
+                itemsSaved: 1,
+                originalSize: originalSize,
+                optimizedSize: optimizedSize,
+                type: compressionType.rawValue
+            )
+        }
     }
 
     /// Get optimization record for an asset
@@ -190,22 +200,23 @@ actor OptimizedAssetStore {
     }
 
     /// Get total statistics
-    func getStatistics() throws -> OptimizationStatistics {
-        let descriptor = FetchDescriptor<OptimizedAssetRecord>()
-        let records = try modelContext.fetch(descriptor)
-
-        var totalOriginalSize: Int64 = 0
-        var totalOptimizedSize: Int64 = 0
-        var countByType: [String: Int] = [:]
-
-        for record in records {
-            totalOriginalSize += record.originalSize
-            totalOptimizedSize += record.optimizedSize
-            countByType[record.compressionType, default: 0] += 1
+    func getStatistics() async throws -> OptimizationStatistics {
+        // Get merged stats from iCloud Key-Value Storage (synced across devices)
+        let totalOptimized = await MainActor.run {
+            CloudStatsService.shared.totalItemsOptimized
+        }
+        let totalOriginalSize = await MainActor.run {
+            CloudStatsService.shared.totalOriginalSize
+        }
+        let totalOptimizedSize = await MainActor.run {
+            CloudStatsService.shared.totalOptimizedSize
+        }
+        let countByType = await MainActor.run {
+            CloudStatsService.shared.countByType
         }
 
         return OptimizationStatistics(
-            totalOptimized: records.count,
+            totalOptimized: totalOptimized,
             totalOriginalSize: totalOriginalSize,
             totalOptimizedSize: totalOptimizedSize,
             countByType: countByType
