@@ -1,0 +1,305 @@
+import Foundation
+import SwiftData
+
+// MARK: - Task Run Record
+
+/// Persistent record of each optimization run (last 100 kept)
+@Model
+final class TaskRunRecord {
+    var taskId: UUID
+    var taskName: String
+    var runDate: Date
+    var totalAssets: Int
+    var successfulOptimizations: Int
+    var failedOptimizations: Int
+    var totalOriginalSize: Int64
+    var totalOptimizedSize: Int64
+    var duration: TimeInterval
+    /// Individual results stored as JSON data for detail review
+    var resultsData: Data?
+
+    init(
+        taskId: UUID,
+        taskName: String,
+        runDate: Date = Date(),
+        totalAssets: Int,
+        successfulOptimizations: Int,
+        failedOptimizations: Int,
+        totalOriginalSize: Int64,
+        totalOptimizedSize: Int64,
+        duration: TimeInterval,
+        resultsData: Data? = nil
+    ) {
+        self.taskId = taskId
+        self.taskName = taskName
+        self.runDate = runDate
+        self.totalAssets = totalAssets
+        self.successfulOptimizations = successfulOptimizations
+        self.failedOptimizations = failedOptimizations
+        self.totalOriginalSize = totalOriginalSize
+        self.totalOptimizedSize = totalOptimizedSize
+        self.duration = duration
+        self.resultsData = resultsData
+    }
+
+    var totalSavings: Int64 {
+        totalOriginalSize - totalOptimizedSize
+    }
+
+    var formattedSavings: String {
+        ByteCountFormatter.string(fromByteCount: totalSavings, countStyle: .file)
+    }
+
+    var formattedDuration: String {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.unitsStyle = .abbreviated
+        return formatter.string(from: duration) ?? ""
+    }
+}
+
+/// SwiftData model for tracking which assets have been optimized
+@Model
+final class OptimizedAssetRecord {
+    /// The PHAsset.localIdentifier
+    @Attribute(.unique) var assetLocalIdentifier: String
+
+    /// When the optimization was performed
+    var optimizedDate: Date
+
+    /// Original file size in bytes
+    var originalSize: Int64
+
+    /// Optimized file size in bytes
+    var optimizedSize: Int64
+
+    /// Type of compression applied (raw, jpeg, video, etc.)
+    var compressionType: String
+
+    /// Path to backup copy if one was created
+    var backupPath: String?
+
+    /// Version of the optimization algorithm used (for future re-optimization)
+    var optimizationVersion: Int
+
+    init(
+        assetLocalIdentifier: String,
+        originalSize: Int64,
+        optimizedSize: Int64,
+        compressionType: String,
+        backupPath: String? = nil,
+        optimizationVersion: Int = 1
+    ) {
+        self.assetLocalIdentifier = assetLocalIdentifier
+        self.optimizedDate = Date()
+        self.originalSize = originalSize
+        self.optimizedSize = optimizedSize
+        self.compressionType = compressionType
+        self.backupPath = backupPath
+        self.optimizationVersion = optimizationVersion
+    }
+
+    nonisolated var bytesSaved: Int64 {
+        originalSize - optimizedSize
+    }
+
+    nonisolated var compressionRatio: Double {
+        guard originalSize > 0 else { return 0 }
+        return Double(optimizedSize) / Double(originalSize)
+    }
+}
+
+// MARK: - Store Actor for Thread-Safe Access
+@ModelActor
+actor OptimizedAssetStore {
+    /// Check if an asset has already been optimized
+    func isOptimized(assetIdentifier: String) -> Bool {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>(
+            predicate: #Predicate { $0.assetLocalIdentifier == assetIdentifier }
+        )
+        do {
+            let count = try modelContext.fetchCount(descriptor)
+            return count > 0
+        } catch {
+            return false
+        }
+    }
+
+    /// Get optimization record for an asset
+    func getRecord(for assetIdentifier: String) -> OptimizedAssetRecord? {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>(
+            predicate: #Predicate { $0.assetLocalIdentifier == assetIdentifier }
+        )
+        do {
+            return try modelContext.fetch(descriptor).first
+        } catch {
+            return nil
+        }
+    }
+
+    /// Record a successful optimization
+    func recordOptimization(
+        assetIdentifier: String,
+        originalSize: Int64,
+        optimizedSize: Int64,
+        compressionType: MediaResourceType,
+        backupPath: String? = nil
+    ) throws {
+        let record = OptimizedAssetRecord(
+            assetLocalIdentifier: assetIdentifier,
+            originalSize: originalSize,
+            optimizedSize: optimizedSize,
+            compressionType: compressionType.rawValue,
+            backupPath: backupPath
+        )
+        modelContext.insert(record)
+        try modelContext.save()
+    }
+
+    /// Get optimization record for an asset
+    func getOptimizationRecord(for assetIdentifier: String) throws -> OptimizedAssetRecord? {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>(
+            predicate: #Predicate { $0.assetLocalIdentifier == assetIdentifier }
+        )
+        return try modelContext.fetch(descriptor).first
+    }
+
+    /// Delete optimization record (useful if asset is deleted or needs re-optimization)
+    func deleteRecord(for assetIdentifier: String) throws {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>(
+            predicate: #Predicate { $0.assetLocalIdentifier == assetIdentifier }
+        )
+        let records = try modelContext.fetch(descriptor)
+        for record in records {
+            modelContext.delete(record)
+        }
+        try modelContext.save()
+    }
+
+    /// Remove optimization record (alias for deleteRecord for clarity in restore operations)
+    func removeOptimizationRecord(for assetIdentifier: String) throws {
+        try deleteRecord(for: assetIdentifier)
+    }
+
+    /// Get all optimization records
+    func getAllRecords() throws -> [OptimizedAssetRecord] {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>(
+            sortBy: [SortDescriptor(\.optimizedDate, order: .reverse)]
+        )
+        return try modelContext.fetch(descriptor)
+    }
+
+    /// Get total statistics
+    func getStatistics() throws -> OptimizationStatistics {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>()
+        let records = try modelContext.fetch(descriptor)
+
+        var totalOriginalSize: Int64 = 0
+        var totalOptimizedSize: Int64 = 0
+        var countByType: [String: Int] = [:]
+
+        for record in records {
+            totalOriginalSize += record.originalSize
+            totalOptimizedSize += record.optimizedSize
+            countByType[record.compressionType, default: 0] += 1
+        }
+
+        return OptimizationStatistics(
+            totalOptimized: records.count,
+            totalOriginalSize: totalOriginalSize,
+            totalOptimizedSize: totalOptimizedSize,
+            countByType: countByType
+        )
+    }
+
+    /// Get identifiers of all optimized assets
+    func getOptimizedIdentifiers() throws -> Set<String> {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>()
+        let records = try modelContext.fetch(descriptor)
+        return Set(records.map { $0.assetLocalIdentifier })
+    }
+
+    // MARK: - Run History
+
+    /// Record a completed task run
+    func recordTaskRun(
+        taskId: UUID,
+        taskName: String,
+        totalAssets: Int,
+        successfulOptimizations: Int,
+        failedOptimizations: Int,
+        totalOriginalSize: Int64,
+        totalOptimizedSize: Int64,
+        duration: TimeInterval,
+        resultsData: Data? = nil
+    ) throws {
+        let record = TaskRunRecord(
+            taskId: taskId,
+            taskName: taskName,
+            totalAssets: totalAssets,
+            successfulOptimizations: successfulOptimizations,
+            failedOptimizations: failedOptimizations,
+            totalOriginalSize: totalOriginalSize,
+            totalOptimizedSize: totalOptimizedSize,
+            duration: duration,
+            resultsData: resultsData
+        )
+        modelContext.insert(record)
+        try modelContext.save()
+
+        // Trim to last 100 records
+        try trimRunHistory()
+    }
+
+    /// Get run history for a specific task
+    func getRunHistory(for taskId: UUID) throws -> [TaskRunRecord] {
+        let descriptor = FetchDescriptor<TaskRunRecord>(
+            predicate: #Predicate { $0.taskId == taskId },
+            sortBy: [SortDescriptor(\.runDate, order: .reverse)]
+        )
+        return try modelContext.fetch(descriptor)
+    }
+
+    /// Get all run history
+    func getAllRunHistory() throws -> [TaskRunRecord] {
+        let descriptor = FetchDescriptor<TaskRunRecord>(
+            sortBy: [SortDescriptor(\.runDate, order: .reverse)]
+        )
+        return try modelContext.fetch(descriptor)
+    }
+
+    /// Trim run records beyond 100
+    private func trimRunHistory() throws {
+        let descriptor = FetchDescriptor<TaskRunRecord>(
+            sortBy: [SortDescriptor(\.runDate, order: .reverse)]
+        )
+        let allRecords = try modelContext.fetch(descriptor)
+        if allRecords.count > 100 {
+            for record in allRecords.dropFirst(100) {
+                modelContext.delete(record)
+            }
+            try modelContext.save()
+        }
+    }
+}
+
+// MARK: - Statistics
+struct OptimizationStatistics {
+    let totalOptimized: Int
+    let totalOriginalSize: Int64
+    let totalOptimizedSize: Int64
+    let countByType: [String: Int]
+
+    var totalSavings: Int64 {
+        totalOriginalSize - totalOptimizedSize
+    }
+
+    var formattedSavings: String {
+        ByteCountFormatter.string(fromByteCount: totalSavings, countStyle: .file)
+    }
+
+    var savingsPercentage: Double {
+        guard totalOriginalSize > 0 else { return 0 }
+        return Double(totalSavings) / Double(totalOriginalSize) * 100
+    }
+}

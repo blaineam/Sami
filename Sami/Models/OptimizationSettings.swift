@@ -1,0 +1,244 @@
+import Foundation
+
+/// User-configurable optimization settings
+struct OptimizationSettings: Codable, Equatable, Sendable {
+    // MARK: - Time Window
+    var timeWindow: TimeWindow = .oneMonth
+
+    // MARK: - File Size Thresholds
+    var minImageSizeBytes: Int64 = 5 * 1024 * 1024  // 5 MB
+    var minVideoSizeBytes: Int64 = 50 * 1024 * 1024  // 50 MB
+
+    // MARK: - Filtering
+    var excludeFavorites: Bool = true
+    var excludeAlbumMembers: Bool = true
+    var skipLivePhotos: Bool = true  // Always true per design decision
+
+    // MARK: - Image Settings
+    var rawOutputFormat: OutputFormat = .heifMax
+    var imageQuality: Double = 0.85  // 0.5 - 1.0
+    var preserveImageHDR: Bool = true
+
+    // MARK: - Video Settings
+    var videoCodec: VideoCodec = .hevc
+    var maxVideoResolution: VideoResolution = .fhd1080
+    var maxFrameRate: MaxFrameRate = .unlimited
+    var autoVideoQuality: Bool = true
+    var videoQuality: Double = 0.7  // 0.3 - 1.0, used when autoVideoQuality is false
+    var preserveVideoHDR: Bool = true
+
+    // MARK: - PDF Settings
+    var pdfImageQuality: Double = 0.80
+
+    // MARK: - Backup Settings
+    var createBackup: Bool = false
+    var backupFolderBookmark: Data?
+
+    // MARK: - Background Processing
+    var enableBackgroundOptimization: Bool = false
+    var requireExternalPower: Bool = true
+
+    // MARK: - Initialization
+    nonisolated init() {}
+
+    // MARK: - UserDefaults Key
+    static let userDefaultsKey = "com.sami.optimizationSettings"
+
+    // MARK: - Persistence
+    @MainActor func save() {
+        if let encoded = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(encoded, forKey: Self.userDefaultsKey)
+        }
+    }
+
+    @MainActor static func load() -> OptimizationSettings {
+        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
+              let settings = try? JSONDecoder().decode(OptimizationSettings.self, from: data) else {
+            return OptimizationSettings()
+        }
+        return settings
+    }
+}
+
+// MARK: - Time Window
+enum TimeWindow: String, Codable, CaseIterable, Identifiable, Sendable {
+    case oneWeek = "1 Week"
+    case twoWeeks = "2 Weeks"
+    case oneMonth = "1 Month"
+    case threeMonths = "3 Months"
+    case sixMonths = "6 Months"
+    case oneYear = "1 Year"
+
+    var id: String { rawValue }
+
+    nonisolated var days: Int {
+        switch self {
+        case .oneWeek: return 7
+        case .twoWeeks: return 14
+        case .oneMonth: return 30
+        case .threeMonths: return 90
+        case .sixMonths: return 180
+        case .oneYear: return 365
+        }
+    }
+
+    nonisolated var date: Date {
+        Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+    }
+}
+
+// MARK: - Output Format
+enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable {
+    case heifMax = "HEIF MAX"
+    case heifHigh = "HEIF High"
+    case jpeg = "JPEG"
+
+    var id: String { rawValue }
+
+    nonisolated var quality: Double {
+        switch self {
+        case .heifMax: return 0.95
+        case .heifHigh: return 0.85
+        case .jpeg: return 0.85
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .heifMax: return "Highest quality HEIF (recommended for RAW)"
+        case .heifHigh: return "High quality HEIF with better compression"
+        case .jpeg: return "Compatible JPEG format"
+        }
+    }
+}
+
+// MARK: - Video Resolution
+enum VideoResolution: String, Codable, CaseIterable, Identifiable, Sendable {
+    case uhd8k = "8K"
+    case uhd4k = "4K"
+    case fhd1080 = "1080p"
+    case hd720 = "720p"
+    case sd480 = "480p"
+
+    var id: String { rawValue }
+
+    nonisolated var width: Int {
+        switch self {
+        case .uhd8k: return 7680
+        case .uhd4k: return 3840
+        case .fhd1080: return 1920
+        case .hd720: return 1280
+        case .sd480: return 854
+        }
+    }
+
+    nonisolated var height: Int {
+        switch self {
+        case .uhd8k: return 4320
+        case .uhd4k: return 2160
+        case .fhd1080: return 1080
+        case .hd720: return 720
+        case .sd480: return 480
+        }
+    }
+
+    /// Auto bitrate in bits per second
+    nonisolated var autoBitrate: Int {
+        switch self {
+        case .uhd8k: return 50_000_000  // 50 Mbps
+        case .uhd4k: return 15_000_000  // 15 Mbps
+        case .fhd1080: return 6_000_000  // 6 Mbps
+        case .hd720: return 3_000_000   // 3 Mbps
+        case .sd480: return 1_500_000   // 1.5 Mbps
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .uhd8k: return "8K Ultra HD (7680x4320)"
+        case .uhd4k: return "4K Ultra HD (3840x2160)"
+        case .fhd1080: return "Full HD (1920x1080)"
+        case .hd720: return "HD (1280x720)"
+        case .sd480: return "SD (854x480)"
+        }
+    }
+}
+
+// MARK: - Compression Quality
+enum CompressionQuality: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto = "Auto"
+    case high = "High"
+    case medium = "Medium"
+    case low = "Low"
+
+    var id: String { rawValue }
+
+    func bitrate(for resolution: VideoResolution) -> Int {
+        switch self {
+        case .auto:
+            return resolution.autoBitrate
+        case .high:
+            return Int(Double(resolution.autoBitrate) * 1.2)
+        case .medium:
+            return Int(Double(resolution.autoBitrate) * 0.8)
+        case .low:
+            return Int(Double(resolution.autoBitrate) * 0.5)
+        }
+    }
+}
+
+// MARK: - Video Codec
+enum VideoCodec: String, Codable, CaseIterable, Identifiable, Sendable {
+    case h264 = "H.264"
+    case hevc = "H.265 / HEVC"
+    case av1 = "AV1"
+
+    var id: String { rawValue }
+
+    var description: String {
+        switch self {
+        case .h264: return "Widely compatible, larger files"
+        case .hevc: return "Better compression, smaller files"
+        case .av1: return "Best compression, smallest files (newest)"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .h264: return "film"
+        case .hevc: return "film.fill"
+        case .av1: return "sparkles"
+        }
+    }
+}
+
+// MARK: - Max Frame Rate
+enum MaxFrameRate: String, Codable, CaseIterable, Identifiable, Sendable {
+    case unlimited = "Unlimited"
+    case fps120 = "120 fps"
+    case fps60 = "60 fps"
+    case fps30 = "30 fps"
+    case fps24 = "24 fps"
+
+    var id: String { rawValue }
+
+    nonisolated var value: Float? {
+        switch self {
+        case .unlimited: return nil
+        case .fps120: return 120
+        case .fps60: return 60
+        case .fps30: return 30
+        case .fps24: return 24
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .unlimited: return "Keep original frame rate"
+        case .fps120: return "High motion (sports, action)"
+        case .fps60: return "Smooth playback"
+        case .fps30: return "Standard video (recommended)"
+        case .fps24: return "Cinematic look"
+        }
+    }
+}

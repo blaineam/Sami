@@ -1,0 +1,441 @@
+import Foundation
+import CoreImage
+import ImageIO
+import UniformTypeIdentifiers
+
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+/// Service for optimizing images (HEIF conversion, JPEG/PNG compression, GIF optimization)
+actor ImageOptimizer {
+    private let context = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .highQualityDownsample: true
+    ])
+
+    // MARK: - Main Optimization Entry Point
+
+    /// Optimize image data based on source type and settings
+    func optimizeImage(
+        data: Data,
+        sourceType: MediaResourceType,
+        settings: OptimizationSettings
+    ) async throws -> Data {
+        switch sourceType {
+        case .raw:
+            return try await convertRAWToHEIF(data: data, settings: settings)
+        case .jpeg:
+            return try optimizeJPEG(data: data, quality: settings.imageQuality)
+        case .png:
+            return try await optimizePNG(data: data, settings: settings)
+        default:
+            throw ImageOptimizerError.unsupportedFormat
+        }
+    }
+
+    // MARK: - RAW to HEIF Conversion
+
+    /// Convert RAW image data to HEIF with HDR preservation
+    func convertRAWToHEIF(data: Data, settings: OptimizationSettings) async throws -> Data {
+        // Load RAW image with Core Image
+        guard let ciImage = CIImage(data: data, options: [
+            .applyOrientationProperty: true
+        ]) else {
+            throw ImageOptimizerError.loadFailed
+        }
+
+        // Check for HDR color space
+        let isHDR = isHDRImage(ciImage)
+
+        // Create output data
+        let outputData = NSMutableData()
+
+        guard let destination = CGImageDestinationCreateWithData(
+            outputData as CFMutableData,
+            UTType.heic.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+
+        // Render CI Image to CG Image
+        guard let cgImage = context.createCGImage(
+            ciImage,
+            from: ciImage.extent,
+            format: isHDR ? .RGBA16 : .RGBA8,
+            colorSpace: isHDR ? CGColorSpace(name: CGColorSpace.displayP3)! : CGColorSpaceCreateDeviceRGB()
+        ) else {
+            throw ImageOptimizerError.renderFailed
+        }
+
+        // Set compression options
+        var options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: settings.rawOutputFormat.quality
+        ]
+
+        // Preserve orientation from source
+        if let orientation = ciImage.properties[kCGImagePropertyOrientation as String] {
+            options[kCGImagePropertyOrientation] = orientation
+        }
+
+        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageOptimizerError.finalizeFailed
+        }
+
+        return outputData as Data
+    }
+
+    // MARK: - JPEG Optimization
+
+    /// Re-encode JPEG with optimized quality settings
+    func optimizeJPEG(data: Data, quality: Double) throws -> Data {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw ImageOptimizerError.loadFailed
+        }
+
+        // Copy metadata from source
+        let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+
+        // Determine if we should convert to HEIF for better compression
+        // HEIF provides better quality at same file size
+        let outputData = NSMutableData()
+
+        guard let destination = CGImageDestinationCreateWithData(
+            outputData as CFMutableData,
+            UTType.heic.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+
+        var options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: quality
+        ]
+
+        // Preserve EXIF and other metadata
+        if !metadata.isEmpty {
+            options[kCGImageDestinationMetadata as CFString] = metadata
+        }
+
+        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageOptimizerError.finalizeFailed
+        }
+
+        return outputData as Data
+    }
+
+    // MARK: - PNG Optimization
+
+    /// Optimize PNG with lossy compression while preserving animation
+    func optimizePNG(data: Data, settings: OptimizationSettings) async throws -> Data {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw ImageOptimizerError.loadFailed
+        }
+
+        let frameCount = CGImageSourceGetCount(source)
+
+        // Check if animated PNG
+        if frameCount > 1 {
+            return try await optimizeAnimatedPNG(source: source, frameCount: frameCount, quality: settings.imageQuality)
+        }
+
+        // Single frame PNG - convert to HEIF
+        guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw ImageOptimizerError.loadFailed
+        }
+
+        // Check if image has alpha channel
+        let hasAlpha = cgImage.alphaInfo != .none && cgImage.alphaInfo != .noneSkipLast && cgImage.alphaInfo != .noneSkipFirst
+
+        if hasAlpha {
+            // Keep as PNG but with palette reduction for transparency support
+            return try optimizePNGWithPalette(cgImage: cgImage)
+        }
+
+        // Convert to HEIF for non-alpha images
+        let outputData = NSMutableData()
+
+        guard let destination = CGImageDestinationCreateWithData(
+            outputData as CFMutableData,
+            UTType.heic.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: settings.imageQuality
+        ]
+
+        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageOptimizerError.finalizeFailed
+        }
+
+        return outputData as Data
+    }
+
+    /// Optimize animated PNG while preserving animation
+    private func optimizeAnimatedPNG(source: CGImageSource, frameCount: Int, quality: Double) async throws -> Data {
+        let outputData = NSMutableData()
+
+        guard let destination = CGImageDestinationCreateWithData(
+            outputData as CFMutableData,
+            UTType.png.identifier as CFString,
+            frameCount,
+            nil
+        ) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+
+        // Copy global properties (loop count, etc.)
+        if let globalProps = CGImageSourceCopyProperties(source, nil) {
+            CGImageDestinationSetProperties(destination, globalProps)
+        }
+
+        // Process each frame
+        for i in 0..<frameCount {
+            guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
+                continue
+            }
+
+            // Get frame properties (duration, etc.)
+            let frameProps = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
+
+            CGImageDestinationAddImage(destination, cgImage, frameProps as CFDictionary?)
+        }
+
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageOptimizerError.finalizeFailed
+        }
+
+        return outputData as Data
+    }
+
+    /// Optimize PNG using palette reduction (for alpha-containing images)
+    private func optimizePNGWithPalette(cgImage: CGImage) throws -> Data {
+        // For now, just re-encode with maximum compression
+        // A more sophisticated implementation would use color quantization
+        let outputData = NSMutableData()
+
+        guard let destination = CGImageDestinationCreateWithData(
+            outputData as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+
+        // Use maximum compression for PNG
+        let options: [CFString: Any] = [:]
+
+        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageOptimizerError.finalizeFailed
+        }
+
+        return outputData as Data
+    }
+
+    // MARK: - GIF Optimization
+
+    /// Optimize GIF file
+    func optimizeGIF(at url: URL, settings: OptimizationSettings) async throws -> Data {
+        #if os(macOS)
+        // On macOS, try to use bundled gifski if available
+        if let gifskiPath = Bundle.main.path(forResource: "gifski", ofType: nil) {
+            return try await optimizeGIFWithGifski(at: url, gifskiPath: gifskiPath)
+        }
+        #endif
+
+        // Fallback to native GIF optimization
+        return try optimizeGIFNative(at: url)
+    }
+
+    #if os(macOS)
+    /// Optimize GIF using bundled gifski tool (macOS only)
+    private func optimizeGIFWithGifski(at url: URL, gifskiPath: String) async throws -> Data {
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("gif")
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: gifskiPath)
+        process.arguments = [
+            "--output", outputURL.path,
+            "--quality", "80",
+            url.path
+        ]
+
+        try process.run()
+        process.waitUntilExit()
+
+        guard process.terminationStatus == 0 else {
+            // Fallback to native
+            return try optimizeGIFNative(at: url)
+        }
+
+        let optimizedData = try Data(contentsOf: outputURL)
+        try? FileManager.default.removeItem(at: outputURL)
+
+        return optimizedData
+    }
+    #endif
+
+    /// Native GIF optimization (cross-platform)
+    private func optimizeGIFNative(at url: URL) throws -> Data {
+        let data = try Data(contentsOf: url)
+
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw ImageOptimizerError.loadFailed
+        }
+
+        let frameCount = CGImageSourceGetCount(source)
+        let outputData = NSMutableData()
+
+        guard let destination = CGImageDestinationCreateWithData(
+            outputData as CFMutableData,
+            UTType.gif.identifier as CFString,
+            frameCount,
+            nil
+        ) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+
+        // Copy global GIF properties
+        if let globalProps = CGImageSourceCopyProperties(source, nil) {
+            CGImageDestinationSetProperties(destination, globalProps)
+        }
+
+        // Process each frame
+        for i in 0..<frameCount {
+            guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
+                continue
+            }
+
+            let frameProps = CGImageSourceCopyPropertiesAtIndex(source, i, nil)
+            CGImageDestinationAddImage(destination, cgImage, frameProps)
+        }
+
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageOptimizerError.finalizeFailed
+        }
+
+        return outputData as Data
+    }
+
+    // MARK: - HDR Detection
+
+    /// Check if an image has HDR color properties
+    func isHDRImage(_ ciImage: CIImage) -> Bool {
+        if let colorSpace = ciImage.colorSpace {
+            let colorSpaceName = colorSpace.name as? String ?? ""
+
+            // Check for wide gamut / HDR color spaces
+            if colorSpaceName.contains("P3") ||
+               colorSpaceName.contains("2020") ||
+               colorSpaceName.contains("HDR") {
+                return true
+            }
+        }
+
+        // Check for extended range values in properties
+        let properties = ciImage.properties
+        if properties["HDRGainMap"] != nil {
+            return true
+        }
+
+        return false
+    }
+
+    /// Check if raw image data is HDR
+    func isHDRImageData(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
+            return false
+        }
+
+        // Check for HDR-related metadata
+        if properties[kCGImagePropertyProfileName as String] as? String == "Display P3" {
+            return true
+        }
+
+        if let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
+            // Check for HDR indicators in EXIF
+            if exif["CustomRendered"] as? Int == 6 { // HDR
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // MARK: - Estimation
+
+    /// Estimate the size of an optimized image
+    func estimateOptimizedSize(
+        originalSize: Int64,
+        sourceType: MediaResourceType,
+        settings: OptimizationSettings
+    ) -> Int64 {
+        switch sourceType {
+        case .raw:
+            // RAW to HEIF typically reduces to 10-20% of original
+            return Int64(Double(originalSize) * 0.15)
+        case .jpeg:
+            // JPEG to HEIF with re-encoding
+            let qualityFactor = settings.imageQuality
+            return Int64(Double(originalSize) * qualityFactor * 0.7)
+        case .png:
+            // PNG to HEIF (or optimized PNG)
+            return Int64(Double(originalSize) * 0.4)
+        case .gif:
+            // GIF optimization
+            return Int64(Double(originalSize) * 0.6)
+        default:
+            return originalSize
+        }
+    }
+}
+
+// MARK: - Errors
+
+enum ImageOptimizerError: LocalizedError {
+    case unsupportedFormat
+    case loadFailed
+    case destinationCreationFailed
+    case renderFailed
+    case finalizeFailed
+    case compressionFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedFormat:
+            return "Image format is not supported for optimization"
+        case .loadFailed:
+            return "Failed to load image data"
+        case .destinationCreationFailed:
+            return "Failed to create image destination"
+        case .renderFailed:
+            return "Failed to render image"
+        case .finalizeFailed:
+            return "Failed to finalize image encoding"
+        case .compressionFailed:
+            return "Image compression failed"
+        }
+    }
+}

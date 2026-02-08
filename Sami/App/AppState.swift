@@ -1,0 +1,286 @@
+import SwiftUI
+import Photos
+
+/// Global application state using the Observation framework
+@Observable
+final class AppState {
+    // MARK: - Authorization
+    var photoLibraryAuthorizationStatus: PHAuthorizationStatus = .notDetermined
+
+    // MARK: - Settings (default settings used as template for new tasks)
+    var settings: OptimizationSettings
+
+    // MARK: - Task Definitions
+    var taskDefinitions: [TaskDefinition]
+    var activeTask: TaskDefinition?
+
+    // MARK: - Task Status Tracking (runtime only)
+    var taskStatuses: [UUID: TaskStatus] = [:]
+    var runningTaskId: UUID?
+    var taskCompletedResults: [UUID: [OptimizationResult]] = [:]
+
+    // MARK: - Temporary Task (for drag & drop / open with)
+    var temporaryTask: TaskDefinition?
+    var temporaryFiles: [URL] = []
+    var showingQuickTask = false
+
+    // MARK: - Welcome Screen
+    var showingWelcome: Bool
+
+    // MARK: - Initialization
+    init() {
+        self.settings = OptimizationSettings.load()
+        self.taskDefinitions = TaskDefinition.loadAll()
+        #if DEBUG
+        self.showingWelcome = true
+        #else
+        self.showingWelcome = !UserDefaults.standard.bool(forKey: "com.sami.hasCompletedWelcome")
+        #endif
+    }
+
+    // MARK: - Optimization State (per-task now, kept for compatibility)
+    var isOptimizing = false
+    var optimizationProgress: OptimizationProgress = OptimizationProgress()
+    var currentOptimizationAsset: String?
+    private var lastProgressUpdate: Date = .distantPast  // Throttle progress updates
+
+    // MARK: - Analysis State
+    var isAnalyzing = false
+    var analysisResults: AnalysisResults?
+
+    // MARK: - Backup
+    var backupFolderURL: URL?
+
+    // MARK: - UI State
+    var showingError = false
+    var errorMessage: String?
+
+    // MARK: - Grid State
+    var gridSelectionMode: GridSelectionMode = .preview
+    var selectedAssetIds: Set<String> = []
+
+    // MARK: - Preview State
+    var previewAsset: MediaAsset?
+    var showingPreview = false
+
+    // MARK: - Computed Properties
+    var canOptimize: Bool {
+        photoLibraryAuthorizationStatus == .authorized && !isOptimizing
+    }
+
+    var totalSavings: Int64 {
+        taskCompletedResults.values.flatMap { $0 }.reduce(0) { $0 + $1.bytesSaved }
+    }
+
+    // MARK: - Methods
+    func requestPhotoLibraryAccess() async {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        await MainActor.run {
+            self.photoLibraryAuthorizationStatus = status
+        }
+    }
+
+    func completeWelcome() {
+        showingWelcome = false
+        UserDefaults.standard.set(true, forKey: "com.sami.hasCompletedWelcome")
+    }
+
+    func showError(_ message: String) {
+        errorMessage = message
+        showingError = true
+    }
+
+    func clearError() {
+        errorMessage = nil
+        showingError = false
+    }
+
+    // MARK: - Task Management
+    func saveTask(_ task: TaskDefinition) {
+        if let index = taskDefinitions.firstIndex(where: { $0.id == task.id }) {
+            taskDefinitions[index] = task
+        } else {
+            taskDefinitions.append(task)
+        }
+        TaskDefinition.saveAll(taskDefinitions)
+    }
+
+    func deleteTask(_ task: TaskDefinition) {
+        taskDefinitions.removeAll { $0.id == task.id }
+        taskStatuses.removeValue(forKey: task.id)
+        taskCompletedResults.removeValue(forKey: task.id)
+        TaskDefinition.saveAll(taskDefinitions)
+    }
+
+    func setActiveTask(_ task: TaskDefinition?) {
+        activeTask = task
+        selectedAssetIds.removeAll()
+        gridSelectionMode = .preview
+    }
+
+    // MARK: - Task Status Management
+    func taskStatus(for taskId: UUID) -> TaskStatus {
+        taskStatuses[taskId] ?? .idle
+    }
+
+    func setTaskStatus(_ status: TaskStatus, for taskId: UUID) {
+        taskStatuses[taskId] = status
+        if case .completed = status {
+            runningTaskId = nil
+            isOptimizing = false
+        }
+    }
+
+    func isTaskRunning(_ taskId: UUID) -> Bool {
+        if case .running = taskStatuses[taskId] {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Grid Selection
+    func toggleAssetSelection(_ assetId: String) {
+        if selectedAssetIds.contains(assetId) {
+            selectedAssetIds.remove(assetId)
+        } else {
+            selectedAssetIds.insert(assetId)
+        }
+    }
+
+    func selectAllAssets(_ assetIds: [String]) {
+        selectedAssetIds = Set(assetIds)
+    }
+
+    func clearSelection() {
+        selectedAssetIds.removeAll()
+    }
+
+    // MARK: - Progress Updates
+    func startOptimization(taskId: UUID, totalItems: Int, totalBytes: Int64) {
+        isOptimizing = true
+        runningTaskId = taskId
+        let progress = OptimizationProgress(totalItems: totalItems, totalBytes: totalBytes)
+        optimizationProgress = progress
+        taskStatuses[taskId] = .running(progress: progress)
+        taskCompletedResults[taskId] = []
+    }
+
+    func startOptimization(totalItems: Int, totalBytes: Int64) {
+        isOptimizing = true
+        optimizationProgress = OptimizationProgress(totalItems: totalItems, totalBytes: totalBytes)
+    }
+
+    func updateCurrentItemProgress(assetId: String, fileName: String, phase: ProcessingPhase, progress: Double) {
+        // Throttle updates to max 10 per second to prevent UI flickering
+        let now = Date()
+        let shouldUpdate = now.timeIntervalSince(lastProgressUpdate) >= 0.1 || progress >= 0.99
+
+        if optimizationProgress.currentItem?.assetId == assetId {
+            optimizationProgress.currentItem?.phase = phase
+            optimizationProgress.currentItem?.progress = progress
+        } else {
+            optimizationProgress.currentItem = ItemProgress(assetId: assetId, fileName: fileName)
+            optimizationProgress.currentItem?.phase = phase
+            optimizationProgress.currentItem?.progress = progress
+        }
+        currentOptimizationAsset = fileName
+
+        if shouldUpdate, let taskId = runningTaskId {
+            taskStatuses[taskId] = .running(progress: optimizationProgress)
+            lastProgressUpdate = now
+        }
+    }
+
+    func completeCurrentItem(bytesProcessed: Int64, success: Bool) {
+        if success {
+            optimizationProgress.overall.completedItems += 1
+        } else {
+            optimizationProgress.overall.failedItems += 1
+        }
+        optimizationProgress.overall.processedBytes += bytesProcessed
+        optimizationProgress.currentItem = nil
+
+        if let taskId = runningTaskId {
+            taskStatuses[taskId] = .running(progress: optimizationProgress)
+        }
+    }
+
+    func addCompletedResult(_ result: OptimizationResult, for taskId: UUID) {
+        taskCompletedResults[taskId, default: []].append(result)
+    }
+
+    func finishOptimization() {
+        isOptimizing = false
+        optimizationProgress.currentItem = nil
+        currentOptimizationAsset = nil
+
+        if let taskId = runningTaskId {
+            let results = taskCompletedResults[taskId] ?? []
+            let summary = OptimizationSummary(
+                totalAssets: optimizationProgress.overall.totalItems,
+                successfulOptimizations: optimizationProgress.overall.completedItems,
+                failedOptimizations: optimizationProgress.overall.failedItems,
+                totalOriginalSize: results.reduce(0) { $0 + $1.originalSize },
+                totalOptimizedSize: results.reduce(0) { $0 + $1.optimizedSize },
+                duration: Date().timeIntervalSince(optimizationProgress.overall.startTime)
+            )
+            taskStatuses[taskId] = .completed(summary: summary)
+
+            // Update last run date on the task
+            if let index = taskDefinitions.firstIndex(where: { $0.id == taskId }) {
+                taskDefinitions[index].lastRunDate = Date()
+                taskDefinitions[index].lastRunSummary = summary
+                TaskDefinition.saveAll(taskDefinitions)
+            }
+
+            runningTaskId = nil
+        }
+    }
+
+    func pauseOptimization() {
+        if let taskId = runningTaskId {
+            taskStatuses[taskId] = .paused(progress: optimizationProgress)
+        }
+    }
+
+    func cancelOptimization() {
+        isOptimizing = false
+        if let taskId = runningTaskId {
+            taskStatuses[taskId] = .idle
+            runningTaskId = nil
+        }
+        optimizationProgress = OptimizationProgress()
+        currentOptimizationAsset = nil
+    }
+}
+
+// MARK: - Analysis Results
+struct AnalysisResults: Equatable {
+    var totalCount: Int
+    var currentSize: Int64
+    var estimatedSize: Int64
+    var byType: [TypeAnalysis]
+
+    var savings: Int64 {
+        currentSize - estimatedSize
+    }
+
+    var savingsPercentage: Double {
+        guard currentSize > 0 else { return 0 }
+        return Double(savings) / Double(currentSize) * 100
+    }
+}
+
+struct TypeAnalysis: Identifiable, Equatable {
+    let id = UUID()
+    var name: String
+    var icon: String
+    var count: Int
+    var currentSize: Int64
+    var estimatedSize: Int64
+    var assets: [MediaAsset]
+
+    var savings: Int64 {
+        currentSize - estimatedSize
+    }
+}

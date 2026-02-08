@@ -1,0 +1,170 @@
+import SwiftUI
+import SwiftData
+
+/// Shows past optimization runs for a specific task
+struct RunHistoryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    let taskId: UUID
+    let taskName: String
+
+    @State private var runs: [TaskRunRecord] = []
+    @State private var isLoading = true
+    @State private var selectedRun: TaskRunRecord?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView("Loading history...")
+                } else if runs.isEmpty {
+                    ContentUnavailableView(
+                        "No Run History",
+                        systemImage: "clock",
+                        description: Text("Run this task to see optimization history here.")
+                    )
+                } else {
+                    runList
+                }
+            }
+            .navigationTitle("Run History")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .sheet(item: $selectedRun) { run in
+                RunDetailView(run: run)
+            }
+            .task {
+                await loadHistory()
+            }
+        }
+    }
+
+    private var runList: some View {
+        List {
+            Section {
+                Text(taskName)
+                    .font(.headline)
+                Text("\(runs.count) past runs")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Runs") {
+                ForEach(runs) { run in
+                    Button {
+                        selectedRun = run
+                    } label: {
+                        RunHistoryRow(run: run)
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+        }
+    }
+
+    private func loadHistory() async {
+        let store = OptimizedAssetStore(modelContainer: modelContext.container)
+        do {
+            let history = try await store.getRunHistory(for: taskId)
+            await MainActor.run {
+                runs = history
+                isLoading = false
+            }
+        } catch {
+            await MainActor.run {
+                isLoading = false
+            }
+        }
+    }
+}
+
+// MARK: - Run History Row
+
+private struct RunHistoryRow: View {
+    let run: TaskRunRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(run.runDate, style: .date)
+                    .font(.subheadline.weight(.medium))
+                Text(run.runDate, style: .time)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+
+            HStack(spacing: 16) {
+                Label("\(run.successfulOptimizations) items", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+
+                if run.failedOptimizations > 0 {
+                    Label("\(run.failedOptimizations) failed", systemImage: "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                if run.totalSavings > 0 {
+                    Text(run.formattedSavings + " saved")
+                        .font(.caption.bold())
+                        .foregroundStyle(.green)
+                }
+
+                Spacer()
+
+                Text(run.formattedDuration)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Run Detail View
+
+private struct RunDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+    let run: TaskRunRecord
+
+    var body: some View {
+        NavigationStack {
+            let summary = OptimizationSummary(
+                totalAssets: run.totalAssets,
+                successfulOptimizations: run.successfulOptimizations,
+                failedOptimizations: run.failedOptimizations,
+                totalOriginalSize: run.totalOriginalSize,
+                totalOptimizedSize: run.totalOptimizedSize,
+                duration: run.duration
+            )
+            let results = decodeResults()
+
+            TaskCompletionView(
+                summary: summary,
+                results: results,
+                onShowDeletionQueue: { dismiss() },
+                onDismiss: { dismiss() }
+            )
+        }
+    }
+
+    private func decodeResults() -> [OptimizationResult] {
+        guard let data = run.resultsData,
+              let codable = try? JSONDecoder().decode([CodableOptimizationResult].self, from: data) else {
+            return []
+        }
+        return codable.map { $0.toOptimizationResult() }
+    }
+}
+

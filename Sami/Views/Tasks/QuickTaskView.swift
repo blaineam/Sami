@@ -1,0 +1,484 @@
+import SwiftUI
+
+/// Quick task view for drag & drop / open with scenarios
+/// Shows dropped/opened files with compact settings and run button
+struct QuickTaskView: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var isProcessing = false
+    @State private var completedFiles: [URL] = []
+    @State private var totalSavings: Int64 = 0
+    @State private var showingExport = false
+
+    // Quality settings
+    @State private var imageQuality: Double = 0.85
+    @State private var videoCodec: VideoCodec = .hevc
+    @State private var maxVideoResolution: VideoResolution = .fhd1080
+    @State private var videoQuality: Double = 0.7
+    @State private var pdfQuality: Double = 0.8
+
+    // Detect file types
+    private var hasImages: Bool {
+        appState.temporaryFiles.contains { url in
+            ["jpg", "jpeg", "png", "heic", "heif"].contains(url.pathExtension.lowercased())
+        }
+    }
+
+    private var hasVideos: Bool {
+        appState.temporaryFiles.contains { url in
+            ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased())
+        }
+    }
+
+    private var hasPDFs: Bool {
+        appState.temporaryFiles.contains { url in
+            url.pathExtension.lowercased() == "pdf"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            // Header
+            HStack {
+                Text("Quick Optimization")
+                    .font(.headline)
+
+                Spacer()
+
+                Button {
+                    appState.showingQuickTask = false
+                    appState.temporaryTask = nil
+                    appState.temporaryFiles.removeAll()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Quality Settings - only show relevant settings
+            if hasImages || hasVideos || hasPDFs {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Quality Settings")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    if hasImages {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("Image Quality")
+                                Spacer()
+                                Text("\(Int(imageQuality * 100))%")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: $imageQuality, in: 0.3...1.0)
+                        }
+                    }
+
+                    if hasVideos {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("Video Codec")
+                                Spacer()
+                                Picker("", selection: $videoCodec) {
+                                    Text("H.265").tag(VideoCodec.hevc)
+                                    Text("H.264").tag(VideoCodec.h264)
+                                }
+                                .pickerStyle(.segmented)
+                                .frame(maxWidth: 200)
+                            }
+
+                            HStack {
+                                Text("Max Resolution")
+                                Spacer()
+                                Picker("", selection: $maxVideoResolution) {
+                                    Text("4K").tag(VideoResolution.uhd4k)
+                                    Text("1080p").tag(VideoResolution.fhd1080)
+                                    Text("720p").tag(VideoResolution.hd720)
+                                }
+                                .pickerStyle(.segmented)
+                                .frame(maxWidth: 200)
+                            }
+
+                            HStack {
+                                Text("Video Quality")
+                                Spacer()
+                                Text("\(Int(videoQuality * 100))%")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: $videoQuality, in: 0.3...1.0)
+                        }
+                    }
+
+                    if hasPDFs {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("PDF Quality")
+                                Spacer()
+                                Text("\(Int(pdfQuality * 100))%")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: $pdfQuality, in: 0.3...1.0)
+                        }
+                    }
+                }
+                .padding()
+                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+            }
+
+            // File list
+            if !appState.temporaryFiles.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(appState.temporaryFiles, id: \.self) { url in
+                            HStack {
+                                Image(systemName: "doc")
+                                    .foregroundStyle(.secondary)
+
+                                Text(url.lastPathComponent)
+                                    .font(.subheadline)
+                                    .lineLimit(1)
+
+                                Spacer()
+                            }
+                            .padding(.horizontal)
+                            .padding(.vertical, 8)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+                .frame(maxHeight: 200)
+            } else {
+                ContentUnavailableView(
+                    "No Files",
+                    systemImage: "doc.badge.plus",
+                    description: Text("Drop files here to optimize them.")
+                )
+            }
+
+            // Action buttons
+            HStack {
+                Button("Cancel") {
+                    appState.showingQuickTask = false
+                    appState.temporaryTask = nil
+                    appState.temporaryFiles.removeAll()
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                Button("Optimize") {
+                    Task {
+                        await optimizeFiles()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(appState.temporaryFiles.isEmpty || isProcessing)
+            }
+        }
+        .padding()
+        .frame(maxWidth: 500)
+        #if os(iOS)
+        .glassEffect(.regular)
+        #else
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        #endif
+        .padding()
+        .sheet(isPresented: $showingExport) {
+            ExportCompletionView(
+                completedFiles: completedFiles,
+                totalSavings: totalSavings,
+                onDismiss: {
+                    showingExport = false
+                    appState.showingQuickTask = false
+                    appState.temporaryTask = nil
+                    appState.temporaryFiles.removeAll()
+                    completedFiles.removeAll()
+                }
+            )
+        }
+    }
+
+    // MARK: - Optimization
+
+    private func optimizeFiles() async {
+        isProcessing = true
+        completedFiles.removeAll()
+        totalSavings = 0
+
+        print("🚀 Starting quick optimization for \(appState.temporaryFiles.count) files")
+
+        let imageOptimizer = ImageOptimizer()
+        let videoOptimizer = VideoOptimizer()
+        let pdfOptimizer = PDFOptimizer()
+
+        // User settings
+        var settings = OptimizationSettings()
+        settings.imageQuality = imageQuality
+        settings.maxVideoResolution = maxVideoResolution
+        settings.videoCodec = videoCodec
+        settings.videoQuality = videoQuality
+        settings.autoVideoQuality = false
+        settings.pdfImageQuality = pdfQuality
+        settings.createBackup = false
+
+        for fileURL in appState.temporaryFiles {
+            // Try to access as security-scoped resource (for "Open With" files)
+            // Temp files from drag & drop don't need this and will return false
+            let needsSecurityScope = fileURL.startAccessingSecurityScopedResource()
+
+            defer {
+                if needsSecurityScope {
+                    fileURL.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            do {
+                let originalSize = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                print("🔄 Optimizing: \(fileURL.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: Int64(originalSize), countStyle: .file)))")
+
+                // Determine file type and optimize
+                let pathExtension = fileURL.pathExtension.lowercased()
+
+                if ["jpg", "jpeg", "png", "heic", "heif"].contains(pathExtension) {
+                    let data = try Data(contentsOf: fileURL)
+                    let resourceType: MediaResourceType = pathExtension == "png" ? .png : .jpeg
+                    let optimizedData = try await imageOptimizer.optimizeImage(
+                        data: data,
+                        sourceType: resourceType,
+                        settings: settings
+                    )
+
+                    // Only write if smaller than original
+                    if optimizedData.count < originalSize {
+                        try optimizedData.write(to: fileURL)
+                    } else {
+                        print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")
+                    }
+
+                } else if ["mov", "mp4", "m4v"].contains(pathExtension) {
+                    let outputURL = try await videoOptimizer.optimizeVideo(
+                        at: fileURL,
+                        settings: settings,
+                        outputDirectory: fileURL.deletingLastPathComponent()
+                    )
+
+                    // Check if optimized version is smaller
+                    let optimizedSize = try fileURL.deletingLastPathComponent()
+                        .appendingPathComponent(outputURL.lastPathComponent)
+                        .resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+
+                    if outputURL != fileURL {
+                        if optimizedSize < originalSize {
+                            try FileManager.default.removeItem(at: fileURL)
+                            try FileManager.default.moveItem(at: outputURL, to: fileURL)
+                        } else {
+                            print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedSize), countStyle: .file))) >= original, skipping")
+                            try? FileManager.default.removeItem(at: outputURL)
+                        }
+                    }
+
+                } else if pathExtension == "pdf" {
+                    try await pdfOptimizer.optimizePDF(at: fileURL, quality: settings.pdfImageQuality)
+
+                } else {
+                    print("⚠️ Unsupported file type: \(pathExtension)")
+                    continue
+                }
+
+                let newSize = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                let savings = Int64(originalSize - newSize)
+                totalSavings += savings
+
+                print("✅ Optimized: \(fileURL.lastPathComponent) - saved \(ByteCountFormatter.string(fromByteCount: savings, countStyle: .file))")
+                completedFiles.append(fileURL)
+
+                // Track successful optimization for app review prompting
+                AppStoreRatingManager.shared.incrementSignificantActionCount()
+
+            } catch {
+                print("❌ Failed to optimize \(fileURL.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+
+        isProcessing = false
+
+        // Show completion or export
+        await MainActor.run {
+            if !completedFiles.isEmpty {
+                showingExport = true
+
+                // Request review if appropriate (after successful optimizations)
+                AppStoreRatingManager.shared.requestReviewIfAppropriate()
+            } else {
+                appState.showingQuickTask = false
+                appState.temporaryTask = nil
+                appState.temporaryFiles.removeAll()
+            }
+        }
+    }
+}
+
+// MARK: - Export Completion View
+
+struct ExportCompletionView: View {
+    let completedFiles: [URL]
+    let totalSavings: Int64
+    let onDismiss: () -> Void
+
+    @State private var showingShareSheet = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                // Success icon
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 60))
+                    .foregroundStyle(.green)
+
+                // Summary
+                VStack(spacing: 8) {
+                    Text("Optimization Complete!")
+                        .font(.title2.bold())
+
+                    Text("Optimized \(completedFiles.count) file\(completedFiles.count == 1 ? "" : "s")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    Text("Saved \(ByteCountFormatter.string(fromByteCount: totalSavings, countStyle: .file))")
+                        .font(.headline)
+                        .foregroundStyle(.green)
+                }
+
+                Spacer()
+
+                // File list
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Optimized Files:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    ForEach(completedFiles, id: \.self) { url in
+                        HStack {
+                            Image(systemName: "doc.fill")
+                                .foregroundStyle(.secondary)
+                            Text(url.lastPathComponent)
+                                .font(.caption)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                .padding()
+                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+
+                Spacer()
+
+                // Actions
+                VStack(spacing: 12) {
+                    Button {
+                        showingShareSheet = true
+                    } label: {
+                        Label("Save Files", systemImage: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Done") {
+                        onDismiss()
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding()
+            .navigationTitle("Export")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            #if os(iOS)
+            .sheet(isPresented: $showingShareSheet) {
+                ShareSheet(items: completedFiles)
+            }
+            #else
+            .sheet(isPresented: $showingShareSheet) {
+                FileExportView(files: completedFiles, onDismiss: { onDismiss() })
+            }
+            #endif
+        }
+    }
+}
+
+#if os(iOS)
+// iOS Share Sheet
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+#else
+// macOS File Export
+struct FileExportView: View {
+    let files: [URL]
+    let onDismiss: () -> Void
+    @State private var selectedFolder: URL?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Export \(files.count) file\(files.count == 1 ? "" : "s")")
+                .font(.headline)
+
+            Button("Choose Destination Folder") {
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = false
+                panel.canChooseDirectories = true
+                panel.canCreateDirectories = true
+                panel.allowsMultipleSelection = false
+
+                if panel.runModal() == .OK {
+                    selectedFolder = panel.url
+                    exportFiles()
+                }
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button("Cancel") {
+                onDismiss()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding()
+        .frame(width: 400, height: 200)
+    }
+
+    private func exportFiles() {
+        guard let folder = selectedFolder else { return }
+
+        for fileURL in files {
+            let destination = folder.appendingPathComponent(fileURL.lastPathComponent)
+
+            // Remove existing file if it exists to allow overwriting
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try? FileManager.default.removeItem(at: destination)
+            }
+
+            try? FileManager.default.copyItem(at: fileURL, to: destination)
+        }
+
+        onDismiss()
+    }
+}
+#endif
+
+#Preview {
+    QuickTaskView()
+        .environment(AppState())
+}

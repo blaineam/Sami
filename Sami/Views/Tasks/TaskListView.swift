@@ -1,0 +1,1300 @@
+import SwiftUI
+import SwiftData
+import Photos
+
+/// Primary view: task list with inline progress, status badges, and run controls
+struct TaskListView: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var showingNewTask = false
+    @State private var editingTask: TaskDefinition?
+    @State private var showingStatistics = false
+    @State private var showingDeletionQueue = false
+    @State private var showingCompletion = false
+    @State private var completedTaskId: UUID?
+
+    @State private var showingRunHistory = false
+    @State private var runHistoryTaskId: UUID?
+
+    // Preview navigation
+    @State private var previewingTask: TaskDefinition?
+
+    // iOS background tap handler for shark attacks
+    #if os(iOS)
+    var onBackgroundTap: ((CGPoint) -> Void)? = nil
+    #endif
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if appState.taskDefinitions.isEmpty {
+                    emptyStateView
+                } else {
+                    taskListContent
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.clear)
+            .navigationTitle("Sami")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarBackground(.clear, for: .navigationBar)
+            .containerBackground(.clear, for: .navigation)
+            #endif
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        showingStatistics = true
+                    } label: {
+                        Label("Statistics", systemImage: "chart.bar")
+                    }
+
+                    Button {
+                        showingDeletionQueue = true
+                    } label: {
+                        Label("Review Queue", systemImage: "tray.full")
+                    }
+
+                    Button {
+                        showingNewTask = true
+                    } label: {
+                        Label("New Task", systemImage: "plus")
+                    }
+                }
+            }
+            .navigationDestination(item: $previewingTask) { task in
+                TaskPreviewView(
+                    task: task,
+                    onRun: { runTask(task) }
+                )
+            }
+            .sheet(isPresented: $showingNewTask) {
+                TaskEditorView(task: nil) { newTask in
+                    appState.saveTask(newTask)
+                }
+            }
+            .sheet(item: $editingTask) { task in
+                TaskEditorView(task: task) { updatedTask in
+                    appState.saveTask(updatedTask)
+                }
+            }
+            .sheet(isPresented: $showingStatistics) {
+                StatisticsSheetView()
+                    #if os(macOS)
+                    .frame(minWidth: 500, minHeight: 400)
+                    #endif
+            }
+            .sheet(isPresented: $showingDeletionQueue) {
+                DeletionQueueReviewView()
+            }
+            .sheet(isPresented: $showingRunHistory) {
+                if let taskId = runHistoryTaskId,
+                   let task = appState.taskDefinitions.first(where: { $0.id == taskId }) {
+                    RunHistoryView(taskId: taskId, taskName: task.name)
+                }
+            }
+            .sheet(isPresented: $showingCompletion) {
+                if let taskId = completedTaskId,
+                   case .completed(let summary) = appState.taskStatus(for: taskId) {
+                    TaskCompletionView(
+                        summary: summary,
+                        results: appState.taskCompletedResults[taskId] ?? [],
+                        onShowDeletionQueue: {
+                            showingCompletion = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                showingDeletionQueue = true
+                            }
+                        },
+                        onDismiss: {
+                            showingCompletion = false
+                        }
+                    )
+                    #if os(macOS)
+                    .frame(minWidth: 500, minHeight: 400)
+                    #endif
+                } else {
+                    // Data not ready - dismiss immediately
+                    Color.clear
+                        .onAppear {
+                            showingCompletion = false
+                        }
+                }
+            }
+        }
+    }
+
+    // MARK: - Empty State
+
+    private var emptyStateView: some View {
+        ContentUnavailableView {
+            Label("No Tasks", systemImage: "checklist")
+        } description: {
+            Text("Create a task to define rules for optimizing your photos, videos, and PDFs. Each task has its own filter rules, quality settings, and source configuration.")
+        } actions: {
+            Button {
+                showingNewTask = true
+            } label: {
+                Label("Create Your First Task", systemImage: "plus")
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .background(.clear)
+    }
+
+    // MARK: - Task List
+
+    private var taskListContent: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    // Task rows - tappable to open preview
+                    ForEach(appState.taskDefinitions) { task in
+                    TaskRowView(
+                        task: task,
+                        status: appState.taskStatus(for: task.id),
+                        results: appState.taskCompletedResults[task.id] ?? [],
+                        onRun: { runTask(task) },
+                        onPause: { pauseTask(task) },
+                        onCancel: { cancelTask(task) },
+                        onEdit: { editingTask = task },
+                        onShowHistory: {
+                            runHistoryTaskId = task.id
+                            showingRunHistory = true
+                        }
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        // Only allow preview when task is not active
+                        let status = appState.taskStatus(for: task.id)
+                        switch status {
+                        case .idle, .completed, .failed:
+                            previewingTask = task
+                        case .scanning, .running, .paused:
+                            break  // Ignore tap when task is active
+                        }
+                    }
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            appState.deleteTask(task)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .top)
+            }
+            .scrollContentBackground(.hidden)
+            #if os(iOS)
+            .simultaneousGesture(
+                SpatialTapGesture(coordinateSpace: .global)
+                    .onEnded { event in
+                        let location = event.location
+                        print("🎯 Tap detected at: \(location)")
+                        onBackgroundTap?(location)
+                    }
+            )
+            #endif
+        }
+    }
+
+    // MARK: - Actions
+
+    private func runTask(_ task: TaskDefinition) {
+        appState.setActiveTask(task)
+        Task {
+            await startTaskExecution(task)
+        }
+    }
+
+    private func pauseTask(_ task: TaskDefinition) {
+        appState.pauseOptimization()
+    }
+
+    private func cancelTask(_ task: TaskDefinition) {
+        appState.cancelOptimization()
+    }
+
+    private func startTaskExecution(_ task: TaskDefinition) async {
+        let photosService = PhotosService()
+        let store = OptimizedAssetStore(modelContainer: modelContext.container)
+
+        await MainActor.run {
+            appState.setTaskStatus(.scanning(found: 0), for: task.id)
+            appState.isOptimizing = true  // Enable cancellation during scanning
+            appState.runningTaskId = task.id
+        }
+
+        do {
+            let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
+            let settings = task.optimizationConfig.toOptimizationSettings()
+
+            // Check for cancellation before starting scan
+            guard appState.isOptimizing else {
+                await MainActor.run {
+                    appState.setTaskStatus(.idle, for: task.id)
+                }
+                return
+            }
+
+            let assets = try await photosService.fetchOptimizableAssetsWithProgress(
+                settings: settings,
+                optimizedIdentifiers: optimizedIdentifiers,
+                progressCallback: { found, _ in
+                    Task { @MainActor in
+                        // Only update if still scanning (not cancelled)
+                        if appState.isOptimizing {
+                            appState.setTaskStatus(.scanning(found: found), for: task.id)
+                        }
+                    }
+                }
+            )
+
+            // Check for cancellation after scan completes
+            guard appState.isOptimizing else {
+                await MainActor.run {
+                    appState.setTaskStatus(.idle, for: task.id)
+                }
+                return
+            }
+
+            let filteredAssets = assets.filter { task.mediaTypeFilter.matches($0) }
+
+            if filteredAssets.isEmpty {
+                await MainActor.run {
+                    appState.setTaskStatus(.completed(summary: .empty), for: task.id)
+                }
+                return
+            }
+
+            let totalBytes = filteredAssets.reduce(Int64(0)) { $0 + $1.fileSize }
+            await MainActor.run {
+                appState.startOptimization(
+                    taskId: task.id,
+                    totalItems: filteredAssets.count,
+                    totalBytes: totalBytes
+                )
+            }
+
+            let imageOptimizer = ImageOptimizer()
+            let videoOptimizer = VideoOptimizer()
+            let backupService = BackupService()
+
+            for asset in filteredAssets {
+                guard appState.isOptimizing else { break }
+
+                await MainActor.run {
+                    appState.updateCurrentItemProgress(
+                        assetId: asset.id,
+                        fileName: asset.fileName,
+                        phase: .loading,
+                        progress: 0
+                    )
+                }
+
+                do {
+                    print("🔄 Starting optimization: \(asset.fileName) (\(asset.formattedFileSize))")
+                    let result = try await optimizeAsset(
+                        asset,
+                        task: task,
+                        photosService: photosService,
+                        imageOptimizer: imageOptimizer,
+                        videoOptimizer: videoOptimizer,
+                        backupService: task.optimizationConfig.createBackup ? backupService : nil,
+                        store: store,
+                        settings: settings
+                    )
+
+                    await MainActor.run {
+                        appState.addCompletedResult(result, for: task.id)
+                        appState.completeCurrentItem(bytesProcessed: asset.fileSize, success: result.success)
+                    }
+
+                    if result.success {
+                        print("✅ Completed optimization: \(asset.fileName) - Saved \(result.formattedSavings)")
+
+                        // Track successful optimization for app review prompting
+                        AppStoreRatingManager.shared.incrementSignificantActionCount()
+                    } else {
+                        print("❌ Optimization failed: \(asset.fileName) - \(result.errorMessage ?? "Unknown error")")
+                    }
+                } catch {
+                    print("❌ Exception during optimization of \(asset.fileName): \(error.localizedDescription)")
+                    if let nsError = error as NSError? {
+                        print("   Error domain: \(nsError.domain), code: \(nsError.code)")
+                        print("   User info: \(nsError.userInfo)")
+                    }
+
+                    let failedResult = OptimizationResult.failure(
+                        assetIdentifier: asset.id,
+                        fileName: asset.fileName,
+                        resourceType: asset.resourceType,
+                        originalSize: asset.fileSize,
+                        error: error.localizedDescription
+                    )
+
+                    await MainActor.run {
+                        appState.addCompletedResult(failedResult, for: task.id)
+                        appState.completeCurrentItem(bytesProcessed: asset.fileSize, success: false)
+                    }
+                }
+            }
+
+            await MainActor.run {
+                appState.finishOptimization()
+                completedTaskId = task.id
+                showingCompletion = true
+
+                // Request review if appropriate (after successful optimizations)
+                AppStoreRatingManager.shared.requestReviewIfAppropriate()
+            }
+
+            // Persist run record
+            await persistRunRecord(task: task, store: store)
+
+        } catch {
+            await MainActor.run {
+                appState.setTaskStatus(.failed(error: error.localizedDescription), for: task.id)
+                appState.isOptimizing = false
+            }
+        }
+    }
+
+    private func optimizeAsset(
+        _ asset: MediaAsset,
+        task: TaskDefinition,
+        photosService: PhotosService,
+        imageOptimizer: ImageOptimizer,
+        videoOptimizer: VideoOptimizer,
+        backupService: BackupService?,
+        store: OptimizedAssetStore,
+        settings: OptimizationSettings
+    ) async throws -> OptimizationResult {
+        let originalSize = asset.fileSize
+        var backupPath: String?
+
+        if asset.isImage {
+            await MainActor.run {
+                appState.updateCurrentItemProgress(
+                    assetId: asset.id, fileName: asset.fileName,
+                    phase: .loading, progress: 0.1
+                )
+            }
+
+            let (data, _) = try await photosService.requestImageData(for: asset.phAsset)
+
+            if let backupService {
+                if let backupURL = await backupService.backupImage(
+                    data: data, fileName: asset.fileName, creationDate: asset.creationDate
+                ) {
+                    backupPath = backupURL.path
+                }
+            }
+
+            await MainActor.run {
+                appState.updateCurrentItemProgress(
+                    assetId: asset.id, fileName: asset.fileName,
+                    phase: .compressing, progress: 0.3
+                )
+            }
+
+            let optimizedData = try await imageOptimizer.optimizeImage(
+                data: data, sourceType: asset.resourceType, settings: settings
+            )
+
+            // Only replace if optimized version is smaller
+            if Int64(optimizedData.count) < originalSize {
+                await MainActor.run {
+                    appState.updateCurrentItemProgress(
+                        assetId: asset.id, fileName: asset.fileName,
+                        phase: .saving, progress: 0.7
+                    )
+                }
+
+                try await photosService.replaceAsset(asset.phAsset, withImageData: optimizedData)
+
+                try await store.recordOptimization(
+                    assetIdentifier: asset.id,
+                    originalSize: originalSize,
+                    optimizedSize: Int64(optimizedData.count),
+                    compressionType: asset.resourceType,
+                    backupPath: backupPath
+                )
+
+                return OptimizationResult(
+                    assetIdentifier: asset.id, fileName: asset.fileName,
+                    resourceType: asset.resourceType,
+                    originalSize: originalSize, optimizedSize: Int64(optimizedData.count),
+                    backupPath: backupPath
+                )
+            } else {
+                // Optimized version is larger - consider already optimized
+                print("⚠️ \(asset.fileName): Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file))), skipping")
+
+                try await store.recordOptimization(
+                    assetIdentifier: asset.id,
+                    originalSize: originalSize,
+                    optimizedSize: originalSize,  // No change
+                    compressionType: asset.resourceType,
+                    backupPath: nil
+                )
+
+                return OptimizationResult(
+                    assetIdentifier: asset.id, fileName: asset.fileName,
+                    resourceType: asset.resourceType,
+                    originalSize: originalSize, optimizedSize: originalSize,  // No savings
+                    backupPath: nil
+                )
+            }
+
+        } else if asset.isVideo {
+            await MainActor.run {
+                appState.updateCurrentItemProgress(
+                    assetId: asset.id, fileName: asset.fileName,
+                    phase: .loading, progress: 0.1
+                )
+            }
+
+            let videoURL = try await photosService.requestVideoURL(for: asset.phAsset)
+
+            if let backupService {
+                if let backupURL = await backupService.backupVideo(
+                    at: videoURL, creationDate: asset.creationDate
+                ) {
+                    backupPath = backupURL.path
+                }
+            }
+
+            await MainActor.run {
+                appState.updateCurrentItemProgress(
+                    assetId: asset.id, fileName: asset.fileName,
+                    phase: .encoding, progress: 0.2
+                )
+            }
+
+            let outputDirectory = FileManager.default.temporaryDirectory
+            let optimizedURL = try await videoOptimizer.optimizeVideo(
+                at: videoURL, settings: settings, outputDirectory: outputDirectory,
+                progressCallback: { progress in
+                    Task { @MainActor in
+                        appState.updateCurrentItemProgress(
+                            assetId: asset.id, fileName: asset.fileName,
+                            phase: .encoding, progress: 0.2 + progress * 0.6
+                        )
+                    }
+                }
+            )
+
+            let optimizedAttributes = try FileManager.default.attributesOfItem(atPath: optimizedURL.path)
+            let optimizedSize = optimizedAttributes[.size] as? Int64 ?? 0
+
+            // Only replace if optimized version is smaller
+            if optimizedSize < originalSize {
+                await MainActor.run {
+                    appState.updateCurrentItemProgress(
+                        assetId: asset.id, fileName: asset.fileName,
+                        phase: .saving, progress: 0.9
+                    )
+                }
+
+                try await photosService.replaceAsset(asset.phAsset, withVideoURL: optimizedURL)
+                try? FileManager.default.removeItem(at: optimizedURL)
+
+                try await store.recordOptimization(
+                    assetIdentifier: asset.id, originalSize: originalSize,
+                    optimizedSize: optimizedSize, compressionType: .video, backupPath: backupPath
+                )
+
+                return OptimizationResult(
+                    assetIdentifier: asset.id, fileName: asset.fileName,
+                    resourceType: .video, originalSize: originalSize,
+                    optimizedSize: optimizedSize, backupPath: backupPath
+                )
+            } else {
+                // Optimized version is larger - consider already optimized
+                print("⚠️ \(asset.fileName): Optimized size (\(ByteCountFormatter.string(fromByteCount: optimizedSize, countStyle: .file))) >= original (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file))), skipping")
+
+                try? FileManager.default.removeItem(at: optimizedURL)
+
+                try await store.recordOptimization(
+                    assetIdentifier: asset.id, originalSize: originalSize,
+                    optimizedSize: originalSize,  // No change
+                    compressionType: .video, backupPath: nil
+                )
+
+                return OptimizationResult(
+                    assetIdentifier: asset.id, fileName: asset.fileName,
+                    resourceType: .video, originalSize: originalSize,
+                    optimizedSize: originalSize,  // No savings
+                    backupPath: nil
+                )
+            }
+        }
+
+        throw NSError(domain: "Sami", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unsupported asset type"])
+    }
+
+    private func persistRunRecord(task: TaskDefinition, store: OptimizedAssetStore) async {
+        guard case .completed(let summary) = appState.taskStatus(for: task.id) else { return }
+
+        // Encode results as JSON
+        let results = appState.taskCompletedResults[task.id] ?? []
+        let encodableResults = results.map { CodableOptimizationResult(from: $0) }
+        let resultsData = try? JSONEncoder().encode(encodableResults)
+
+        do {
+            try await store.recordTaskRun(
+                taskId: task.id,
+                taskName: task.name,
+                totalAssets: summary.totalAssets,
+                successfulOptimizations: summary.successfulOptimizations,
+                failedOptimizations: summary.failedOptimizations,
+                totalOriginalSize: summary.totalOriginalSize,
+                totalOptimizedSize: summary.totalOptimizedSize,
+                duration: summary.duration,
+                resultsData: resultsData
+            )
+        } catch {
+            print("Failed to persist run record: \(error)")
+        }
+    }
+}
+
+// MARK: - Task Row View
+
+struct TaskRowView: View {
+    let task: TaskDefinition
+    let status: TaskStatus
+    let results: [OptimizationResult]
+    let onRun: () -> Void
+    let onPause: () -> Void
+    let onCancel: () -> Void
+    let onEdit: () -> Void
+    var onShowHistory: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(task.name)
+                            .font(.headline)
+                        statusBadge
+                    }
+
+                    if let description = task.description, !description.isEmpty {
+                        Text(description)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                Image(systemName: task.sourceType.icon)
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+            }
+
+            // Filters
+            filterSummaryRow
+
+            // Inline progress
+            if case .running(let progress) = status {
+                DualProgressIndicator(progress: progress)
+            }
+
+            if case .scanning(let found) = status {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Scanning... \(found) items found")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if case .completed(let summary) = status {
+                completedSummaryView(summary)
+            }
+
+            if case .failed(let error) = status {
+                HStack {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+            }
+
+            // Last run (tappable to show history)
+            if status == .idle, let lastRun = task.lastRunDate {
+                Button {
+                    onShowHistory?()
+                } label: {
+                    if let summary = task.lastRunSummary {
+                        HStack(spacing: 8) {
+                            Text("Last: \(lastRun, style: .relative) ago")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            Text("•")
+                                .foregroundStyle(.tertiary)
+                            Text("\(summary.successfulOptimizations) items, \(summary.formattedSavings) saved")
+                                .font(.caption2)
+                                .foregroundStyle(.green)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            Text("Last: \(lastRun, style: .relative) ago")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Actions
+            actionButtons
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        switch status {
+        case .idle:
+            if task.automationRules?.isAutomated == true {
+                Label("Auto", systemImage: "bolt.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.orange.opacity(0.15), in: Capsule())
+            } else if !task.isEnabled {
+                Text("Disabled")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+            }
+        case .scanning:
+            Label("Scanning", systemImage: "magnifyingglass")
+                .font(.caption2)
+                .foregroundStyle(.blue)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.blue.opacity(0.15), in: Capsule())
+        case .running:
+            Label("Running", systemImage: "bolt.fill")
+                .font(.caption2)
+                .foregroundStyle(.green)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.green.opacity(0.15), in: Capsule())
+        case .paused:
+            Label("Paused", systemImage: "pause.fill")
+                .font(.caption2)
+                .foregroundStyle(.yellow)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.yellow.opacity(0.15), in: Capsule())
+        case .completed:
+            Label("Done", systemImage: "checkmark.circle.fill")
+                .font(.caption2)
+                .foregroundStyle(.green)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.green.opacity(0.15), in: Capsule())
+        case .failed:
+            Label("Failed", systemImage: "xmark.circle.fill")
+                .font(.caption2)
+                .foregroundStyle(.red)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.red.opacity(0.15), in: Capsule())
+        }
+    }
+
+    private var filterSummaryRow: some View {
+        HStack(spacing: 12) {
+            let types = [
+                task.mediaTypeFilter.includePhotos ? "Photos" : nil,
+                task.mediaTypeFilter.includeVideos ? "Videos" : nil,
+                task.mediaTypeFilter.includePDFs ? "PDFs" : nil,
+            ].compactMap { $0 }
+
+            if !types.isEmpty {
+                Label(types.joined(separator: ", "), systemImage: "photo.on.rectangle.angled")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !task.albumRules.isEmpty {
+                let includeCount = task.albumRules.filter { $0.ruleType == .include }.count
+                let excludeCount = task.albumRules.filter { $0.ruleType == .exclude }.count
+                if includeCount > 0 {
+                    Label("\(includeCount) included", systemImage: "folder.badge.plus")
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                }
+                if excludeCount > 0 {
+                    Label("\(excludeCount) excluded", systemImage: "folder.badge.minus")
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            Label(task.mediaTypeFilter.olderThan.rawValue, systemImage: "calendar")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if task.mediaTypeFilter.includeVideos {
+                Label(task.optimizationConfig.videoCodec.rawValue, systemImage: task.optimizationConfig.videoCodec.icon)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func completedSummaryView(_ summary: OptimizationSummary) -> some View {
+        HStack(spacing: 16) {
+            Label("\(summary.successfulOptimizations) optimized", systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+
+            if summary.failedOptimizations > 0 {
+                Label("\(summary.failedOptimizations) failed", systemImage: "xmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            Spacer()
+
+            Text(summary.formattedSavings + " saved")
+                .font(.caption.bold())
+                .foregroundStyle(.green)
+        }
+        .padding(10)
+        .background(.green.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var actionButtons: some View {
+        HStack {
+            switch status {
+            case .idle, .completed, .failed:
+                Button { onRun() } label: {
+                    Label("Run", systemImage: "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .foregroundStyle(.white)
+
+            case .running:
+                Button { onPause() } label: {
+                    Label("Pause", systemImage: "pause.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button(role: .destructive) { onCancel() } label: {
+                    Label("Cancel", systemImage: "xmark")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+            case .paused:
+                Button { onRun() } label: {
+                    Label("Resume", systemImage: "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .foregroundStyle(.white)
+
+                Button(role: .destructive) { onCancel() } label: {
+                    Label("Cancel", systemImage: "xmark")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+            case .scanning:
+                Button(role: .destructive) { onCancel() } label: {
+                    Label("Cancel", systemImage: "xmark")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            Button { onEdit() } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!isTaskIdle)
+
+            Spacer()
+        }
+    }
+
+    // Helper to check if task is in an editable state
+    private var isTaskIdle: Bool {
+        switch status {
+        case .idle, .completed, .failed:
+            return true
+        case .scanning, .running, .paused:
+            return false
+        }
+    }
+}
+
+// MARK: - Statistics Sheet
+
+struct StatisticsSheetView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @State private var statistics: OptimizationStatistics?
+    @State private var isLoading = true
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    VStack(spacing: 16) {
+                        ProgressView()
+                            .controlSize(.large)
+                        Text("Loading statistics...")
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let stats = statistics, stats.totalOptimized > 0 {
+                    List {
+                        Section("Overview") {
+                            StatRow(label: "Total Optimized", value: "\(stats.totalOptimized) items")
+                            StatRow(label: "Total Savings", value: stats.formattedSavings, valueColor: .green)
+                            if stats.totalOriginalSize > 0 {
+                                StatRow(label: "Compression Ratio", value: "\(Int(stats.savingsPercentage))%")
+                                StatRow(label: "Original Size", value: ByteCountFormatter.string(fromByteCount: stats.totalOriginalSize, countStyle: .file))
+                                StatRow(label: "Optimized Size", value: ByteCountFormatter.string(fromByteCount: stats.totalOptimizedSize, countStyle: .file))
+                            }
+                        }
+
+                        if !stats.countByType.isEmpty {
+                            Section("By Type") {
+                                ForEach(stats.countByType.sorted(by: { $0.value > $1.value }), id: \.key) { type, count in
+                                    StatRow(label: type, value: "\(count) items")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label("No Statistics Yet", systemImage: "chart.bar.xaxis")
+                    } description: {
+                        Text("Run some optimization tasks to see your statistics here.\n\nYou'll see total savings, compression ratios, and breakdowns by media type.")
+                    } actions: {
+                        Button("Done") {
+                            dismiss()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .navigationTitle("Statistics")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task {
+                do {
+                    let store = OptimizedAssetStore(modelContainer: modelContext.container)
+                    let stats = try await store.getStatistics()
+                    await MainActor.run {
+                        statistics = stats
+                        isLoading = false
+                    }
+                } catch {
+                    await MainActor.run {
+                        statistics = nil
+                        isLoading = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Deletion Queue Review View
+
+struct DeletionQueueReviewView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var assets: [MediaAsset] = []
+    @State private var isLoading = true
+    @State private var selectedAssets: Set<String> = []
+    @State private var showingDeleteConfirmation = false
+    @State private var showingRestoreConfirmation = false
+    @State private var isProcessing = false
+    @State private var thumbnails: [String: Image] = [:]
+
+    private let photosService = PhotosService()
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView("Loading deletion queue...")
+                } else if assets.isEmpty {
+                    ContentUnavailableView(
+                        "Queue Empty",
+                        systemImage: "checkmark.circle",
+                        description: Text("No original files pending review. After optimization, replaced originals appear here for batch deletion.")
+                    )
+                } else {
+                    queueContent
+                }
+            }
+            .navigationTitle("Deletion Queue")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+
+                if !assets.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            Button {
+                                selectedAssets = Set(assets.map { $0.id })
+                            } label: {
+                                Label("Select All", systemImage: "checkmark.circle")
+                            }
+
+                            Button {
+                                selectedAssets.removeAll()
+                            } label: {
+                                Label("Deselect All", systemImage: "circle")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+            }
+            .alert("Delete Originals", isPresented: $showingDeleteConfirmation) {
+                Button("Delete \(selectedAssets.count) Items", role: .destructive) {
+                    deleteSelectedAssets()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Permanently delete \(selectedAssets.count) original files? This cannot be undone. Make sure you're satisfied with the optimized versions.")
+            }
+            .alert("Restore Originals", isPresented: $showingRestoreConfirmation) {
+                Button("Restore \(selectedAssets.count) Items") {
+                    restoreSelectedAssets()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Remove \(selectedAssets.count) items from the deletion queue? They will remain in your library.")
+            }
+            .task {
+                await loadAssets()
+            }
+        }
+    }
+
+    // MARK: - Queue Content
+
+    private var queueContent: some View {
+        VStack(spacing: 0) {
+            // Header stats
+            VStack(spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(assets.count) originals pending review")
+                            .font(.headline)
+                        Text(formattedTotalSize)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    if !selectedAssets.isEmpty {
+                        Text("\(selectedAssets.count) selected")
+                            .font(.caption)
+                            .foregroundStyle(.blue)
+                    }
+                }
+
+                if !selectedAssets.isEmpty {
+                    HStack(spacing: 12) {
+                        Button(role: .destructive) {
+                            showingDeleteConfirmation = true
+                        } label: {
+                            Label("Delete Selected", systemImage: "trash")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .controlSize(.small)
+                        .disabled(isProcessing)
+
+                        Button {
+                            showingRestoreConfirmation = true
+                        } label: {
+                            Label("Restore Selected", systemImage: "arrow.uturn.backward")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isProcessing)
+
+                        Spacer()
+                    }
+                }
+            }
+            .padding()
+            .background(.bar)
+
+            // Asset grid
+            ScrollView {
+                LazyVGrid(columns: [
+                    GridItem(.adaptive(minimum: 100, maximum: 150), spacing: 4)
+                ], spacing: 4) {
+                    ForEach(assets) { asset in
+                        DeletionQueueAssetCell(
+                            asset: asset,
+                            thumbnail: thumbnails[asset.id],
+                            isSelected: selectedAssets.contains(asset.id),
+                            onTap: {
+                                toggleSelection(asset.id)
+                            }
+                        )
+                        .task {
+                            await loadThumbnail(for: asset)
+                        }
+                    }
+                }
+                .padding(4)
+            }
+
+            if isProcessing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Processing...")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+                .frame(maxWidth: .infinity)
+                .background(.bar)
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private var formattedTotalSize: String {
+        let total = assets.reduce(Int64(0)) { $0 + $1.fileSize }
+        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+    }
+
+    private func toggleSelection(_ id: String) {
+        if selectedAssets.contains(id) {
+            selectedAssets.remove(id)
+        } else {
+            selectedAssets.insert(id)
+        }
+    }
+
+    private func loadAssets() async {
+        let fetched = await photosService.fetchDeletionQueueAssets()
+        await MainActor.run {
+            assets = fetched
+            isLoading = false
+        }
+    }
+
+    private func loadThumbnail(for asset: MediaAsset) async {
+        guard thumbnails[asset.id] == nil else { return }
+        if let platformImage = await photosService.requestThumbnail(for: asset.phAsset, size: CGSize(width: 200, height: 200)) {
+            await MainActor.run {
+                #if os(iOS)
+                thumbnails[asset.id] = Image(uiImage: platformImage)
+                #else
+                thumbnails[asset.id] = Image(nsImage: platformImage)
+                #endif
+            }
+        }
+    }
+
+    private func deleteSelectedAssets() {
+        let toDelete = assets.filter { selectedAssets.contains($0.id) }.map { $0.phAsset }
+        isProcessing = true
+
+        Task {
+            do {
+                try await photosService.permanentlyDeleteAssets(toDelete)
+                await MainActor.run {
+                    assets.removeAll { selectedAssets.contains($0.id) }
+                    selectedAssets.removeAll()
+                    isProcessing = false
+                }
+            } catch {
+                await MainActor.run {
+                    isProcessing = false
+                }
+            }
+        }
+    }
+
+    private func restoreSelectedAssets() {
+        let toRestore = assets.filter { selectedAssets.contains($0.id) }
+        isProcessing = true
+
+        Task {
+            let store = OptimizedAssetStore(modelContainer: modelContext.container)
+            var restoredCount = 0
+            var noBackupCount = 0
+
+            for asset in toRestore {
+                do {
+                    // Try to get optimization record with backup path
+                    let record = try await store.getOptimizationRecord(for: asset.id)
+
+                    if let backupPath = record?.backupPath, FileManager.default.fileExists(atPath: backupPath) {
+                        print("📦 Restoring \(asset.fileName) from backup: \(backupPath)")
+
+                        // Load backup data
+                        let backupURL = URL(fileURLWithPath: backupPath)
+
+                        if asset.isImage {
+                            let backupData = try Data(contentsOf: backupURL)
+                            try await photosService.replaceAsset(asset.phAsset, withImageData: backupData)
+                            print("✅ Restored image: \(asset.fileName)")
+                        } else if asset.isVideo {
+                            try await photosService.replaceAsset(asset.phAsset, withVideoURL: backupURL)
+                            print("✅ Restored video: \(asset.fileName)")
+                        }
+
+                        // Remove optimization record
+                        try await store.removeOptimizationRecord(for: asset.id)
+                        restoredCount += 1
+                    } else {
+                        print("⚠️ No backup found for \(asset.fileName), just removing from queue")
+                        noBackupCount += 1
+                    }
+
+                    // Remove from deletion queue regardless
+                    try await photosService.removeAssetsFromDeletionQueue([asset.phAsset])
+
+                } catch {
+                    print("❌ Failed to restore \(asset.fileName): \(error.localizedDescription)")
+                }
+            }
+
+            await MainActor.run {
+                assets.removeAll { selectedAssets.contains($0.id) }
+                selectedAssets.removeAll()
+                isProcessing = false
+
+                if restoredCount > 0 {
+                    print("✅ Restored \(restoredCount) asset(s) from backup")
+                }
+                if noBackupCount > 0 {
+                    print("⚠️ \(noBackupCount) asset(s) had no backup (optimized version kept)")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Deletion Queue Asset Cell
+
+private struct DeletionQueueAssetCell: View {
+    let asset: MediaAsset
+    let thumbnail: Image?
+    let isSelected: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            ZStack(alignment: .topTrailing) {
+                // Thumbnail
+                Group {
+                    if let thumbnail {
+                        thumbnail
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        Rectangle()
+                            .fill(.quaternary)
+                            .overlay {
+                                Image(systemName: asset.resourceType.icon)
+                                    .foregroundStyle(.secondary)
+                            }
+                    }
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 100, maxHeight: 100)
+                .clipped()
+
+                // Selection indicator
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? .blue : .white)
+                    .shadow(color: .black.opacity(0.5), radius: 2)
+                    .padding(6)
+
+                // File size label
+                VStack {
+                    Spacer()
+                    HStack {
+                        Text(asset.formattedFileSize)
+                            .font(.caption2)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
+                        Spacer()
+                    }
+                    .padding(4)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(isSelected ? .blue : .clear, lineWidth: 2)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Preview
+
+#Preview {
+    TaskListView()
+        .environment(AppState())
+}

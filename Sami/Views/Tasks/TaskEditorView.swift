@@ -1,0 +1,1105 @@
+import SwiftUI
+import Photos
+
+/// Guided task editor with 5-step paged walkthrough
+struct TaskEditorView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppState.self) private var appState
+
+    let existingTask: TaskDefinition?
+    let onSave: (TaskDefinition) -> Void
+
+    // MARK: - Step Navigation
+    @State private var currentStep: Int = 0
+    private let totalSteps = 5
+
+    // MARK: - Expandable Sections
+    @State private var expandedPhotoAdvanced = false
+    @State private var expandedTargetingAdvanced = false
+    @State private var expandedImageAdvanced = false
+    @State private var expandedVideoAdvanced = false
+    @State private var expandedAutomation = false
+
+    // MARK: - Form State
+
+    // Task info
+    @State private var name: String = ""
+    @State private var isEnabled: Bool = true
+
+    // Source
+    @State private var sourceType: TaskSourceType = .photosLibrary
+    @State private var folderBookmark: Data?
+
+    // Media types
+    @State private var includePhotos: Bool = true
+    @State private var includeVideos: Bool = true
+    @State private var includePDFs: Bool = true
+    @State private var includeRAW: Bool = true
+    @State private var includeJPEG: Bool = true
+    @State private var includePNG: Bool = true
+    @State private var includeGIF: Bool = true
+    @State private var excludeLivePhotos: Bool = true
+    @State private var includeScreenshots: Bool = false
+
+    // Targeting
+    @State private var olderThan: TimeWindow = .oneMonth
+    @State private var minFileSize: Int64 = 5 * 1024 * 1024
+    @State private var favoriteFilter: FavoriteFilter = .unfavoritedOnly
+    @State private var albumMembershipFilter: AlbumMembershipFilter = .all
+
+    // Album rules
+    @State private var albumRules: [AlbumRule] = []
+    @State private var showingAlbumPicker = false
+
+    // Image settings
+    @State private var rawOutputFormat: OutputFormat = .heifMax
+    @State private var imageQuality: Double = 0.85
+    @State private var preserveImageHDR: Bool = true
+
+    // Video settings
+    @State private var videoCodec: VideoCodec = .hevc
+    @State private var maxVideoResolution: VideoResolution = .fhd1080
+    @State private var maxFrameRate: MaxFrameRate = .unlimited
+    @State private var autoVideoQuality: Bool = true
+    @State private var videoQuality: Double = 0.7
+    @State private var preserveVideoHDR: Bool = true
+
+    // PDF settings
+    @State private var pdfImageQuality: Double = 0.80
+
+    // Safety & Backup
+    @State private var createBackup: Bool = false
+    @State private var backupFolderBookmark: Data?
+    @State private var showingNoBackupWarning = false
+    @State private var showingBackupPicker = false
+
+    // Automation
+    @State private var isAutomated: Bool = false
+    @State private var scheduleInterval: ScheduleInterval?
+    @State private var runWhenCharging: Bool = true
+    @State private var runOnWiFi: Bool = true
+
+    init(task: TaskDefinition?, onSave: @escaping (TaskDefinition) -> Void) {
+        self.existingTask = task
+        self.onSave = onSave
+
+        if let task = task {
+            _name = State(initialValue: task.name)
+            _isEnabled = State(initialValue: task.isEnabled)
+            _sourceType = State(initialValue: task.sourceType)
+
+            let filter = task.mediaTypeFilter
+            _includePhotos = State(initialValue: filter.includePhotos)
+            _includeVideos = State(initialValue: filter.includeVideos)
+            _includePDFs = State(initialValue: filter.includePDFs)
+            _includeRAW = State(initialValue: filter.includeRAW)
+            _includeJPEG = State(initialValue: filter.includeJPEG)
+            _includePNG = State(initialValue: filter.includePNG)
+            _includeGIF = State(initialValue: filter.includeGIF)
+            _olderThan = State(initialValue: filter.olderThan)
+            _minFileSize = State(initialValue: filter.minFileSize)
+            _favoriteFilter = State(initialValue: filter.favoriteFilter)
+            _albumMembershipFilter = State(initialValue: filter.albumMembershipFilter)
+            _excludeLivePhotos = State(initialValue: filter.excludeLivePhotos)
+            _includeScreenshots = State(initialValue: filter.includeScreenshots)
+
+            _albumRules = State(initialValue: task.albumRules)
+
+            let config = task.optimizationConfig
+            _rawOutputFormat = State(initialValue: config.rawOutputFormat)
+            _imageQuality = State(initialValue: config.imageQuality)
+            _preserveImageHDR = State(initialValue: config.preserveImageHDR)
+            _videoCodec = State(initialValue: config.videoCodec)
+            _maxVideoResolution = State(initialValue: config.maxVideoResolution)
+            _maxFrameRate = State(initialValue: config.maxFrameRate)
+            _autoVideoQuality = State(initialValue: config.autoVideoQuality)
+            _videoQuality = State(initialValue: config.videoQuality)
+            _preserveVideoHDR = State(initialValue: config.preserveVideoHDR)
+            _pdfImageQuality = State(initialValue: config.pdfImageQuality)
+            _createBackup = State(initialValue: config.createBackup)
+            _backupFolderBookmark = State(initialValue: config.backupFolderBookmark)
+
+            if let automation = task.automationRules {
+                _isAutomated = State(initialValue: automation.isAutomated)
+                _scheduleInterval = State(initialValue: automation.scheduleInterval)
+                _runWhenCharging = State(initialValue: automation.runWhenCharging)
+                _runOnWiFi = State(initialValue: automation.runOnWiFi)
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                // Progress indicator
+                stepIndicator
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+
+                // Step content - no TabView, just conditional display
+                Group {
+                    switch currentStep {
+                    case 0: step1NameAndSource
+                    case 1: step2WhatToOptimize
+                    case 2: step3TargetingRules
+                    case 3: step4QualitySettings
+                    default: step5SafetyAndAutomation
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.easeInOut(duration: 0.3), value: currentStep)
+
+                // Bottom navigation bar
+                bottomNavigationBar
+            }
+            .navigationTitle(existingTask == nil ? "New Task" : "Edit Task")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Image(systemName: "water.waves")
+                        .foregroundStyle(.blue)
+                }
+            }
+            .sheet(isPresented: $showingAlbumPicker) {
+                AlbumPickerView(albumRules: $albumRules)
+            }
+            .fileImporter(
+                isPresented: $showingBackupPicker,
+                allowedContentTypes: [.folder],
+                allowsMultipleSelection: false
+            ) { result in
+                handleBackupFolderSelection(result)
+            }
+            .alert("No Backup Directory", isPresented: $showingNoBackupWarning) {
+                Button("Save Anyway", role: .destructive) {
+                    performSave()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("You haven't set a backup directory. You won't be able to undo optimizations. Are you sure you want to continue?")
+            }
+        }
+    }
+
+    // MARK: - Step Indicator
+
+    private var stepIndicator: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<totalSteps, id: \.self) { step in
+                Button {
+                    withAnimation { currentStep = step }
+                } label: {
+                    Capsule()
+                        .fill(step == currentStep ? Color.accentColor : step < currentStep ? Color.green : Color.secondary.opacity(0.3))
+                        .frame(height: 6)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    // MARK: - Step 1: Name & Source
+
+    private var step1NameAndSource: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                stepHeader(
+                    icon: "pencil.and.list.clipboard",
+                    title: "Name & Source",
+                    subtitle: "Give your task a name and choose where to find media."
+                )
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Task Name")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    TextField("e.g. Monthly Photo Cleanup", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.title3)
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Source")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Picker("Source", selection: $sourceType) {
+                        Text("Photos Library").tag(TaskSourceType.photosLibrary)
+                        Text("Local Folder").tag(TaskSourceType.localFolder(bookmark: nil))
+                    }
+                    .pickerStyle(.segmented)
+
+                    if case .localFolder = sourceType {
+                        Button {
+                            selectFolder()
+                        } label: {
+                            HStack {
+                                Image(systemName: "folder")
+                                    .foregroundStyle(.secondary)
+                                Text(folderBookmark != nil ? "Folder Selected" : "Choose Folder...")
+                                    .foregroundStyle(folderBookmark != nil ? .primary : .secondary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding()
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+
+                    Text(sourceType == .photosLibrary
+                         ? "Scan your Photos library for optimizable media."
+                         : "Scan a local folder for media files to optimize.")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(24)
+        }
+    }
+
+    // MARK: - Step 2: What to Optimize
+
+    private var step2WhatToOptimize: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                stepHeader(
+                    icon: "photo.on.rectangle.angled",
+                    title: "What to Optimize",
+                    subtitle: "Choose which media types to include."
+                )
+
+                // Main toggles with prominent icons
+                VStack(spacing: 16) {
+                    mediaTypeToggle(
+                        icon: "photo.fill",
+                        iconColor: .blue,
+                        title: "Photos",
+                        subtitle: "JPEG, PNG, RAW, GIF images",
+                        isOn: $includePhotos
+                    )
+
+                    mediaTypeToggle(
+                        icon: "video.fill",
+                        iconColor: .purple,
+                        title: "Videos",
+                        subtitle: "Transcode and compress video files",
+                        isOn: $includeVideos
+                    )
+
+                    mediaTypeToggle(
+                        icon: "doc.richtext.fill",
+                        iconColor: .orange,
+                        title: "PDFs",
+                        subtitle: "Compress PDF document images",
+                        isOn: $includePDFs
+                    )
+                }
+
+                // Advanced photo sub-types
+                if includePhotos {
+                    expandableSection(
+                        title: "Advanced Options",
+                        icon: "slider.horizontal.3",
+                        isExpanded: $expandedPhotoAdvanced
+                    ) {
+                        VStack(spacing: 12) {
+                            // Format types in 2x2 grid
+                            HStack(spacing: 12) {
+                                advancedToggle("RAW", isOn: $includeRAW)
+                                advancedToggle("JPEG", isOn: $includeJPEG)
+                            }
+                            HStack(spacing: 12) {
+                                advancedToggle("PNG", isOn: $includePNG)
+                                advancedToggle("GIF", isOn: $includeGIF)
+                            }
+
+                            Divider()
+
+                            // Photo filters in horizontal layout
+                            HStack(spacing: 12) {
+                                advancedToggle("Exclude Live Photos", isOn: $excludeLivePhotos)
+                                advancedToggle("Include Screenshots", isOn: $includeScreenshots)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+            }
+            .padding(24)
+        }
+    }
+
+    // MARK: - Step 3: Targeting Rules
+
+    private var step3TargetingRules: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                stepHeader(
+                    icon: "scope",
+                    title: "Targeting Rules",
+                    subtitle: "Filter which files get optimized."
+                )
+
+                VStack(spacing: 8) {
+                    // Older Than picker
+                    Picker(selection: $olderThan) {
+                        ForEach(TimeWindow.allCases) { window in
+                            Text(window.rawValue).tag(window)
+                        }
+                    } label: {
+                        EmptyView()
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    // Favorites filter
+                    Picker(selection: $favoriteFilter) {
+                        ForEach(FavoriteFilter.allCases) { filter in
+                            Label(filter.rawValue, systemImage: filter.icon).tag(filter)
+                        }
+                    } label: {
+                        EmptyView()
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
+                // Advanced targeting
+                expandableSection(
+                    title: "Advanced Options",
+                    icon: "slider.horizontal.3",
+                    isExpanded: $expandedTargetingAdvanced
+                ) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        // Min file size slider
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Min File Size")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text(ByteCountFormatter.string(fromByteCount: minFileSize, countStyle: .file))
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(
+                                value: fileSizeBinding,
+                                in: 1...100,
+                                step: 1
+                            )
+                        }
+
+                        Divider()
+
+                        Picker(selection: $albumMembershipFilter) {
+                            ForEach(AlbumMembershipFilter.allCases) { filter in
+                                Label(filter.rawValue, systemImage: filter.icon).tag(filter)
+                            }
+                        } label: {
+                            Label("Album Membership", systemImage: "rectangle.stack")
+                        }
+
+                        Divider()
+
+                        // Album rules
+                        if albumRules.isEmpty {
+                            Text("No specific album rules configured")
+                                .foregroundStyle(.secondary)
+                                .font(.caption)
+                        } else {
+                            ForEach(albumRules) { rule in
+                                HStack {
+                                    Image(systemName: rule.ruleType.icon)
+                                        .foregroundStyle(rule.ruleType == .include ? .green : .red)
+                                    Text(rule.albumTitle)
+                                        .font(.subheadline)
+                                    Spacer()
+                                    Text(rule.ruleType.rawValue)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    Button {
+                                        albumRules.removeAll { $0.id == rule.id }
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        Button {
+                            showingAlbumPicker = true
+                        } label: {
+                            Label("Add Album Rule", systemImage: "plus")
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+    }
+
+    // MARK: - Step 4: Quality Settings
+
+    private var step4QualitySettings: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                stepHeader(
+                    icon: "slider.horizontal.below.rectangle",
+                    title: "Quality Settings",
+                    subtitle: "Configure compression quality for each media type."
+                )
+
+                // Image settings
+                if includePhotos {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Image Quality", systemImage: "photo")
+                            .font(.headline)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Quality")
+                                Spacer()
+                                Text("\(Int(imageQuality * 100))%")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: $imageQuality, in: 0.5...1.0, step: 0.05)
+                            HStack {
+                                Text("Smaller").font(.caption2).foregroundStyle(.secondary)
+                                Spacer()
+                                Text("Higher Quality").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding()
+                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+
+                    // Advanced image options
+                    expandableSection(
+                        title: "Advanced Image Options",
+                        icon: "slider.horizontal.3",
+                        isExpanded: $expandedImageAdvanced
+                    ) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Picker("RAW Output Format", selection: $rawOutputFormat) {
+                                ForEach(OutputFormat.allCases) { format in
+                                    Text(format.rawValue).tag(format)
+                                }
+                            }
+                            Toggle("Preserve HDR", isOn: $preserveImageHDR)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+
+                // Video settings
+                if includeVideos {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Video Settings", systemImage: "video")
+                            .font(.headline)
+
+                        HStack {
+                            Text("Codec")
+                                .frame(width: 120, alignment: .leading)
+                            Picker("Codec", selection: $videoCodec) {
+                                ForEach(VideoCodec.allCases) { codec in
+                                    HStack {
+                                        Image(systemName: codec.icon)
+                                        Text(codec.rawValue)
+                                    }.tag(codec)
+                                }
+                            }
+                            .labelsHidden()
+                            Spacer()
+                        }
+
+                        HStack {
+                            Text("Max Resolution")
+                                .frame(width: 120, alignment: .leading)
+                            Picker("Max Resolution", selection: $maxVideoResolution) {
+                                ForEach(VideoResolution.allCases) { resolution in
+                                    Text(resolution.rawValue).tag(resolution)
+                                }
+                            }
+                            .labelsHidden()
+                            Spacer()
+                        }
+                    }
+                    .padding()
+                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+
+                    // Advanced video options
+                    expandableSection(
+                        title: "Advanced Video Options",
+                        icon: "slider.horizontal.3",
+                        isExpanded: $expandedVideoAdvanced
+                    ) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Picker("Max Frame Rate", selection: $maxFrameRate) {
+                                ForEach(MaxFrameRate.allCases) { rate in
+                                    Text(rate.rawValue).tag(rate)
+                                }
+                            }
+
+                            Toggle("Auto Quality", isOn: $autoVideoQuality)
+
+                            if !autoVideoQuality {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text("Video Quality")
+                                        Spacer()
+                                        Text("\(Int(videoQuality * 100))%")
+                                            .font(.subheadline.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Slider(value: $videoQuality, in: 0.3...1.0, step: 0.05)
+                                }
+                            }
+
+                            Toggle("Preserve HDR", isOn: $preserveVideoHDR)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+
+                // PDF settings
+                if includePDFs {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("PDF Quality", systemImage: "doc.richtext")
+                            .font(.headline)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Image Quality in PDFs")
+                                Spacer()
+                                Text("\(Int(pdfImageQuality * 100))%")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: $pdfImageQuality, in: 0.3...1.0, step: 0.05)
+                            HStack {
+                                Text("Smaller").font(.caption2).foregroundStyle(.secondary)
+                                Spacer()
+                                Text("Higher Quality").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding()
+                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+                }
+
+                if !includePhotos && !includeVideos && !includePDFs {
+                    ContentUnavailableView(
+                        "No Media Types Selected",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text("Go back to Step 2 and enable at least one media type.")
+                    )
+                }
+            }
+            .padding(24)
+        }
+    }
+
+    // MARK: - Step 5: Safety & Automation
+
+    private var step5SafetyAndAutomation: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                stepHeader(
+                    icon: "shield.checkered",
+                    title: "Safety & Automation",
+                    subtitle: "Configure safeguards and scheduling."
+                )
+
+                // Backup toggle
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(isOn: $createBackup) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Create Backup")
+                                .font(.body.weight(.medium))
+                            Text("Save originals before optimization.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if createBackup {
+                        Divider()
+
+                        Button {
+                            selectBackupFolder()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Backup Location")
+                                        .font(.subheadline.weight(.medium))
+                                    if let url = appState.backupFolderURL {
+                                        Text(url.lastPathComponent)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        Text("Not Set")
+                                            .font(.caption)
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "folder.badge.gearshape")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .padding()
+                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+
+                // Automation
+                expandableSection(
+                    title: "Automation",
+                    icon: "clock.arrow.2.circlepath",
+                    isExpanded: $expandedAutomation
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle("Enable Automation", isOn: $isAutomated)
+
+                        if isAutomated {
+                            Picker("Schedule", selection: $scheduleInterval) {
+                                Text("None").tag(Optional<ScheduleInterval>.none)
+                                ForEach(ScheduleInterval.allCases) { interval in
+                                    Label(interval.rawValue, systemImage: interval.icon).tag(Optional(interval))
+                                }
+                            }
+
+                            Toggle("Only When Charging", isOn: $runWhenCharging)
+                            Toggle("Only on Wi-Fi", isOn: $runOnWiFi)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                }
+            }
+            .padding(24)
+        }
+    }
+
+    // MARK: - Bottom Navigation Bar
+
+    private var bottomNavigationBar: some View {
+        HStack(spacing: 12) {
+            // Cancel button (always visible)
+            Button("Cancel") { dismiss() }
+                .buttonStyle(.bordered)
+
+            // Back button
+            if currentStep > 0 {
+                Button {
+                    withAnimation { currentStep -= 1 }
+                } label: {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Spacer()
+
+            // Save with defaults (skip to end)
+            if currentStep < totalSteps - 1 {
+                Button("Save with Defaults") {
+                    attemptSave()
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .disabled(name.isEmpty)
+            }
+
+            // Next / Save button
+            if currentStep < totalSteps - 1 {
+                Button {
+                    withAnimation { currentStep += 1 }
+                } label: {
+                    Label("Next", systemImage: "chevron.right")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button("Save") {
+                    attemptSave()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(name.isEmpty)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    // MARK: - Reusable Components
+
+    private func stepHeader(icon: String, title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(Color.accentColor)
+                Text(title)
+                    .font(.title2.bold())
+            }
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.bottom, 8)
+    }
+
+    /// Custom expandable section - tappable anywhere in the header row
+    private func expandableSection<Content: View>(
+        title: String,
+        icon: String,
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    isExpanded.wrappedValue.toggle()
+                }
+            } label: {
+                HStack {
+                    Label(title, systemImage: icon)
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 90 : 0))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .animation(.easeInOut(duration: 0.25), value: isExpanded.wrappedValue)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded.wrappedValue {
+                content()
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func mediaTypeToggle(
+        icon: String, iconColor: Color, title: String, subtitle: String, isOn: Binding<Bool>
+    ) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundStyle(iconColor)
+                .frame(width: 36)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+        }
+        .padding()
+        .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func advancedToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, isOn: isOn)
+            .font(.subheadline)
+    }
+
+    // MARK: - Helpers
+
+    private var fileSizeBinding: Binding<Double> {
+        Binding(
+            get: { Double(minFileSize) / (1024 * 1024) },
+            set: { minFileSize = Int64($0 * 1024 * 1024) }
+        )
+    }
+
+    private func selectFolder() {
+        #if os(macOS)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            folderBookmark = try? url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+            sourceType = .localFolder(bookmark: folderBookmark)
+        }
+        #endif
+    }
+
+    private func selectBackupFolder() {
+        NSLog("🔥🔥🔥 TaskEditorView: BACKUP FOLDER BUTTON CLICKED 🔥🔥🔥")
+
+        #if os(macOS)
+        NSLog("🎯 TaskEditorView: Platform = macOS")
+        Task {
+            do {
+                NSLog("📁 TaskEditorView: Creating BackupService...")
+                let service = BackupService()
+                NSLog("📁 TaskEditorView: Calling service.selectBackupFolder()...")
+                let url = try await service.selectBackupFolder()
+                NSLog("✅ TaskEditorView: Folder selected successfully: %@", url.path)
+
+                // Update the app state
+                await MainActor.run {
+                    appState.backupFolderURL = url
+                }
+            } catch BackupServiceError.selectionCancelled {
+                NSLog("⚠️ TaskEditorView: User cancelled folder selection")
+                // User cancelled, do nothing
+            } catch {
+                NSLog("❌ TaskEditorView: Error selecting folder: %@", error.localizedDescription)
+            }
+        }
+        #else
+        NSLog("📱 TaskEditorView: Platform = iOS - showing document picker")
+        showingBackupPicker = true
+        #endif
+    }
+
+    private func handleBackupFolderSelection(_ result: Result<[URL], Error>) {
+        NSLog("📱 TaskEditorView: Document picker result received")
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else {
+                NSLog("❌ No URL selected")
+                return
+            }
+
+            NSLog("✅ User selected folder: %@", url.path)
+
+            Task {
+                do {
+                    NSLog("💾 Saving bookmark for iOS...")
+                    try await MainActor.run {
+                        try FolderService.saveBookmark(for: url, key: BookmarkKeys.backupFolder)
+                    }
+
+                    NSLog("✅ Bookmark saved successfully")
+                    await MainActor.run {
+                        appState.backupFolderURL = url
+                    }
+                } catch {
+                    NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
+                }
+            }
+
+        case .failure(let error):
+            NSLog("❌ Document picker error: %@", error.localizedDescription)
+        }
+    }
+
+    private func attemptSave() {
+        if createBackup && appState.backupFolderURL == nil {
+            showingNoBackupWarning = true
+        } else {
+            performSave()
+        }
+    }
+
+    private func performSave() {
+        var task = existingTask ?? TaskDefinition(name: name, sourceType: sourceType)
+
+        task.name = name
+        task.description = nil
+        task.isEnabled = isEnabled
+        task.requirePreviewBeforeOptimization = false
+        task.sourceType = sourceType
+
+        // Media filter
+        var filter = MediaTypeFilter()
+        filter.includePhotos = includePhotos
+        filter.includeVideos = includeVideos
+        filter.includePDFs = includePDFs
+        filter.includeRAW = includeRAW
+        filter.includeJPEG = includeJPEG
+        filter.includePNG = includePNG
+        filter.includeGIF = includeGIF
+        filter.olderThan = olderThan
+        filter.minFileSize = minFileSize
+        filter.favoriteFilter = favoriteFilter
+        filter.albumMembershipFilter = albumMembershipFilter
+        filter.excludeLivePhotos = excludeLivePhotos
+        filter.includeScreenshots = includeScreenshots
+        task.mediaTypeFilter = filter
+
+        // Album rules
+        task.albumRules = albumRules
+
+        // Optimization config
+        var config = TaskOptimizationConfig()
+        config.rawOutputFormat = rawOutputFormat
+        config.imageQuality = imageQuality
+        config.preserveImageHDR = preserveImageHDR
+        config.videoCodec = videoCodec
+        config.maxVideoResolution = maxVideoResolution
+        config.maxFrameRate = maxFrameRate
+        config.autoVideoQuality = autoVideoQuality
+        config.videoQuality = videoQuality
+        config.preserveVideoHDR = preserveVideoHDR
+        config.pdfImageQuality = pdfImageQuality
+        config.createBackup = createBackup
+        config.backupFolderBookmark = nil  // Using global backup folder now
+        task.optimizationConfig = config
+
+        // Automation
+        if isAutomated {
+            var automation = AutomationRules()
+            automation.isAutomated = true
+            automation.scheduleInterval = scheduleInterval
+            automation.runWhenCharging = runWhenCharging
+            automation.runOnWiFi = runOnWiFi
+            task.automationRules = automation
+        } else {
+            task.automationRules = nil
+        }
+
+        onSave(task)
+        dismiss()
+    }
+}
+
+// MARK: - Album Picker View
+
+struct AlbumPickerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var albumRules: [AlbumRule]
+
+    @State private var albums: [(id: String, title: String)] = []
+    @State private var selectedRuleType: AlbumRuleType = .exclude
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Rule Type", selection: $selectedRuleType) {
+                        Text("Include").tag(AlbumRuleType.include)
+                        Text("Exclude").tag(AlbumRuleType.exclude)
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    Text(selectedRuleType == .include
+                         ? "Only process media from selected albums."
+                         : "Skip media from selected albums.")
+                }
+
+                Section("Albums") {
+                    if albums.isEmpty {
+                        Text("Loading albums...")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(albums, id: \.id) { album in
+                            let isAdded = albumRules.contains { $0.albumIdentifier == album.id }
+
+                            Button {
+                                if isAdded {
+                                    albumRules.removeAll { $0.albumIdentifier == album.id }
+                                } else {
+                                    let rule = AlbumRule(
+                                        albumIdentifier: album.id,
+                                        albumTitle: album.title,
+                                        ruleType: selectedRuleType
+                                    )
+                                    albumRules.append(rule)
+                                }
+                            } label: {
+                                HStack {
+                                    Image(systemName: "folder")
+                                        .foregroundStyle(.secondary)
+                                    Text(album.title)
+                                    Spacer()
+                                    if isAdded {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.blue)
+                                    }
+                                }
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    }
+                }
+            }
+            .listRowSeparator(.hidden)
+            .navigationTitle("Select Albums")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task {
+                await loadAlbums()
+            }
+            #if os(macOS)
+            .frame(minWidth: 500, minHeight: 400)
+            #endif
+        }
+    }
+
+    private func loadAlbums() async {
+        let fetchOptions = PHFetchOptions()
+        fetchOptions.sortDescriptors = [NSSortDescriptor(key: "localizedTitle", ascending: true)]
+
+        var loadedAlbums: [(id: String, title: String)] = []
+
+        let userAlbums = PHAssetCollection.fetchAssetCollections(
+            with: .album, subtype: .any, options: fetchOptions
+        )
+        userAlbums.enumerateObjects { collection, _, _ in
+            if let title = collection.localizedTitle {
+                loadedAlbums.append((collection.localIdentifier, title))
+            }
+        }
+
+        let smartAlbums = PHAssetCollection.fetchAssetCollections(
+            with: .smartAlbum, subtype: .any, options: fetchOptions
+        )
+        smartAlbums.enumerateObjects { collection, _, _ in
+            guard let title = collection.localizedTitle,
+                  collection.assetCollectionSubtype != .smartAlbumUserLibrary,
+                  collection.assetCollectionSubtype != .smartAlbumRecentlyAdded else {
+                return
+            }
+            loadedAlbums.append((collection.localIdentifier, title))
+        }
+
+        await MainActor.run {
+            albums = loadedAlbums
+        }
+    }
+}
+
+// MARK: - Preview
+
+#Preview {
+    TaskEditorView(task: nil) { _ in }
+}

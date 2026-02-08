@@ -1,0 +1,500 @@
+import Foundation
+import Photos
+
+// MARK: - Task Definition
+
+/// A task definition represents a reusable optimization configuration
+/// with its own rules for filtering and processing media
+struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
+    let id: UUID
+    var name: String
+    var description: String?
+    var createdDate: Date
+    var lastRunDate: Date?
+    var isEnabled: Bool
+
+    // MARK: - Source
+    var sourceType: TaskSourceType
+
+    // MARK: - Album Rules
+    var albumRules: [AlbumRule]
+
+    // MARK: - Media Type Filters
+    var mediaTypeFilter: MediaTypeFilter
+
+    // MARK: - Optimization Settings (per-task)
+    var optimizationConfig: TaskOptimizationConfig
+
+    // MARK: - Automation Rules
+    var automationRules: AutomationRules?
+
+    // MARK: - Preview Behavior
+    var requirePreviewBeforeOptimization: Bool
+
+    // MARK: - Last Run Summary (non-persisted convenience, populated at runtime)
+    var lastRunSummary: OptimizationSummary?
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+
+    init(name: String, sourceType: TaskSourceType = .photosLibrary) {
+        self.id = UUID()
+        self.name = name
+        self.sourceType = sourceType
+        self.createdDate = Date()
+        self.isEnabled = true
+        self.albumRules = []
+        self.mediaTypeFilter = MediaTypeFilter()
+        self.optimizationConfig = TaskOptimizationConfig()
+        self.requirePreviewBeforeOptimization = true
+    }
+
+    // MARK: - Persistence
+    static let userDefaultsKey = "com.sami.taskDefinitions"
+
+    static func saveAll(_ tasks: [TaskDefinition]) {
+        if let encoded = try? JSONEncoder().encode(tasks) {
+            UserDefaults.standard.set(encoded, forKey: userDefaultsKey)
+        }
+    }
+
+    static func loadAll() -> [TaskDefinition] {
+        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
+              let tasks = try? JSONDecoder().decode([TaskDefinition].self, from: data) else {
+            return []
+        }
+        return tasks
+    }
+}
+
+// MARK: - Task Source Type
+
+enum TaskSourceType: Codable, Equatable, Hashable, Sendable {
+    case photosLibrary
+    case localFolder(bookmark: Data?)
+
+    var displayName: String {
+        switch self {
+        case .photosLibrary: return "Photos Library"
+        case .localFolder: return "Local Folder"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .photosLibrary: return "photo.on.rectangle"
+        case .localFolder: return "folder"
+        }
+    }
+}
+
+// MARK: - Task Status (runtime only, not persisted)
+
+enum TaskStatus: Equatable, Sendable {
+    case idle
+    case scanning(found: Int)
+    case running(progress: OptimizationProgress)
+    case paused(progress: OptimizationProgress)
+    case completed(summary: OptimizationSummary)
+    case failed(error: String)
+}
+
+// MARK: - Favorite Filter
+
+enum FavoriteFilter: String, Codable, CaseIterable, Identifiable, Sendable {
+    case all = "All"
+    case favoritedOnly = "Favorited Only"
+    case unfavoritedOnly = "Unfavorited Only"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .all: return "heart.slash"
+        case .favoritedOnly: return "heart.fill"
+        case .unfavoritedOnly: return "heart"
+        }
+    }
+}
+
+// MARK: - Album Membership Filter
+
+enum AlbumMembershipFilter: String, Codable, CaseIterable, Identifiable, Sendable {
+    case all = "All"
+    case inAlbumOnly = "In Album Only"
+    case notInAlbumOnly = "Not in Album Only"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .all: return "rectangle.stack"
+        case .inAlbumOnly: return "rectangle.stack.fill"
+        case .notInAlbumOnly: return "rectangle.stack.badge.minus"
+        }
+    }
+}
+
+// MARK: - Album Rule
+
+/// Rules for including/excluding albums in a task
+struct AlbumRule: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    var albumIdentifier: String  // PHAssetCollection.localIdentifier
+    var albumTitle: String
+    var ruleType: AlbumRuleType
+
+    init(albumIdentifier: String, albumTitle: String, ruleType: AlbumRuleType) {
+        self.id = UUID()
+        self.albumIdentifier = albumIdentifier
+        self.albumTitle = albumTitle
+        self.ruleType = ruleType
+    }
+}
+
+enum AlbumRuleType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case include = "Include"
+    case exclude = "Exclude"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .include: return "checkmark.circle.fill"
+        case .exclude: return "xmark.circle.fill"
+        }
+    }
+
+    var color: String {
+        switch self {
+        case .include: return "green"
+        case .exclude: return "red"
+        }
+    }
+}
+
+// MARK: - Media Type Filter
+
+/// Filter configuration for media types
+struct MediaTypeFilter: Codable, Equatable, Sendable {
+    // Main media types
+    var includePhotos: Bool = true
+    var includeVideos: Bool = true
+    var includePDFs: Bool = true
+
+    // Photo sub-types
+    var includeRAW: Bool = true
+    var includeJPEG: Bool = true
+    var includePNG: Bool = true
+    var includeHEIF: Bool = false  // Already optimized
+    var includeGIF: Bool = true
+
+    // Video filters
+    var minVideoDuration: TimeInterval?  // nil = no minimum
+    var maxVideoDuration: TimeInterval?  // nil = no maximum
+
+    // Size filters
+    var minFileSize: Int64 = 5 * 1024 * 1024  // 5MB default
+    var maxFileSize: Int64?  // nil = no maximum
+
+    // Date filters
+    var olderThan: TimeWindow = .oneMonth
+    var newerThan: Date?  // Optional lower bound
+
+    // Special filters
+    var favoriteFilter: FavoriteFilter = .unfavoritedOnly
+    var albumMembershipFilter: AlbumMembershipFilter = .all
+    var excludeLivePhotos: Bool = true
+    var includeScreenshots: Bool = false
+
+    // Legacy computed property for backwards compatibility
+    var excludeFavorites: Bool {
+        favoriteFilter == .unfavoritedOnly
+    }
+
+    /// Check if a media asset matches this filter
+    func matches(_ asset: MediaAsset) -> Bool {
+        // Check media type
+        if asset.isImage && !includePhotos { return false }
+        if asset.isVideo && !includeVideos { return false }
+
+        // Check resource type for photos
+        if asset.isImage {
+            switch asset.resourceType {
+            case .raw: if !includeRAW { return false }
+            case .jpeg: if !includeJPEG { return false }
+            case .png: if !includePNG { return false }
+            case .heif: if !includeHEIF { return false }
+            case .gif: if !includeGIF { return false }
+            default: break
+            }
+        }
+
+        // Check file size
+        if asset.fileSize < minFileSize { return false }
+        if let maxSize = maxFileSize, asset.fileSize > maxSize { return false }
+
+        // Check video duration
+        if asset.isVideo {
+            if let minDuration = minVideoDuration, asset.duration < minDuration { return false }
+            if let maxDuration = maxVideoDuration, asset.duration > maxDuration { return false }
+        }
+
+        // Check date
+        if let creationDate = asset.creationDate {
+            let cutoffDate = olderThan.date
+            if creationDate > cutoffDate { return false }
+
+            if let newerThanDate = newerThan, creationDate < newerThanDate { return false }
+        }
+
+        // Check favorites
+        switch favoriteFilter {
+        case .all: break
+        case .favoritedOnly: if !asset.isFavorite { return false }
+        case .unfavoritedOnly: if asset.isFavorite { return false }
+        }
+
+        // Check album membership
+        switch albumMembershipFilter {
+        case .all: break
+        case .inAlbumOnly: if !asset.isInAlbum { return false }
+        case .notInAlbumOnly: if asset.isInAlbum { return false }
+        }
+
+        // Check live photos
+        if excludeLivePhotos && asset.isLivePhoto { return false }
+
+        return true
+    }
+}
+
+// MARK: - Task Optimization Config
+
+/// Optimization settings specific to a task (subset of global settings)
+struct TaskOptimizationConfig: Codable, Equatable, Sendable {
+    // Image settings
+    var rawOutputFormat: OutputFormat = .heifMax
+    var imageQuality: Double = 0.85
+    var preserveImageHDR: Bool = true
+
+    // Video settings
+    var videoCodec: VideoCodec = .hevc
+    var maxVideoResolution: VideoResolution = .fhd1080
+    var maxFrameRate: MaxFrameRate = .unlimited
+    var autoVideoQuality: Bool = true
+    var videoQuality: Double = 0.7
+    var preserveVideoHDR: Bool = true
+
+    // PDF settings
+    var pdfImageQuality: Double = 0.80
+
+    // Backup
+    var createBackup: Bool = false
+    var backupFolderBookmark: Data?
+
+    /// Convert to full OptimizationSettings for use with existing services
+    nonisolated func toOptimizationSettings(baseSettings: OptimizationSettings? = nil) -> OptimizationSettings {
+        var settings = baseSettings ?? OptimizationSettings()
+
+        settings.rawOutputFormat = rawOutputFormat
+        settings.imageQuality = imageQuality
+        settings.preserveImageHDR = preserveImageHDR
+
+        settings.videoCodec = videoCodec
+        settings.maxVideoResolution = maxVideoResolution
+        settings.maxFrameRate = maxFrameRate
+        settings.autoVideoQuality = autoVideoQuality
+        settings.videoQuality = videoQuality
+        settings.preserveVideoHDR = preserveVideoHDR
+
+        settings.pdfImageQuality = pdfImageQuality
+
+        settings.createBackup = createBackup
+        settings.backupFolderBookmark = backupFolderBookmark
+
+        return settings
+    }
+
+    /// Create from existing OptimizationSettings
+    static func from(_ settings: OptimizationSettings) -> TaskOptimizationConfig {
+        TaskOptimizationConfig(
+            rawOutputFormat: settings.rawOutputFormat,
+            imageQuality: settings.imageQuality,
+            preserveImageHDR: settings.preserveImageHDR,
+            videoCodec: settings.videoCodec,
+            maxVideoResolution: settings.maxVideoResolution,
+            maxFrameRate: settings.maxFrameRate,
+            autoVideoQuality: settings.autoVideoQuality,
+            videoQuality: settings.videoQuality,
+            preserveVideoHDR: settings.preserveVideoHDR,
+            pdfImageQuality: settings.pdfImageQuality,
+            createBackup: settings.createBackup,
+            backupFolderBookmark: settings.backupFolderBookmark
+        )
+    }
+}
+
+// MARK: - Automation Rules
+
+/// Rules for automatic task execution
+struct AutomationRules: Codable, Equatable, Sendable {
+    var isAutomated: Bool = false
+
+    // Triggers
+    var runOnSchedule: Bool = false
+    var scheduleInterval: ScheduleInterval?
+    var runWhenCharging: Bool = true
+    var runOnWiFi: Bool = true
+
+    // Thresholds
+    var autoRunWhenAssetsExceed: Int?  // Auto-run when N assets match
+    var autoRunWhenSizeExceeds: Int64?  // Auto-run when total size exceeds
+}
+
+enum ScheduleInterval: String, Codable, CaseIterable, Identifiable, Sendable {
+    case daily = "Daily"
+    case weekly = "Weekly"
+    case monthly = "Monthly"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .daily: return "sun.max"
+        case .weekly: return "calendar.badge.clock"
+        case .monthly: return "calendar"
+        }
+    }
+}
+
+// MARK: - Optimization Progress
+
+/// Comprehensive progress tracking for optimization tasks
+struct OptimizationProgress: Equatable, Sendable {
+    // Current item progress
+    var currentItem: ItemProgress?
+
+    // Overall batch progress
+    var overall: BatchProgress
+
+    init() {
+        self.overall = BatchProgress(
+            totalItems: 0,
+            completedItems: 0,
+            failedItems: 0,
+            totalBytes: 0,
+            processedBytes: 0,
+            startTime: Date()
+        )
+    }
+
+    init(totalItems: Int, totalBytes: Int64) {
+        self.overall = BatchProgress(
+            totalItems: totalItems,
+            completedItems: 0,
+            failedItems: 0,
+            totalBytes: totalBytes,
+            processedBytes: 0,
+            startTime: Date()
+        )
+    }
+}
+
+struct ItemProgress: Equatable {
+    let assetId: String
+    let fileName: String
+    var phase: ProcessingPhase
+    var progress: Double  // 0.0 to 1.0
+    let startTime: Date
+
+    var elapsedTime: TimeInterval {
+        Date().timeIntervalSince(startTime)
+    }
+
+    var estimatedTimeRemaining: TimeInterval? {
+        guard progress > 0 else { return nil }
+        return (elapsedTime / progress) * (1 - progress)
+    }
+
+    init(assetId: String, fileName: String) {
+        self.assetId = assetId
+        self.fileName = fileName
+        self.phase = .loading
+        self.progress = 0
+        self.startTime = Date()
+    }
+}
+
+struct BatchProgress: Equatable {
+    let totalItems: Int
+    var completedItems: Int
+    var failedItems: Int
+    let totalBytes: Int64
+    var processedBytes: Int64
+    let startTime: Date
+
+    var remainingItems: Int {
+        totalItems - completedItems - failedItems
+    }
+
+    var progress: Double {
+        guard totalItems > 0 else { return 0 }
+        return Double(completedItems) / Double(totalItems)
+    }
+
+    var bytesProgress: Double {
+        guard totalBytes > 0 else { return 0 }
+        return Double(processedBytes) / Double(totalBytes)
+    }
+
+    var estimatedTimeRemaining: TimeInterval? {
+        let elapsed = Date().timeIntervalSince(startTime)
+        guard progress > 0 else { return nil }
+        return (elapsed / progress) * (1 - progress)
+    }
+}
+
+enum ProcessingPhase: String, Codable, Equatable, CaseIterable, Sendable {
+    case loading = "Loading"
+    case analyzing = "Analyzing"
+    case compressing = "Compressing"
+    case encoding = "Encoding"
+    case saving = "Saving"
+    case verifying = "Verifying"
+
+    var icon: String {
+        switch self {
+        case .loading: return "arrow.down.circle"
+        case .analyzing: return "magnifyingglass"
+        case .compressing: return "arrow.down.right.and.arrow.up.left"
+        case .encoding: return "gearshape.2"
+        case .saving: return "square.and.arrow.down"
+        case .verifying: return "checkmark.circle"
+        }
+    }
+}
+
+// MARK: - Grid Selection Mode
+
+enum GridSelectionMode: String, CaseIterable, Identifiable {
+    case preview = "Preview"
+    case selection = "Select"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .preview: return "eye"
+        case .selection: return "checkmark.circle"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .preview: return "Tap to preview optimization"
+        case .selection: return "Tap to select for batch processing"
+        }
+    }
+}
