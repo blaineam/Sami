@@ -255,131 +255,14 @@ struct TaskListView: View {
         }
 
         do {
-            let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
-            let settings = task.optimizationConfig.toOptimizationSettings()
-
-            // Check for cancellation before starting scan
-            guard appState.isOptimizing else {
-                await MainActor.run {
-                    appState.setTaskStatus(.idle, for: task.id)
-                }
-                return
+            // Check if this is a folder-based task or Photos Library task
+            if case .localFolder(let bookmark) = task.sourceType {
+                // Folder-based task execution
+                try await executeFolderTask(task, bookmark: bookmark, store: store)
+            } else {
+                // Photos Library task execution
+                try await executePhotosLibraryTask(task, photosService: photosService, store: store)
             }
-
-            let assets = try await photosService.fetchOptimizableAssetsWithProgress(
-                settings: settings,
-                optimizedIdentifiers: optimizedIdentifiers,
-                progressCallback: { found, _ in
-                    Task { @MainActor in
-                        // Only update if still scanning (not cancelled)
-                        if appState.isOptimizing {
-                            appState.setTaskStatus(.scanning(found: found), for: task.id)
-                        }
-                    }
-                }
-            )
-
-            // Check for cancellation after scan completes
-            guard appState.isOptimizing else {
-                await MainActor.run {
-                    appState.setTaskStatus(.idle, for: task.id)
-                }
-                return
-            }
-
-            let filteredAssets = assets.filter { task.mediaTypeFilter.matches($0) }
-
-            if filteredAssets.isEmpty {
-                await MainActor.run {
-                    appState.setTaskStatus(.completed(summary: .empty), for: task.id)
-                }
-                return
-            }
-
-            let totalBytes = filteredAssets.reduce(Int64(0)) { $0 + $1.fileSize }
-            await MainActor.run {
-                appState.startOptimization(
-                    taskId: task.id,
-                    totalItems: filteredAssets.count,
-                    totalBytes: totalBytes
-                )
-            }
-
-            let imageOptimizer = ImageOptimizer()
-            let videoOptimizer = VideoOptimizer()
-            let backupService = BackupService()
-
-            for asset in filteredAssets {
-                guard appState.isOptimizing else { break }
-
-                await MainActor.run {
-                    appState.updateCurrentItemProgress(
-                        assetId: asset.id,
-                        fileName: asset.fileName,
-                        phase: .loading,
-                        progress: 0
-                    )
-                }
-
-                do {
-                    print("🔄 Starting optimization: \(asset.fileName) (\(asset.formattedFileSize))")
-                    let result = try await optimizeAsset(
-                        asset,
-                        task: task,
-                        photosService: photosService,
-                        imageOptimizer: imageOptimizer,
-                        videoOptimizer: videoOptimizer,
-                        backupService: task.optimizationConfig.createBackup ? backupService : nil,
-                        store: store,
-                        settings: settings
-                    )
-
-                    await MainActor.run {
-                        appState.addCompletedResult(result, for: task.id)
-                        appState.completeCurrentItem(bytesProcessed: asset.fileSize, success: result.success)
-                    }
-
-                    if result.success {
-                        print("✅ Completed optimization: \(asset.fileName) - Saved \(result.formattedSavings)")
-
-                        // Track successful optimization for app review prompting
-                        AppStoreRatingManager.shared.incrementSignificantActionCount()
-                    } else {
-                        print("❌ Optimization failed: \(asset.fileName) - \(result.errorMessage ?? "Unknown error")")
-                    }
-                } catch {
-                    print("❌ Exception during optimization of \(asset.fileName): \(error.localizedDescription)")
-                    if let nsError = error as NSError? {
-                        print("   Error domain: \(nsError.domain), code: \(nsError.code)")
-                        print("   User info: \(nsError.userInfo)")
-                    }
-
-                    let failedResult = OptimizationResult.failure(
-                        assetIdentifier: asset.id,
-                        fileName: asset.fileName,
-                        resourceType: asset.resourceType,
-                        originalSize: asset.fileSize,
-                        error: error.localizedDescription
-                    )
-
-                    await MainActor.run {
-                        appState.addCompletedResult(failedResult, for: task.id)
-                        appState.completeCurrentItem(bytesProcessed: asset.fileSize, success: false)
-                    }
-                }
-            }
-
-            await MainActor.run {
-                appState.finishOptimization()
-                completedTaskId = task.id
-                showingCompletion = true
-
-                // Request review if appropriate (after successful optimizations)
-                AppStoreRatingManager.shared.requestReviewIfAppropriate()
-            }
-
-            // Persist run record
-            await persistRunRecord(task: task, store: store)
 
             // Send success notification if enabled
             if task.notifyOnSuccess {
@@ -406,6 +289,363 @@ struct TaskListView: View {
                 )
             }
         }
+    }
+
+    // MARK: - Photos Library Task Execution
+
+    private func executePhotosLibraryTask(
+        _ task: TaskDefinition,
+        photosService: PhotosService,
+        store: OptimizedAssetStore
+    ) async throws {
+        let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
+        let settings = task.optimizationConfig.toOptimizationSettings()
+
+        // Check for cancellation before starting scan
+        guard appState.isOptimizing else {
+            await MainActor.run {
+                appState.setTaskStatus(.idle, for: task.id)
+            }
+            return
+        }
+
+        let assets = try await photosService.fetchOptimizableAssetsWithProgress(
+            settings: settings,
+            optimizedIdentifiers: optimizedIdentifiers,
+            progressCallback: { found, _ in
+                Task { @MainActor in
+                    // Only update if still scanning (not cancelled)
+                    if appState.isOptimizing {
+                        appState.setTaskStatus(.scanning(found: found), for: task.id)
+                    }
+                }
+            }
+        )
+
+        // Check for cancellation after scan completes
+        guard appState.isOptimizing else {
+            await MainActor.run {
+                appState.setTaskStatus(.idle, for: task.id)
+            }
+            return
+        }
+
+        let filteredAssets = assets.filter { task.mediaTypeFilter.matches($0) }
+
+        if filteredAssets.isEmpty {
+            await MainActor.run {
+                appState.setTaskStatus(.completed(summary: .empty), for: task.id)
+            }
+            return
+        }
+
+        let totalBytes = filteredAssets.reduce(Int64(0)) { $0 + $1.fileSize }
+        await MainActor.run {
+            appState.startOptimization(
+                taskId: task.id,
+                totalItems: filteredAssets.count,
+                totalBytes: totalBytes
+            )
+        }
+
+        let imageOptimizer = ImageOptimizer()
+        let videoOptimizer = VideoOptimizer()
+        let backupService = BackupService()
+
+        for asset in filteredAssets {
+            guard appState.isOptimizing else { break }
+
+            await MainActor.run {
+                appState.updateCurrentItemProgress(
+                    assetId: asset.id,
+                    fileName: asset.fileName,
+                    phase: .loading,
+                    progress: 0
+                )
+            }
+
+            do {
+                print("🔄 Starting optimization: \(asset.fileName) (\(asset.formattedFileSize))")
+                let result = try await optimizeAsset(
+                    asset,
+                    task: task,
+                    photosService: photosService,
+                    imageOptimizer: imageOptimizer,
+                    videoOptimizer: videoOptimizer,
+                    backupService: task.optimizationConfig.createBackup ? backupService : nil,
+                    store: store,
+                    settings: settings
+                )
+
+                await MainActor.run {
+                    appState.addCompletedResult(result, for: task.id)
+                    appState.completeCurrentItem(bytesProcessed: asset.fileSize, success: result.success)
+                }
+
+                if result.success {
+                    print("✅ Completed optimization: \(asset.fileName) - Saved \(result.formattedSavings)")
+
+                    // Track successful optimization for app review prompting
+                    AppStoreRatingManager.shared.incrementSignificantActionCount()
+                } else {
+                    print("❌ Optimization failed: \(asset.fileName) - \(result.errorMessage ?? "Unknown error")")
+                }
+            } catch {
+                print("❌ Exception during optimization of \(asset.fileName): \(error.localizedDescription)")
+                if let nsError = error as NSError? {
+                    print("   Error domain: \(nsError.domain), code: \(nsError.code)")
+                    print("   User info: \(nsError.userInfo)")
+                }
+
+                let failedResult = OptimizationResult.failure(
+                    assetIdentifier: asset.id,
+                    fileName: asset.fileName,
+                    resourceType: asset.resourceType,
+                    originalSize: asset.fileSize,
+                    error: error.localizedDescription
+                )
+
+                await MainActor.run {
+                    appState.addCompletedResult(failedResult, for: task.id)
+                    appState.completeCurrentItem(bytesProcessed: asset.fileSize, success: false)
+                }
+            }
+        }
+
+        await MainActor.run {
+            appState.finishOptimization()
+            completedTaskId = task.id
+            showingCompletion = true
+
+            // Request review if appropriate (after successful optimizations)
+            AppStoreRatingManager.shared.requestReviewIfAppropriate()
+        }
+
+        // Persist run record
+        await persistRunRecord(task: task, store: store)
+    }
+
+    // MARK: - Folder Task Execution
+
+    private func executeFolderTask(
+        _ task: TaskDefinition,
+        bookmark: Data?,
+        store: OptimizedAssetStore
+    ) async throws {
+        // Get bookmark key from task
+        guard let bookmarkKeyData = bookmark,
+              let bookmarkKey = String(data: bookmarkKeyData, encoding: .utf8) else {
+            throw NSError(domain: "Sami", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "No folder selected for this task"
+            ])
+        }
+
+        print("🔍 Restoring folder bookmark with key: \(bookmarkKey)")
+
+        // Load bookmark data from UserDefaults
+        guard let bookmarkData = UserDefaults.standard.data(forKey: bookmarkKey) else {
+            throw NSError(domain: "Sami", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "Folder bookmark not found. Please re-select the folder in task settings."
+            ])
+        }
+
+        print("📦 Found bookmark data: \(bookmarkData.count) bytes")
+
+        // Restore URL from bookmark data
+        var isStale = false
+        #if os(macOS)
+        let url = try URL(
+            resolvingBookmarkData: bookmarkData,
+            options: .withSecurityScope,
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        )
+        #else
+        let url = try URL(
+            resolvingBookmarkData: bookmarkData,
+            options: [],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        )
+        #endif
+
+        print("✅ Restored folder URL: \(url.path)")
+        print("   Stale: \(isStale)")
+
+        // If bookmark is stale, recreate it
+        if isStale {
+            print("⚠️ Bookmark is stale, recreating...")
+            #if os(macOS)
+            let newBookmarkData = try url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+            UserDefaults.standard.set(newBookmarkData, forKey: bookmarkKey)
+            UserDefaults.standard.synchronize()
+            print("✅ Bookmark recreated and saved")
+            #endif
+        }
+
+        // Start accessing the security-scoped resource
+        // CRITICAL: Must call this before any file operations on the folder
+        guard url.startAccessingSecurityScopedResource() else {
+            throw NSError(domain: "Sami", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "Failed to access folder. Please grant permission and try again."
+            ])
+        }
+        print("🔓 Started accessing security-scoped resource")
+
+        // Ensure we stop accessing when done
+        defer {
+            url.stopAccessingSecurityScopedResource()
+            print("🔒 Stopped accessing security-scoped resource")
+        }
+
+        let folderService = FolderService()
+        let settings = task.optimizationConfig.toOptimizationSettings()
+
+        // Get optimized file paths
+        let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
+        let optimizedPaths = Set(optimizedIdentifiers.compactMap { $0 })
+
+        // Check for cancellation before starting scan
+        guard appState.isOptimizing else {
+            await MainActor.run {
+                appState.setTaskStatus(.idle, for: task.id)
+            }
+            return
+        }
+
+        // Scan folder for files
+        let fileAssets = try await folderService.scanFolder(
+            at: url,
+            settings: settings,
+            optimizedPaths: optimizedPaths
+        )
+
+        // Filter by age and size (folder-specific filters)
+        let filteredFiles = fileAssets.filter { file in
+            // Check age
+            if let creationDate = file.creationDate {
+                let cutoffDate = task.mediaTypeFilter.olderThan.date
+                if creationDate > cutoffDate { return false }
+            }
+
+            // Check size
+            if file.fileSize < task.mediaTypeFilter.minFileSize { return false }
+
+            return true
+        }
+
+        await MainActor.run {
+            appState.setTaskStatus(.scanning(found: filteredFiles.count), for: task.id)
+        }
+
+        // Check for cancellation after scan completes
+        guard appState.isOptimizing else {
+            await MainActor.run {
+                appState.setTaskStatus(.idle, for: task.id)
+            }
+            return
+        }
+
+        if filteredFiles.isEmpty {
+            await MainActor.run {
+                appState.setTaskStatus(.completed(summary: .empty), for: task.id)
+            }
+            return
+        }
+
+        let totalBytes = filteredFiles.reduce(Int64(0)) { $0 + $1.fileSize }
+        await MainActor.run {
+            appState.startOptimization(
+                taskId: task.id,
+                totalItems: filteredFiles.count,
+                totalBytes: totalBytes
+            )
+        }
+
+        let imageOptimizer = ImageOptimizer()
+        let videoOptimizer = VideoOptimizer()
+        let pdfOptimizer = PDFOptimizer()
+        let backupService = task.optimizationConfig.createBackup ? BackupService() : nil
+
+        for fileAsset in filteredFiles {
+            guard appState.isOptimizing else { break }
+
+            await MainActor.run {
+                appState.updateCurrentItemProgress(
+                    assetId: fileAsset.url.path,
+                    fileName: fileAsset.fileName,
+                    phase: .loading,
+                    progress: 0
+                )
+            }
+
+            do {
+                print("🔄 Starting file optimization: \(fileAsset.fileName) (\(fileAsset.formattedFileSize))")
+                let result = try await folderService.optimizeFileInPlace(
+                    at: fileAsset.url,
+                    settings: settings,
+                    imageOptimizer: imageOptimizer,
+                    videoOptimizer: videoOptimizer,
+                    pdfOptimizer: pdfOptimizer,
+                    backupService: backupService,
+                    parentFolderAccessed: true  // Folder scope already active from executeFolderTask
+                )
+
+                await MainActor.run {
+                    appState.addCompletedResult(result, for: task.id)
+                    appState.completeCurrentItem(bytesProcessed: fileAsset.fileSize, success: result.success)
+                }
+
+                if result.success {
+                    print("✅ Completed file optimization: \(fileAsset.fileName) - Saved \(result.formattedSavings)")
+                    AppStoreRatingManager.shared.incrementSignificantActionCount()
+                } else {
+                    print("❌ File optimization failed: \(fileAsset.fileName) - \(result.errorMessage ?? "Unknown error")")
+                }
+
+                // Record optimization in store
+                if result.success {
+                    try await store.recordOptimization(
+                        assetIdentifier: fileAsset.url.path,
+                        originalSize: result.originalSize,
+                        optimizedSize: result.optimizedSize,
+                        compressionType: result.resourceType,
+                        backupPath: result.backupPath
+                    )
+                }
+            } catch {
+                print("❌ Exception during file optimization of \(fileAsset.fileName): \(error.localizedDescription)")
+
+                let failedResult = OptimizationResult.failure(
+                    assetIdentifier: fileAsset.url.path,
+                    fileName: fileAsset.fileName,
+                    resourceType: fileAsset.resourceType,
+                    originalSize: fileAsset.fileSize,
+                    error: error.localizedDescription
+                )
+
+                await MainActor.run {
+                    appState.addCompletedResult(failedResult, for: task.id)
+                    appState.completeCurrentItem(bytesProcessed: fileAsset.fileSize, success: false)
+                }
+            }
+        }
+
+        await MainActor.run {
+            appState.finishOptimization()
+            completedTaskId = task.id
+            showingCompletion = true
+
+            // Request review if appropriate
+            AppStoreRatingManager.shared.requestReviewIfAppropriate()
+        }
+
+        // Persist run record
+        await persistRunRecord(task: task, store: store)
     }
 
     private func optimizeAsset(

@@ -31,6 +31,28 @@ struct TaskEditorView: View {
     @State private var sourceType: TaskSourceType = .photosLibrary
     @State private var folderBookmark: Data?
 
+    // Helper for picker (ignores associated values)
+    private var sourcePickerSelection: Binding<Int> {
+        Binding(
+            get: {
+                switch sourceType {
+                case .photosLibrary: return 0
+                case .localFolder: return 1
+                }
+            },
+            set: { newValue in
+                switch newValue {
+                case 0:
+                    sourceType = .photosLibrary
+                case 1:
+                    sourceType = .localFolder(bookmark: folderBookmark)
+                default:
+                    break
+                }
+            }
+        )
+    }
+
     // Media types
     @State private var includePhotos: Bool = true
     @State private var includeVideos: Bool = true
@@ -92,6 +114,12 @@ struct TaskEditorView: View {
             _name = State(initialValue: task.name)
             _isEnabled = State(initialValue: task.isEnabled)
             _sourceType = State(initialValue: task.sourceType)
+
+            // Extract folder bookmark if present
+            if case .localFolder(let bookmarkKeyData) = task.sourceType,
+               let keyData = bookmarkKeyData {
+                _folderBookmark = State(initialValue: keyData)
+            }
 
             let filter = task.mediaTypeFilter
             _includePhotos = State(initialValue: filter.includePhotos)
@@ -235,9 +263,9 @@ struct TaskEditorView: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
 
-                    Picker("Source", selection: $sourceType) {
-                        Text("Photos Library").tag(TaskSourceType.photosLibrary)
-                        Text("Local Folder").tag(TaskSourceType.localFolder(bookmark: nil))
+                    Picker("Source", selection: sourcePickerSelection) {
+                        Text("Photos Library").tag(0)
+                        Text("Local Folder").tag(1)
                     }
                     .pickerStyle(.segmented)
 
@@ -256,8 +284,8 @@ struct TaskEditorView: View {
                                     .foregroundStyle(.tertiary)
                             }
                             .padding()
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
                         }
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
                     }
 
                     Text(sourceType == .photosLibrary
@@ -366,16 +394,18 @@ struct TaskEditorView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
 
-                    // Favorites filter
-                    Picker(selection: $favoriteFilter) {
-                        ForEach(FavoriteFilter.allCases) { filter in
-                            Label(filter.rawValue, systemImage: filter.icon).tag(filter)
+                    // Favorites filter (only for Photos Library)
+                    if sourceType == .photosLibrary {
+                        Picker(selection: $favoriteFilter) {
+                            ForEach(FavoriteFilter.allCases) { filter in
+                                Label(filter.rawValue, systemImage: filter.icon).tag(filter)
+                            }
+                        } label: {
+                            EmptyView()
                         }
-                    } label: {
-                        EmptyView()
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
                 }
 
                 // Advanced targeting
@@ -405,47 +435,50 @@ struct TaskEditorView: View {
 
                         Divider()
 
-                        Picker(selection: $albumMembershipFilter) {
-                            ForEach(AlbumMembershipFilter.allCases) { filter in
-                                Label(filter.rawValue, systemImage: filter.icon).tag(filter)
+                        // Album membership and rules (only for Photos Library)
+                        if sourceType == .photosLibrary {
+                            Picker(selection: $albumMembershipFilter) {
+                                ForEach(AlbumMembershipFilter.allCases) { filter in
+                                    Label(filter.rawValue, systemImage: filter.icon).tag(filter)
+                                }
+                            } label: {
+                                Label("Album Membership", systemImage: "rectangle.stack")
                             }
-                        } label: {
-                            Label("Album Membership", systemImage: "rectangle.stack")
-                        }
 
-                        Divider()
+                            Divider()
 
-                        // Album rules
-                        if albumRules.isEmpty {
-                            Text("No specific album rules configured")
-                                .foregroundStyle(.secondary)
-                                .font(.caption)
-                        } else {
-                            ForEach(albumRules) { rule in
-                                HStack {
-                                    Image(systemName: rule.ruleType.icon)
-                                        .foregroundStyle(rule.ruleType == .include ? .green : .red)
-                                    Text(rule.albumTitle)
-                                        .font(.subheadline)
-                                    Spacer()
-                                    Text(rule.ruleType.rawValue)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                    Button {
-                                        albumRules.removeAll { $0.id == rule.id }
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
+                            // Album rules
+                            if albumRules.isEmpty {
+                                Text("No specific album rules configured")
+                                    .foregroundStyle(.secondary)
+                                    .font(.caption)
+                            } else {
+                                ForEach(albumRules) { rule in
+                                    HStack {
+                                        Image(systemName: rule.ruleType.icon)
+                                            .foregroundStyle(rule.ruleType == .include ? .green : .red)
+                                        Text(rule.albumTitle)
+                                            .font(.subheadline)
+                                        Spacer()
+                                        Text(rule.ruleType.rawValue)
+                                            .font(.caption2)
                                             .foregroundStyle(.secondary)
+                                        Button {
+                                            albumRules.removeAll { $0.id == rule.id }
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
-                        }
 
-                        Button {
-                            showingAlbumPicker = true
-                        } label: {
-                            Label("Add Album Rule", systemImage: "plus")
+                            Button {
+                                showingAlbumPicker = true
+                            } label: {
+                                Label("Add Album Rule", systemImage: "plus")
+                            }
                         }
                     }
                     .padding(.vertical, 6)
@@ -868,12 +901,30 @@ struct TaskEditorView: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
-            folderBookmark = try? url.bookmarkData(
-                options: .withSecurityScope,
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-            sourceType = .localFolder(bookmark: folderBookmark)
+            // Create and save security-scoped bookmark
+            do {
+                let bookmarkData = try url.bookmarkData(
+                    options: .withSecurityScope,
+                    includingResourceValuesForKeys: nil,
+                    relativeTo: nil
+                )
+
+                // Generate a unique key for this task's bookmark
+                let bookmarkKey = "task.folder.\(UUID().uuidString)"
+
+                // Save bookmark to UserDefaults for persistence
+                UserDefaults.standard.set(bookmarkData, forKey: bookmarkKey)
+                UserDefaults.standard.synchronize()
+
+                print("✅ Saved folder bookmark with key: \(bookmarkKey)")
+                print("   URL: \(url.path)")
+
+                // Store the bookmark key (not the data) in the task
+                folderBookmark = bookmarkData
+                sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8))
+            } catch {
+                print("❌ Failed to create folder bookmark: \(error)")
+            }
         }
         #endif
     }

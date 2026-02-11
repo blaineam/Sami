@@ -110,6 +110,14 @@ final class AppState {
     }
 
     func deleteTask(_ task: TaskDefinition) {
+        // Clean up folder bookmark if this is a folder-based task
+        if case .localFolder(let bookmarkKeyData) = task.sourceType,
+           let keyData = bookmarkKeyData,
+           let bookmarkKey = String(data: keyData, encoding: .utf8) {
+            UserDefaults.standard.removeObject(forKey: bookmarkKey)
+            print("🗑️ Cleaned up folder bookmark: \(bookmarkKey)")
+        }
+
         taskDefinitions.removeAll { $0.id == task.id }
         taskStatuses.removeValue(forKey: task.id)
         taskCompletedResults.removeValue(forKey: task.id)

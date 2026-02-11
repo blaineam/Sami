@@ -1,5 +1,7 @@
 import Foundation
 import Photos
+import ImageIO
+import AVFoundation
 
 /// Wrapper around PHAsset with additional optimization-related metadata
 struct MediaAsset: Identifiable, Equatable, Hashable, @unchecked Sendable {
@@ -149,7 +151,7 @@ struct FileAsset: Identifiable, Equatable, Hashable, Sendable {
     let resourceType: MediaResourceType
     let fileSize: Int64
     let fileName: String
-    let creationDate: Date?
+    var creationDate: Date?
 
     var formattedFileSize: String {
         ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
@@ -162,12 +164,124 @@ struct FileAsset: Identifiable, Equatable, Hashable, Sendable {
 
         let resourceValues = try url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .typeIdentifierKey])
         self.fileSize = Int64(resourceValues.fileSize ?? 0)
-        self.creationDate = resourceValues.creationDate
 
+        // Determine resource type first
         if let typeIdentifier = resourceValues.typeIdentifier {
             self.resourceType = MediaResourceType.from(uniformTypeIdentifier: typeIdentifier)
         } else {
             self.resourceType = .unknown
         }
+
+        // Read creation date based on file type
+        // For images, try EXIF; for videos/others, use file system date
+        // (Video metadata requires async APIs, so use enrichCreationDate() if needed)
+        if self.resourceType.isImage {
+            self.creationDate = Self.readEXIFCreationDate(from: url) ?? resourceValues.creationDate
+        } else {
+            self.creationDate = resourceValues.creationDate
+        }
     }
+
+    /// Asynchronously enrich creation date with video metadata if available
+    /// Call this after init for video files to get accurate metadata dates
+    mutating func enrichCreationDate() async {
+        guard resourceType == .video else { return }
+
+        if let metadataDate = await Self.readVideoCreationDate(from: url) {
+            self.creationDate = metadataDate
+        }
+    }
+
+    // MARK: - Metadata Reading Helpers
+
+    /// Read EXIF creation date from image file
+    private nonisolated static func readEXIFCreationDate(from url: URL) -> Date? {
+        guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return nil
+        }
+
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [String: Any] else {
+            return nil
+        }
+
+        // Try EXIF DateTimeOriginal first (most accurate for photos)
+        if let exifDict = properties[kCGImagePropertyExifDictionary as String] as? [String: Any],
+           let dateTimeOriginal = exifDict[kCGImagePropertyExifDateTimeOriginal as String] as? String {
+            return Self.parseEXIFDate(dateTimeOriginal)
+        }
+
+        // Try TIFF DateTime as fallback
+        if let tiffDict = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any],
+           let dateTime = tiffDict[kCGImagePropertyTIFFDateTime as String] as? String {
+            return Self.parseEXIFDate(dateTime)
+        }
+
+        return nil
+    }
+
+    /// Parse EXIF date string (format: "YYYY:MM:DD HH:MM:SS")
+    private nonisolated static func parseEXIFDate(_ dateString: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        return formatter.date(from: dateString)
+    }
+
+    /// Read creation date from video file metadata (modern async API)
+    static func readVideoCreationDate(from url: URL) async -> Date? {
+        let asset = AVURLAsset(url: url)
+
+        // Try QuickTime creation date metadata
+        let metadataFormats = [
+            AVMetadataFormat.quickTimeMetadata,
+            AVMetadataFormat.id3Metadata
+        ]
+
+        for format in metadataFormats {
+            guard let metadata = try? await asset.loadMetadata(for: format) else {
+                continue
+            }
+
+            // Look for creation date keys
+            for item in metadata {
+                // QuickTime creation date
+                if item.commonKey?.rawValue == "creationDate" {
+                    // Try to load string value
+                    if let dateString = try? await item.load(.stringValue) {
+                        // Try ISO 8601 format first
+                        let isoFormatter = ISO8601DateFormatter()
+                        if let date = isoFormatter.date(from: dateString) {
+                            return date
+                        }
+
+                        // Try common date formats
+                        let formatter = DateFormatter()
+                        formatter.locale = Locale(identifier: "en_US_POSIX")
+
+                        let formats = [
+                            "yyyy-MM-dd'T'HH:mm:ssZ",
+                            "yyyy-MM-dd HH:mm:ss",
+                            "yyyy:MM:dd HH:mm:ss"
+                        ]
+
+                        for format in formats {
+                            formatter.dateFormat = format
+                            if let date = formatter.date(from: dateString) {
+                                return date
+                            }
+                        }
+                    }
+
+                    // Try to load date value directly
+                    if let date = try? await item.load(.dateValue) {
+                        return date
+                    }
+                }
+            }
+        }
+
+        return nil
+    }
+
 }
