@@ -191,21 +191,28 @@ actor FolderService {
     }
 
     /// Optimize a file in place, returning the new file size
+    /// - Parameter parentFolderAccessed: Set to true if the parent folder's security scope is already active
     func optimizeFileInPlace(
         at url: URL,
         settings: OptimizationSettings,
         imageOptimizer: ImageOptimizer,
         videoOptimizer: VideoOptimizer,
         pdfOptimizer: PDFOptimizer,
-        backupService: BackupService?
+        backupService: BackupService?,
+        parentFolderAccessed: Bool = false
     ) async throws -> OptimizationResult {
-        // Start accessing security-scoped resource
-        guard url.startAccessingSecurityScopedResource() else {
-            throw FolderServiceError.accessDenied
+        // Only start accessing if parent folder scope is not already active
+        let needsAccess = !parentFolderAccessed
+        if needsAccess {
+            guard url.startAccessingSecurityScopedResource() else {
+                throw FolderServiceError.accessDenied
+            }
         }
 
         defer {
-            url.stopAccessingSecurityScopedResource()
+            if needsAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
         }
 
         let fileAsset = try FileAsset(url: url)
