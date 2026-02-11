@@ -215,14 +215,6 @@ struct TaskEditorView: View {
                     handleBackupFolderSelectioniOS(url)
                 }
             }
-            #else
-            .fileImporter(
-                isPresented: $showingBackupPicker,
-                allowedContentTypes: [.folder],
-                allowsMultipleSelection: false
-            ) { result in
-                handleBackupFolderSelection(result)
-            }
             #endif
             .alert("No Backup Directory", isPresented: $showingNoBackupWarning) {
                 Button("Save Anyway", role: .destructive) {
