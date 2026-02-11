@@ -97,10 +97,12 @@ struct TaskListView: View {
             }
             .sheet(isPresented: $showingCompletion) {
                 if let taskId = completedTaskId,
-                   case .completed(let summary) = appState.taskStatus(for: taskId) {
+                   case .completed(let summary) = appState.taskStatus(for: taskId),
+                   let task = appState.taskDefinitions.first(where: { $0.id == taskId }) {
                     TaskCompletionView(
                         summary: summary,
                         results: appState.taskCompletedResults[taskId] ?? [],
+                        sourceType: task.sourceType,
                         onShowDeletionQueue: {
                             showingCompletion = false
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {

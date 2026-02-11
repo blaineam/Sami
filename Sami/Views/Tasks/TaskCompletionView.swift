@@ -4,6 +4,7 @@ import SwiftUI
 struct TaskCompletionView: View {
     let summary: OptimizationSummary
     let results: [OptimizationResult]
+    let sourceType: TaskSourceType
     let onShowDeletionQueue: () -> Void
     let onDismiss: () -> Void
 
@@ -116,29 +117,41 @@ struct TaskCompletionView: View {
                         }
                     }
 
-                    // Action buttons
+                    // Action buttons (context-specific)
                     VStack(spacing: 12) {
-                        Button {
-                            onShowDeletionQueue()
-                        } label: {
-                            Label("Review Deletion Queue", systemImage: "trash.circle")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-
-                        #if os(iOS)
-                        Button {
-                            if let url = URL(string: "photos-redirect://") {
-                                UIApplication.shared.open(url)
+                        // Photos Library specific actions
+                        if case .photosLibrary = sourceType {
+                            Button {
+                                onShowDeletionQueue()
+                            } label: {
+                                Label("Review Deletion Queue", systemImage: "trash.circle")
+                                    .frame(maxWidth: .infinity)
                             }
-                        } label: {
-                            Label("Open Photos App", systemImage: "photo.on.rectangle.angled")
-                                .frame(maxWidth: .infinity)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+
+                            #if os(iOS)
+                            Button {
+                                if let url = URL(string: "photos-redirect://") {
+                                    UIApplication.shared.open(url)
+                                }
+                            } label: {
+                                Label("Open Photos App", systemImage: "photo.on.rectangle.angled")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            #endif
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        #endif
+
+                        // Local Folder specific actions
+                        if case .localFolder = sourceType {
+                            Text("Files have been optimized in place")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.vertical, 8)
+                        }
                     }
                     .padding(.horizontal)
                     .padding(.bottom, 20)

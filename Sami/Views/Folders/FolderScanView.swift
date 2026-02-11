@@ -122,6 +122,18 @@ struct FolderScanView: View {
     #endif
 
     private func handleSelectedFolder(_ url: URL) {
+        #if os(iOS)
+        // On iOS, start accessing security-scoped resource before creating bookmark
+        guard url.startAccessingSecurityScopedResource() else {
+            appState.showError("Failed to access folder. Please try again.")
+            return
+        }
+
+        defer {
+            url.stopAccessingSecurityScopedResource()
+        }
+        #endif
+
         do {
             try FolderService.saveBookmark(for: url, key: BookmarkKeys.compressionFolder)
             selectedFolderURL = url

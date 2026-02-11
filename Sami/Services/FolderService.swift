@@ -51,8 +51,13 @@ actor FolderService {
         )
         print("   Bookmark data created (macOS): \(bookmarkData.count) bytes")
         #else
+        // On iOS, use empty options to create a proper security-scoped bookmark
+        // when the URL comes from UIDocumentPickerViewController.
+        // The document picker grants temporary access, and we need to create
+        // the bookmark while we have that access (caller should call
+        // startAccessingSecurityScopedResource() before calling this function)
         let bookmarkData = try url.bookmarkData(
-            options: .minimalBookmark,
+            options: [],
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
