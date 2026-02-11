@@ -96,6 +96,9 @@ struct TaskEditorView: View {
     @State private var showingNoBackupWarning = false
     @State private var showingBackupPicker = false
 
+    // Folder selection
+    @State private var showingFolderPicker = false
+
     // Automation
     @State private var isAutomated: Bool = false
     @State private var scheduleInterval: ScheduleInterval?
@@ -201,6 +204,18 @@ struct TaskEditorView: View {
             .sheet(isPresented: $showingAlbumPicker) {
                 AlbumPickerView(albumRules: $albumRules)
             }
+            #if os(iOS)
+            .sheet(isPresented: $showingFolderPicker) {
+                FolderPickerView { url in
+                    handleFolderSelectioniOS(url)
+                }
+            }
+            .sheet(isPresented: $showingBackupPicker) {
+                FolderPickerView { url in
+                    handleBackupFolderSelectioniOS(url)
+                }
+            }
+            #else
             .fileImporter(
                 isPresented: $showingBackupPicker,
                 allowedContentTypes: [.folder],
@@ -208,6 +223,7 @@ struct TaskEditorView: View {
             ) { result in
                 handleBackupFolderSelection(result)
             }
+            #endif
             .alert("No Backup Directory", isPresented: $showingNoBackupWarning) {
                 Button("Save Anyway", role: .destructive) {
                     performSave()
@@ -926,7 +942,100 @@ struct TaskEditorView: View {
                 print("❌ Failed to create folder bookmark: \(error)")
             }
         }
+        #else
+        showingFolderPicker = true
         #endif
+    }
+
+    private func handleFolderSelectioniOS(_ url: URL) {
+        NSLog("📱 TaskEditorView: Folder picker result received")
+        NSLog("✅ User selected folder: %@", url.path)
+
+        // CRITICAL: Start accessing the security-scoped resource FIRST
+        // The document picker gives us temporary access, but we need to
+        // explicitly start accessing before creating the bookmark
+        guard url.startAccessingSecurityScopedResource() else {
+            NSLog("❌ Failed to start accessing security-scoped resource")
+            return
+        }
+
+        defer {
+            url.stopAccessingSecurityScopedResource()
+            NSLog("🔒 Stopped accessing security-scoped resource")
+        }
+
+        do {
+            // Generate a unique key for this task's bookmark
+            let bookmarkKey = "task.folder.\(UUID().uuidString)"
+
+            NSLog("💾 Saving bookmark for iOS with key: \(bookmarkKey)")
+
+            // Create security-scoped bookmark for iOS
+            // On iOS, use empty options (not .minimalBookmark) when the URL
+            // comes from UIDocumentPickerViewController to create a proper
+            // security-scoped bookmark
+            let bookmarkData = try url.bookmarkData(
+                options: [],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+
+            // Save bookmark to UserDefaults for persistence
+            UserDefaults.standard.set(bookmarkData, forKey: bookmarkKey)
+            UserDefaults.standard.synchronize()
+
+            NSLog("✅ Saved folder bookmark with key: \(bookmarkKey)")
+            NSLog("   Bookmark size: \(bookmarkData.count) bytes")
+            NSLog("   URL: \(url.path)")
+
+            // Store the bookmark key (not the data) in the task
+            folderBookmark = bookmarkData
+            sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8))
+        } catch {
+            NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
+        }
+    }
+
+    private func handleBackupFolderSelectioniOS(_ url: URL) {
+        NSLog("📱 TaskEditorView: Backup folder picker result received")
+        NSLog("✅ User selected folder: %@", url.path)
+
+        // CRITICAL: Start accessing the security-scoped resource FIRST
+        guard url.startAccessingSecurityScopedResource() else {
+            NSLog("❌ Failed to start accessing security-scoped resource")
+            return
+        }
+
+        defer {
+            url.stopAccessingSecurityScopedResource()
+            NSLog("🔒 Stopped accessing security-scoped resource")
+        }
+
+        Task {
+            do {
+                NSLog("💾 Saving bookmark for iOS...")
+
+                // Create security-scoped bookmark with empty options for iOS
+                let bookmarkData = try url.bookmarkData(
+                    options: [],
+                    includingResourceValuesForKeys: nil,
+                    relativeTo: nil
+                )
+
+                // Save bookmark to UserDefaults
+                await MainActor.run {
+                    UserDefaults.standard.set(bookmarkData, forKey: BookmarkKeys.backupFolder)
+                    UserDefaults.standard.synchronize()
+                }
+
+                NSLog("✅ Bookmark saved successfully (\(bookmarkData.count) bytes)")
+                await MainActor.run {
+                    appState.backupFolderURL = url
+                }
+            } catch {
+                NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
+            }
+        }
     }
 
     private func selectBackupFolder() {
@@ -959,37 +1068,6 @@ struct TaskEditorView: View {
         #endif
     }
 
-    private func handleBackupFolderSelection(_ result: Result<[URL], Error>) {
-        NSLog("📱 TaskEditorView: Document picker result received")
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else {
-                NSLog("❌ No URL selected")
-                return
-            }
-
-            NSLog("✅ User selected folder: %@", url.path)
-
-            Task {
-                do {
-                    NSLog("💾 Saving bookmark for iOS...")
-                    try await MainActor.run {
-                        try FolderService.saveBookmark(for: url, key: BookmarkKeys.backupFolder)
-                    }
-
-                    NSLog("✅ Bookmark saved successfully")
-                    await MainActor.run {
-                        appState.backupFolderURL = url
-                    }
-                } catch {
-                    NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
-                }
-            }
-
-        case .failure(let error):
-            NSLog("❌ Document picker error: %@", error.localizedDescription)
-        }
-    }
 
     private func attemptSave() {
         if createBackup && appState.backupFolderURL == nil {

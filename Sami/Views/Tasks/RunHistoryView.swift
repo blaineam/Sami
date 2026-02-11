@@ -136,6 +136,7 @@ private struct RunHistoryRow: View {
 
 private struct RunDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppState.self) private var appState
     let run: TaskRunRecord
 
     var body: some View {
@@ -149,10 +150,13 @@ private struct RunDetailView: View {
                 duration: run.duration
             )
             let results = decodeResults()
+            // Look up task to get source type, default to photosLibrary for old runs
+            let sourceType = appState.taskDefinitions.first(where: { $0.id == run.taskId })?.sourceType ?? .photosLibrary
 
             TaskCompletionView(
                 summary: summary,
                 results: results,
+                sourceType: sourceType,
                 onShowDeletionQueue: { dismiss() },
                 onDismiss: { dismiss() }
             )
