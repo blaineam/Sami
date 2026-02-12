@@ -191,6 +191,17 @@ actor OptimizedAssetStore {
         try deleteRecord(for: assetIdentifier)
     }
 
+    /// Clear all optimization records (useful for resetting task history)
+    func clearAllRecords() throws {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>()
+        let records = try modelContext.fetch(descriptor)
+        for record in records {
+            modelContext.delete(record)
+        }
+        try modelContext.save()
+        print("🗑️ Cleared \(records.count) optimization records")
+    }
+
     /// Get all optimization records
     func getAllRecords() throws -> [OptimizedAssetRecord] {
         let descriptor = FetchDescriptor<OptimizedAssetRecord>(

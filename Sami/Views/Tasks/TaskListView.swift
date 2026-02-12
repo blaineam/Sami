@@ -45,16 +45,28 @@ struct TaskListView: View {
             #endif
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        showingStatistics = true
-                    } label: {
-                        Label("Statistics", systemImage: "chart.bar")
-                    }
+                    Menu {
+                        Button {
+                            showingStatistics = true
+                        } label: {
+                            Label("Statistics", systemImage: "chart.bar")
+                        }
 
-                    Button {
-                        showingDeletionQueue = true
+                        Button {
+                            showingDeletionQueue = true
+                        } label: {
+                            Label("Review Queue", systemImage: "tray.full")
+                        }
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            clearOptimizationHistory()
+                        } label: {
+                            Label("Clear History", systemImage: "trash")
+                        }
                     } label: {
-                        Label("Review Queue", systemImage: "tray.full")
+                        Label("Menu", systemImage: "ellipsis.circle")
                     }
 
                     Button {
@@ -230,6 +242,18 @@ struct TaskListView: View {
     }
 
     // MARK: - Actions
+
+    private func clearOptimizationHistory() {
+        Task {
+            do {
+                let store = OptimizedAssetStore(modelContainer: modelContext.container)
+                try await store.clearAllRecords()
+                print("✅ Cleared optimization history - tasks can now re-process files")
+            } catch {
+                print("❌ Failed to clear optimization history: \(error)")
+            }
+        }
+    }
 
     private func runTask(_ task: TaskDefinition) {
         appState.setActiveTask(task)
@@ -505,7 +529,12 @@ struct TaskListView: View {
         }
 
         let folderService = FolderService()
-        let settings = task.optimizationConfig.toOptimizationSettings()
+        var settings = task.optimizationConfig.toOptimizationSettings()
+
+        // For local folder tasks, enable backup if global backup folder is configured
+        if appState.backupFolderURL != nil {
+            settings.createBackup = true
+        }
 
         // Get optimized file paths
         let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
@@ -526,18 +555,40 @@ struct TaskListView: View {
             optimizedPaths: optimizedPaths
         )
 
+        print("📊 Folder scan results:")
+        print("   Total files found: \(fileAssets.count)")
+        print("   Filter settings:")
+        print("     - Older than: \(task.mediaTypeFilter.olderThan.rawValue)")
+        print("     - Min size: \(ByteCountFormatter.string(fromByteCount: task.mediaTypeFilter.minFileSize, countStyle: .file))")
+
         // Filter by age and size (folder-specific filters)
+        var ageFiltered = 0
+        var sizeFiltered = 0
         let filteredFiles = fileAssets.filter { file in
             // Check age
             if let creationDate = file.creationDate {
                 let cutoffDate = task.mediaTypeFilter.olderThan.date
-                if creationDate > cutoffDate { return false }
+                if creationDate > cutoffDate {
+                    ageFiltered += 1
+                    return false
+                }
             }
 
             // Check size
-            if file.fileSize < task.mediaTypeFilter.minFileSize { return false }
+            if file.fileSize < task.mediaTypeFilter.minFileSize {
+                sizeFiltered += 1
+                return false
+            }
 
             return true
+        }
+
+        print("   Files after filtering: \(filteredFiles.count)")
+        if ageFiltered > 0 {
+            print("     ⚠️ Filtered out \(ageFiltered) files (too new)")
+        }
+        if sizeFiltered > 0 {
+            print("     ⚠️ Filtered out \(sizeFiltered) files (too small)")
         }
 
         await MainActor.run {
@@ -571,7 +622,15 @@ struct TaskListView: View {
         let imageOptimizer = ImageOptimizer()
         let videoOptimizer = VideoOptimizer()
         let pdfOptimizer = PDFOptimizer()
-        let backupService = task.optimizationConfig.createBackup ? BackupService() : nil
+
+        // For local folder tasks, always create backups if backup folder is configured
+        // (since files are modified in place - destructive operation)
+        let shouldBackup = task.optimizationConfig.createBackup || appState.backupFolderURL != nil
+        let backupService = shouldBackup ? BackupService() : nil
+
+        if shouldBackup && appState.backupFolderURL == nil {
+            print("⚠️ Backup requested but no backup folder configured")
+        }
 
         for fileAsset in filteredFiles {
             guard appState.isOptimizing else { break }

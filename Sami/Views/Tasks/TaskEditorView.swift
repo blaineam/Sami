@@ -917,8 +917,19 @@ struct TaskEditorView: View {
                     relativeTo: nil
                 )
 
-                // Generate a unique key for this task's bookmark
-                let bookmarkKey = "task.folder.\(UUID().uuidString)"
+                // Use existing bookmark key if editing, or generate new one if creating
+                let bookmarkKey: String
+                if case .localFolder(let existingKeyData) = existingTask?.sourceType,
+                   let keyData = existingKeyData,
+                   let existingKey = String(data: keyData, encoding: .utf8) {
+                    // Reuse existing key when editing
+                    bookmarkKey = existingKey
+                    print("♻️ Reusing existing bookmark key: \(bookmarkKey)")
+                } else {
+                    // Generate new key for new task
+                    bookmarkKey = "task.folder.\(UUID().uuidString)"
+                    print("🆕 Generated new bookmark key: \(bookmarkKey)")
+                }
 
                 // Save bookmark to UserDefaults for persistence
                 UserDefaults.standard.set(bookmarkData, forKey: bookmarkKey)
@@ -957,8 +968,19 @@ struct TaskEditorView: View {
         }
 
         do {
-            // Generate a unique key for this task's bookmark
-            let bookmarkKey = "task.folder.\(UUID().uuidString)"
+            // Use existing bookmark key if editing, or generate new one if creating
+            let bookmarkKey: String
+            if case .localFolder(let existingKeyData) = existingTask?.sourceType,
+               let keyData = existingKeyData,
+               let existingKey = String(data: keyData, encoding: .utf8) {
+                // Reuse existing key when editing
+                bookmarkKey = existingKey
+                NSLog("♻️ Reusing existing bookmark key: \(bookmarkKey)")
+            } else {
+                // Generate new key for new task
+                bookmarkKey = "task.folder.\(UUID().uuidString)"
+                NSLog("🆕 Generated new bookmark key: \(bookmarkKey)")
+            }
 
             NSLog("💾 Saving bookmark for iOS with key: \(bookmarkKey)")
 

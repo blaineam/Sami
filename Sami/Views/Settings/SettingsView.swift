@@ -401,6 +401,23 @@ struct SettingsView: View {
                                 if stats.totalOriginalSize > 0 {
                                     StatRow(label: "Compression Ratio", value: "\(Int(stats.savingsPercentage))%")
                                 }
+
+                                Divider()
+                                    .padding(.vertical, 4)
+
+                                Button(role: .destructive) {
+                                    clearOptimizationHistory()
+                                } label: {
+                                    Label("Clear Optimization History", systemImage: "trash")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.red)
+
+                                Text("Clearing history will allow tasks to re-optimize previously processed files.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -471,6 +488,19 @@ struct SettingsView: View {
 
     private func saveSettings() {
         appState.settings.save()
+    }
+
+    private func clearOptimizationHistory() {
+        Task {
+            do {
+                let store = OptimizedAssetStore(modelContainer: modelContext.container)
+                try await store.clearAllRecords()
+                // Reload statistics to reflect the cleared history
+                loadStatistics()
+            } catch {
+                print("❌ Failed to clear optimization history: \(error)")
+            }
+        }
     }
 
     private func selectBackupFolder() {

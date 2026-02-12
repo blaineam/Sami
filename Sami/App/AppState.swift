@@ -40,6 +40,24 @@ final class AppState {
         #else
         self.showingWelcome = !UserDefaults.standard.bool(forKey: "com.sami.hasCompletedWelcome")
         #endif
+
+        // Restore backup folder bookmark
+        Task { @MainActor in
+            do {
+                if let url = try FolderService.restoreBookmark(for: BookmarkKeys.backupFolder) {
+                    // Start accessing security-scoped resource and keep it accessed for app lifetime
+                    guard url.startAccessingSecurityScopedResource() else {
+                        print("⚠️ Failed to access backup folder security-scoped resource")
+                        return
+                    }
+                    self.backupFolderURL = url
+                    print("✅ Restored backup folder: \(url.path)")
+                    print("🔓 Started accessing backup folder (will remain accessed for app lifetime)")
+                }
+            } catch {
+                print("⚠️ Failed to restore backup folder bookmark: \(error)")
+            }
+        }
     }
 
     // MARK: - Optimization State (per-task now, kept for compatibility)
