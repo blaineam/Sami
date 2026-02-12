@@ -154,31 +154,33 @@ actor BackupService {
     }
 
     /// Backup a file from disk before optimization
+    /// Throws an error if backup is configured but fails - optimization should NOT proceed without backup
+    /// Note: Assumes the source file's parent folder is already being accessed (via task-level access)
     func backupFile(at url: URL, creationDate: Date?) async throws -> URL? {
         guard let backupFolder = await getBackupFolder() else {
+            // No backup folder configured - return nil to allow optimization without backup
             return nil
         }
 
-        // Start accessing security-scoped resource
-        guard url.startAccessingSecurityScopedResource() else {
-            throw BackupServiceError.accessDenied
-        }
-
-        defer {
-            url.stopAccessingSecurityScopedResource()
-        }
+        // Backup folder is configured - we MUST succeed or throw
+        // Source folder is already being accessed at task level - don't access individual files
+        // (Calling startAccessingSecurityScopedResource on a file when its parent is already accessed returns false)
 
         let data = try Data(contentsOf: url)
-        return try await performBackup(
+        let backupURL = try await performBackup(
             data: data,
             fileName: url.lastPathComponent,
             creationDate: creationDate,
             to: backupFolder
         )
+
+        // Backup succeeded - return the URL
+        return backupURL
     }
 
     /// Backup a video file before optimization
     /// Returns backup URL on success, nil on failure (doesn't throw - failures are logged)
+    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
     func backupVideo(at url: URL, creationDate: Date?) async -> URL? {
         guard let backupFolder = await getBackupFolder() else {
             print("⏭️ BackupService: Skipping backup for \(url.lastPathComponent) - no backup folder available")
@@ -186,15 +188,7 @@ actor BackupService {
         }
 
         do {
-            // Start accessing security-scoped resource for backup folder
-            guard backupFolder.startAccessingSecurityScopedResource() else {
-                print("❌ BackupService: Failed to access backup folder (security-scoped resource)")
-                return nil
-            }
-
-            defer {
-                backupFolder.stopAccessingSecurityScopedResource()
-            }
+            // Backup folder is already being accessed in AppState - don't call start/stop again
 
             // Create date-based folder structure
             let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
@@ -220,20 +214,15 @@ actor BackupService {
     // MARK: - Private Helpers
 
     /// Perform the actual backup operation
+    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
     private func performBackup(
         data: Data,
         fileName: String,
         creationDate: Date?,
         to backupFolder: URL
     ) async throws -> URL {
-        // Start accessing security-scoped resource
-        guard backupFolder.startAccessingSecurityScopedResource() else {
-            throw BackupServiceError.accessDenied
-        }
-
-        defer {
-            backupFolder.stopAccessingSecurityScopedResource()
-        }
+        // Backup folder is already being accessed in AppState - don't call start/stop again
+        // Calling startAccessingSecurityScopedResource() twice on the same URL returns false
 
         // Create date-based folder structure: YYYY/MM/DD
         let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
@@ -291,18 +280,13 @@ actor BackupService {
     // MARK: - Statistics
 
     /// Get backup folder statistics
+    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
     func getBackupStatistics() async throws -> BackupStatistics? {
         guard let backupFolder = await getBackupFolder() else {
             return nil
         }
 
-        guard backupFolder.startAccessingSecurityScopedResource() else {
-            throw BackupServiceError.accessDenied
-        }
-
-        defer {
-            backupFolder.stopAccessingSecurityScopedResource()
-        }
+        // Backup folder is already being accessed in AppState - don't call start/stop again
 
         var totalSize: Int64 = 0
         var fileCount = 0
@@ -331,18 +315,13 @@ actor BackupService {
     }
 
     /// Delete all backups
+    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
     func clearAllBackups() async throws {
         guard let backupFolder = await getBackupFolder() else {
             return
         }
 
-        guard backupFolder.startAccessingSecurityScopedResource() else {
-            throw BackupServiceError.accessDenied
-        }
-
-        defer {
-            backupFolder.stopAccessingSecurityScopedResource()
-        }
+        // Backup folder is already being accessed in AppState - don't call start/stop again
 
         let fileManager = FileManager.default
         let contents = try fileManager.contentsOfDirectory(

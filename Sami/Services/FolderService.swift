@@ -121,8 +121,11 @@ actor FolderService {
         settings: OptimizationSettings,
         optimizedPaths: Set<String>
     ) async throws -> [FileAsset] {
+        print("🔍 FolderService: Scanning folder: \(url.path)")
+
         // Start accessing security-scoped resource
         guard url.startAccessingSecurityScopedResource() else {
+            print("❌ FolderService: Failed to access folder (security scope)")
             throw FolderServiceError.accessDenied
         }
 
@@ -131,6 +134,11 @@ actor FolderService {
         }
 
         var assets: [FileAsset] = []
+        var totalFiles = 0
+        var unsupportedTypes = 0
+        var alreadyOptimized = 0
+        var tooSmall = 0
+        var alreadyHEIF = 0
 
         let fileManager = FileManager.default
         let enumerator = fileManager.enumerator(
@@ -145,6 +153,7 @@ actor FolderService {
         )
 
         guard let directoryEnumerator = enumerator else {
+            print("❌ FolderService: Failed to create directory enumerator")
             throw FolderServiceError.scanFailed
         }
 
@@ -157,8 +166,11 @@ actor FolderService {
                 continue
             }
 
+            totalFiles += 1
+
             // Skip already optimized files
             if optimizedPaths.contains(fileURL.path) {
+                alreadyOptimized += 1
                 continue
             }
 
@@ -166,6 +178,7 @@ actor FolderService {
             guard let typeIdentifier = try? fileURL.resourceValues(forKeys: [.typeIdentifierKey]).typeIdentifier,
                   let utType = UTType(typeIdentifier),
                   isSupportedType(utType) else {
+                unsupportedTypes += 1
                 continue
             }
 
@@ -174,14 +187,17 @@ actor FolderService {
 
                 // Apply size thresholds
                 if asset.resourceType.isImage && asset.fileSize < settings.minImageSizeBytes {
+                    tooSmall += 1
                     continue
                 }
                 if asset.resourceType == .video && asset.fileSize < settings.minVideoSizeBytes {
+                    tooSmall += 1
                     continue
                 }
 
                 // Skip already optimized HEIF
                 if asset.resourceType == .heif {
+                    alreadyHEIF += 1
                     continue
                 }
 
@@ -191,6 +207,14 @@ actor FolderService {
                 continue
             }
         }
+
+        print("   📈 Scan complete:")
+        print("      Total files: \(totalFiles)")
+        print("      Supported & optimizable: \(assets.count)")
+        if unsupportedTypes > 0 { print("      ⏭️  Unsupported type: \(unsupportedTypes)") }
+        if alreadyOptimized > 0 { print("      ✅ Already optimized: \(alreadyOptimized)") }
+        if tooSmall > 0 { print("      📏 Too small: \(tooSmall)") }
+        if alreadyHEIF > 0 { print("      🎨 Already HEIF: \(alreadyHEIF)") }
 
         return assets.sorted { $0.fileSize > $1.fileSize }
     }
@@ -225,10 +249,21 @@ actor FolderService {
 
         // Create backup if requested
         var backupPath: String? = nil
+        print("🔍 Backup check: backupService=\(backupService != nil), settings.createBackup=\(settings.createBackup)")
         if let backupService = backupService, settings.createBackup {
-            if let backupURL = try? await backupService.backupFile(at: url, creationDate: fileAsset.creationDate) {
-                backupPath = backupURL.path
+            print("💾 Attempting to backup file: \(url.lastPathComponent)")
+            // Backup is configured - we MUST succeed or fail the entire optimization
+            let backupURL = try await backupService.backupFile(at: url, creationDate: fileAsset.creationDate)
+            backupPath = backupURL?.path
+            if let backupURL = backupURL {
+                print("✅ Backup created: \(backupURL.path)")
+            } else {
+                // backupFile returns nil only if no backup folder is configured
+                // Since createBackup is true, this shouldn't happen, but handle it
+                print("⚠️ Backup returned nil despite createBackup=true")
             }
+        } else {
+            print("⏭️  Backup skipped (disabled or no backup service)")
         }
 
         // Optimize based on type
