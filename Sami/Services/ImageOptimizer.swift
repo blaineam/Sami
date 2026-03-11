@@ -38,6 +38,31 @@ actor ImageOptimizer {
         }
     }
 
+    // MARK: - Metadata Helpers
+
+    /// Merge source image metadata into a destination options dictionary.
+    ///
+    /// `CGImageDestinationAddImage` accepts metadata keys (such as `kCGImagePropertyOrientation`,
+    /// `kCGImagePropertyExifDictionary`, `kCGImagePropertyTIFFDictionary`, `kCGImagePropertyGPSDictionary`,
+    /// `kCGImagePropertyIPTCDictionary`, etc.) as **top-level** entries in its properties dictionary.
+    /// This helper copies every key from the source properties into the options dict, without
+    /// overwriting keys that are already present (e.g. compression quality).
+    private func mergeSourceMetadata(
+        from source: CGImageSource,
+        index: Int = 0,
+        into options: inout [CFString: Any]
+    ) {
+        guard let metadata = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any] else {
+            return
+        }
+
+        for (key, value) in metadata {
+            if options[key] == nil {
+                options[key] = value
+            }
+        }
+    }
+
     // MARK: - RAW to HEIF Conversion
 
     /// Convert RAW image data to HEIF with HDR preservation
@@ -48,6 +73,9 @@ actor ImageOptimizer {
         ]) else {
             throw ImageOptimizerError.loadFailed
         }
+
+        // Also load via ImageIO so we can copy the full EXIF/TIFF/GPS metadata
+        let source = CGImageSourceCreateWithData(data as CFData, nil)
 
         // Check for HDR color space
         let isHDR = isHDRImage(ciImage)
@@ -79,9 +107,15 @@ actor ImageOptimizer {
             kCGImageDestinationLossyCompressionQuality: settings.rawOutputFormat.quality
         ]
 
-        // Preserve orientation from source
-        if let orientation = ciImage.properties[kCGImagePropertyOrientation as String] {
-            options[kCGImagePropertyOrientation] = orientation
+        // CIImage with .applyOrientationProperty already rotates the pixel data to
+        // the correct orientation, so we write orientation = .up (1) to avoid
+        // double-rotation. We set this *before* merging source metadata so that
+        // the source's original orientation tag doesn't overwrite it.
+        options[kCGImagePropertyOrientation] = CGImagePropertyOrientation.up.rawValue
+
+        // Preserve all other metadata (EXIF, TIFF, GPS, IPTC, etc.) from the source
+        if let source = source {
+            mergeSourceMetadata(from: source, into: &options)
         }
 
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
@@ -102,9 +136,6 @@ actor ImageOptimizer {
             throw ImageOptimizerError.loadFailed
         }
 
-        // Copy metadata from source
-        let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
-
         // Determine if we should convert to HEIF for better compression
         // HEIF provides better quality at same file size
         let outputData = NSMutableData()
@@ -122,10 +153,8 @@ actor ImageOptimizer {
             kCGImageDestinationLossyCompressionQuality: quality
         ]
 
-        // Preserve EXIF and other metadata
-        if !metadata.isEmpty {
-            options[kCGImageDestinationMetadata as CFString] = metadata
-        }
+        // Preserve all metadata (EXIF, TIFF, GPS, IPTC, orientation, etc.)
+        mergeSourceMetadata(from: source, into: &options)
 
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
 
@@ -161,7 +190,7 @@ actor ImageOptimizer {
 
         if hasAlpha {
             // Keep as PNG but with palette reduction for transparency support
-            return try optimizePNGWithPalette(cgImage: cgImage)
+            return try optimizePNGWithPalette(source: source, cgImage: cgImage)
         }
 
         // Convert to HEIF for non-alpha images
@@ -176,9 +205,12 @@ actor ImageOptimizer {
             throw ImageOptimizerError.destinationCreationFailed
         }
 
-        let options: [CFString: Any] = [
+        var options: [CFString: Any] = [
             kCGImageDestinationLossyCompressionQuality: settings.imageQuality
         ]
+
+        // Preserve all metadata from the source PNG
+        mergeSourceMetadata(from: source, into: &options)
 
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
 
@@ -227,7 +259,7 @@ actor ImageOptimizer {
     }
 
     /// Optimize PNG using palette reduction (for alpha-containing images)
-    private func optimizePNGWithPalette(cgImage: CGImage) throws -> Data {
+    private func optimizePNGWithPalette(source: CGImageSource, cgImage: CGImage) throws -> Data {
         // For now, just re-encode with maximum compression
         // A more sophisticated implementation would use color quantization
         let outputData = NSMutableData()
@@ -241,8 +273,9 @@ actor ImageOptimizer {
             throw ImageOptimizerError.destinationCreationFailed
         }
 
-        // Use maximum compression for PNG
-        let options: [CFString: Any] = [:]
+        // Preserve all metadata from the source PNG
+        var options: [CFString: Any] = [:]
+        mergeSourceMetadata(from: source, into: &options)
 
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
 
