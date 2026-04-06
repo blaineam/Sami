@@ -134,8 +134,10 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
         ]
         let status = SecItemAdd(addQuery as CFDictionary, nil)
         if status != errSecSuccess {
-            // Fall back to UserDefaults if Keychain fails (e.g. in unit tests)
+            #if DEBUG
+            // Fall back to UserDefaults only in debug/test builds
             UserDefaults.standard.set(encoded, forKey: userDefaultsKey)
+            #endif
         } else {
             // Clean up legacy UserDefaults entry
             UserDefaults.standard.removeObject(forKey: userDefaultsKey)

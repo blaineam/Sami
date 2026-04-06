@@ -103,6 +103,28 @@
 
 ---
 
+## Pass 3 Findings (all fixed)
+
+### 19. [MEDIUM] Unvalidated Type Strings in CloudStatsService.mergeLocalStats
+- **File:** `Sami/Services/CloudStatsService.swift`
+- **Type:** Improper Input Validation (CWE-20)
+- **Description:** `mergeLocalStats()` accepted arbitrary type strings in `typeBreakdown` without validating against the `validTypes` allowlist, unlike `recordOptimization()` which already validated.
+- **Fix:** Applied same `validTypes` allowlist sanitization to type keys in the merge path.
+
+### 20. [MEDIUM] Keychain Fallback to UserDefaults in Release Builds
+- **File:** `Sami/Models/TaskDefinition.swift`
+- **Type:** Cleartext Storage of Sensitive Information (CWE-312)
+- **Description:** When Keychain write failed, task definitions silently fell back to unencrypted UserDefaults storage in both debug and release builds.
+- **Fix:** Restricted UserDefaults fallback to `#if DEBUG` only, so release builds fail safely rather than downgrading storage security.
+
+### 21. [LOW] Unbounded gifski Output File Read
+- **File:** `Sami/Services/ImageOptimizer.swift`
+- **Type:** Uncontrolled Resource Consumption (CWE-400)
+- **Description:** The gifski output file was loaded entirely into memory without size validation. A crafted GIF could produce an extremely large output, exhausting memory.
+- **Fix:** Added 500MB file size cap check before loading output into memory; falls back to native optimization if exceeded.
+
+---
+
 ## Accepted Risks
 
 ### PHAssetResource File Size via KVC
