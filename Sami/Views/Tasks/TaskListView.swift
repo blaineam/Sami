@@ -466,16 +466,28 @@ struct TaskListView: View {
             ])
         }
 
+        #if DEBUG
         print("🔍 Restoring folder bookmark with key: \(bookmarkKey)")
+        #endif
 
-        // Load bookmark data from UserDefaults
-        guard let bookmarkData = UserDefaults.standard.data(forKey: bookmarkKey) else {
+        // Load bookmark data from Keychain first, fallback to UserDefaults for migration
+        let bookmarkData: Data
+        if let keychainData = FolderService.loadBookmarkFromKeychain(forKey: bookmarkKey) {
+            bookmarkData = keychainData
+        } else if let legacyData = UserDefaults.standard.data(forKey: bookmarkKey) {
+            // Migrate from UserDefaults to Keychain
+            bookmarkData = legacyData
+            try? FolderService.saveBookmarkToKeychain(legacyData, forKey: bookmarkKey)
+            UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        } else {
             throw NSError(domain: "Sami", code: -1, userInfo: [
                 NSLocalizedDescriptionKey: "Folder bookmark not found. Please re-select the folder in task settings."
             ])
         }
 
+        #if DEBUG
         print("📦 Found bookmark data: \(bookmarkData.count) bytes")
+        #endif
 
         // Restore URL from bookmark data
         var isStale = false
@@ -495,21 +507,26 @@ struct TaskListView: View {
         )
         #endif
 
+        #if DEBUG
         print("✅ Restored folder URL: \(url.path)")
         print("   Stale: \(isStale)")
+        #endif
 
-        // If bookmark is stale, recreate it
+        // If bookmark is stale, recreate it in Keychain
         if isStale {
+            #if DEBUG
             print("⚠️ Bookmark is stale, recreating...")
+            #endif
             #if os(macOS)
             let newBookmarkData = try url.bookmarkData(
                 options: .withSecurityScope,
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
             )
-            UserDefaults.standard.set(newBookmarkData, forKey: bookmarkKey)
-            UserDefaults.standard.synchronize()
-            print("✅ Bookmark recreated and saved")
+            try? FolderService.saveBookmarkToKeychain(newBookmarkData, forKey: bookmarkKey)
+            #if DEBUG
+            print("✅ Bookmark recreated and saved to Keychain")
+            #endif
             #endif
         }
 
@@ -520,12 +537,16 @@ struct TaskListView: View {
                 NSLocalizedDescriptionKey: "Failed to access folder. Please grant permission and try again."
             ])
         }
+        #if DEBUG
         print("🔓 Started accessing security-scoped resource")
+        #endif
 
         // Ensure we stop accessing when done
         defer {
             url.stopAccessingSecurityScopedResource()
+            #if DEBUG
             print("🔒 Stopped accessing security-scoped resource")
+            #endif
         }
 
         let folderService = FolderService()

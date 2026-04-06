@@ -166,7 +166,8 @@ actor SVTAV1Encoder {
                         continue  // Skip this sample on error
                     }
 
-                    if let dataPointer = dataPointer, length > 0 {
+                    // Cap at 50MB per sample to prevent excessive memory allocation
+                    if let dataPointer = dataPointer, length > 0, length < 50_000_000 {
                         let data = Data(bytes: dataPointer, count: length)
                         audioHandle.write(data)
                     }

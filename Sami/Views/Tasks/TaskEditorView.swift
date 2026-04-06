@@ -924,25 +924,31 @@ struct TaskEditorView: View {
                    let existingKey = String(data: keyData, encoding: .utf8) {
                     // Reuse existing key when editing
                     bookmarkKey = existingKey
+                    #if DEBUG
                     print("♻️ Reusing existing bookmark key: \(bookmarkKey)")
+                    #endif
                 } else {
                     // Generate new key for new task
                     bookmarkKey = "task.folder.\(UUID().uuidString)"
+                    #if DEBUG
                     print("🆕 Generated new bookmark key: \(bookmarkKey)")
+                    #endif
                 }
 
-                // Save bookmark to UserDefaults for persistence
-                UserDefaults.standard.set(bookmarkData, forKey: bookmarkKey)
-                UserDefaults.standard.synchronize()
+                // Save bookmark to Keychain for secure persistence
+                try FolderService.saveBookmarkToKeychain(bookmarkData, forKey: bookmarkKey)
 
+                #if DEBUG
                 print("✅ Saved folder bookmark with key: \(bookmarkKey)")
-                print("   URL: \(url.path)")
+                #endif
 
                 // Store the bookmark key (not the data) in the task
                 folderBookmark = bookmarkData
                 sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8))
             } catch {
+                #if DEBUG
                 print("❌ Failed to create folder bookmark: \(error)")
+                #endif
             }
         }
         #else
@@ -951,20 +957,23 @@ struct TaskEditorView: View {
     }
 
     private func handleFolderSelectioniOS(_ url: URL) {
+        #if DEBUG
         NSLog("📱 TaskEditorView: Folder picker result received")
         NSLog("✅ User selected folder: %@", url.path)
+        #endif
 
         // CRITICAL: Start accessing the security-scoped resource FIRST
         // The document picker gives us temporary access, but we need to
         // explicitly start accessing before creating the bookmark
         guard url.startAccessingSecurityScopedResource() else {
+            #if DEBUG
             NSLog("❌ Failed to start accessing security-scoped resource")
+            #endif
             return
         }
 
         defer {
             url.stopAccessingSecurityScopedResource()
-            NSLog("🔒 Stopped accessing security-scoped resource")
         }
 
         do {
@@ -973,62 +982,43 @@ struct TaskEditorView: View {
             if case .localFolder(let existingKeyData) = existingTask?.sourceType,
                let keyData = existingKeyData,
                let existingKey = String(data: keyData, encoding: .utf8) {
-                // Reuse existing key when editing
                 bookmarkKey = existingKey
-                NSLog("♻️ Reusing existing bookmark key: \(bookmarkKey)")
             } else {
-                // Generate new key for new task
                 bookmarkKey = "task.folder.\(UUID().uuidString)"
-                NSLog("🆕 Generated new bookmark key: \(bookmarkKey)")
             }
 
-            NSLog("💾 Saving bookmark for iOS with key: \(bookmarkKey)")
-
             // Create security-scoped bookmark for iOS
-            // On iOS, use empty options (not .minimalBookmark) when the URL
-            // comes from UIDocumentPickerViewController to create a proper
-            // security-scoped bookmark
             let bookmarkData = try url.bookmarkData(
                 options: [],
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
             )
 
-            // Save bookmark to UserDefaults for persistence
-            UserDefaults.standard.set(bookmarkData, forKey: bookmarkKey)
-            UserDefaults.standard.synchronize()
-
-            NSLog("✅ Saved folder bookmark with key: \(bookmarkKey)")
-            NSLog("   Bookmark size: \(bookmarkData.count) bytes")
-            NSLog("   URL: \(url.path)")
+            // Save bookmark to Keychain for secure persistence
+            try FolderService.saveBookmarkToKeychain(bookmarkData, forKey: bookmarkKey)
 
             // Store the bookmark key (not the data) in the task
             folderBookmark = bookmarkData
             sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8))
         } catch {
+            #if DEBUG
             NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
+            #endif
         }
     }
 
     private func handleBackupFolderSelectioniOS(_ url: URL) {
-        NSLog("📱 TaskEditorView: Backup folder picker result received")
-        NSLog("✅ User selected folder: %@", url.path)
-
         // CRITICAL: Start accessing the security-scoped resource FIRST
         guard url.startAccessingSecurityScopedResource() else {
-            NSLog("❌ Failed to start accessing security-scoped resource")
             return
         }
 
         defer {
             url.stopAccessingSecurityScopedResource()
-            NSLog("🔒 Stopped accessing security-scoped resource")
         }
 
         Task {
             do {
-                NSLog("💾 Saving bookmark for iOS...")
-
                 // Create security-scoped bookmark with empty options for iOS
                 let bookmarkData = try url.bookmarkData(
                     options: [],
@@ -1036,48 +1026,38 @@ struct TaskEditorView: View {
                     relativeTo: nil
                 )
 
-                // Save bookmark to UserDefaults
-                await MainActor.run {
-                    UserDefaults.standard.set(bookmarkData, forKey: BookmarkKeys.backupFolder)
-                    UserDefaults.standard.synchronize()
-                }
+                // Save bookmark to Keychain via FolderService
+                try FolderService.saveBookmarkToKeychain(bookmarkData, forKey: BookmarkKeys.backupFolder)
 
-                NSLog("✅ Bookmark saved successfully (\(bookmarkData.count) bytes)")
                 await MainActor.run {
                     appState.backupFolderURL = url
                 }
             } catch {
+                #if DEBUG
                 NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
+                #endif
             }
         }
     }
 
     private func selectBackupFolder() {
-        NSLog("🔥🔥🔥 TaskEditorView: BACKUP FOLDER BUTTON CLICKED 🔥🔥🔥")
-
         #if os(macOS)
-        NSLog("🎯 TaskEditorView: Platform = macOS")
         Task {
             do {
-                NSLog("📁 TaskEditorView: Creating BackupService...")
                 let service = BackupService()
-                NSLog("📁 TaskEditorView: Calling service.selectBackupFolder()...")
                 let url = try await service.selectBackupFolder()
-                NSLog("✅ TaskEditorView: Folder selected successfully: %@", url.path)
-
-                // Update the app state
                 await MainActor.run {
                     appState.backupFolderURL = url
                 }
             } catch BackupServiceError.selectionCancelled {
-                NSLog("⚠️ TaskEditorView: User cancelled folder selection")
                 // User cancelled, do nothing
             } catch {
+                #if DEBUG
                 NSLog("❌ TaskEditorView: Error selecting folder: %@", error.localizedDescription)
+                #endif
             }
         }
         #else
-        NSLog("📱 TaskEditorView: Platform = iOS - showing document picker")
         showingBackupPicker = true
         #endif
     }

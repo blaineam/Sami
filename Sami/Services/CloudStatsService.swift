@@ -77,8 +77,16 @@ final class CloudStatsService {
         OptimizationSettings.load().enableCloudStatsSync
     }
 
+    /// Valid media type keys for stats tracking
+    private static let validTypes: Set<String> = [
+        "raw", "heif", "jpeg", "png", "gif", "video", "pdf", "unknown"
+    ]
+
     func recordOptimization(itemsSaved: Int, originalSize: Int64, optimizedSize: Int64, type: String) {
         guard isSyncEnabled else { return }
+
+        // Validate type against allowlist to prevent dictionary pollution
+        let sanitizedType = Self.validTypes.contains(type) ? type : "unknown"
 
         let currentItems = totalItemsOptimized
         let currentOriginal = totalOriginalSize
@@ -91,7 +99,7 @@ final class CloudStatsService {
         store.set(currentOptimized + optimizedSize, forKey: Keys.totalOptimizedSize)
 
         // Update type count
-        currentCountByType[type, default: 0] += itemsSaved
+        currentCountByType[sanitizedType, default: 0] += itemsSaved
         if let data = try? JSONEncoder().encode(currentCountByType) {
             store.set(data, forKey: Keys.countByType)
         }
@@ -102,7 +110,7 @@ final class CloudStatsService {
 
         let saved = originalSize - optimizedSize
         #if DEBUG
-        print("☁️ Updated cloud stats: +\(itemsSaved) \(type), +\(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
+        print("☁️ Updated cloud stats: +\(itemsSaved) \(sanitizedType), +\(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
         #endif
     }
 

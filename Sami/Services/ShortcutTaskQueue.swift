@@ -14,12 +14,31 @@ final class ShortcutTaskQueue {
         let estimatedItemCount: Int
     }
 
+    /// Maximum number of tasks that can be queued to prevent DoS via Shortcuts
+    private let maxQueueSize = 50
+
     private init() {}
 
     // MARK: - Queue Management
 
     func enqueueTask(taskId: UUID, taskName: String, estimatedItemCount: Int) {
         var queue = getQueue()
+
+        // Prevent queue overflow from rapid Shortcut invocations
+        guard queue.count < maxQueueSize else {
+            #if DEBUG
+            print("⚠️ ShortcutTaskQueue: Queue full (\(maxQueueSize) tasks), rejecting new task")
+            #endif
+            return
+        }
+
+        // Prevent duplicate task IDs
+        guard !queue.contains(where: { $0.taskId == taskId }) else {
+            #if DEBUG
+            print("⚠️ ShortcutTaskQueue: Task \(taskId) already queued, skipping")
+            #endif
+            return
+        }
 
         let queuedTask = QueuedTask(
             taskId: taskId,
@@ -31,7 +50,9 @@ final class ShortcutTaskQueue {
         queue.append(queuedTask)
         saveQueue(queue)
 
+        #if DEBUG
         print("📋 Queued task '\(taskName)' from Shortcut (\(estimatedItemCount) items)")
+        #endif
 
         // Post notification so app can pick it up
         NotificationCenter.default.post(name: .shortcutTaskQueued, object: queuedTask)

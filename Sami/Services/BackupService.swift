@@ -324,8 +324,9 @@ actor BackupService {
         let safeFileName = sanitizeFileName(fileName)
         var destinationURL = folder.appendingPathComponent(safeFileName)
 
-        // Verify the resolved URL is still within the expected folder
-        guard destinationURL.path.hasPrefix(folder.path) else {
+        // Verify the resolved URL is still within the expected folder using standardized paths
+        guard destinationURL.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") ||
+              destinationURL.standardizedFileURL.path == folder.standardizedFileURL.path else {
             // Fallback to a UUID-based name if path escapes the folder
             return folder.appendingPathComponent("\(UUID().uuidString).\((safeFileName as NSString).pathExtension)")
         }
