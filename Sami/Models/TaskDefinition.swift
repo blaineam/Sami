@@ -1,5 +1,6 @@
 import Foundation
 import Photos
+import Security
 
 // MARK: - Task Definition
 
@@ -112,19 +113,61 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     // MARK: - Persistence
     static let userDefaultsKey = "com.sami.taskDefinitions"
+    private static let keychainKey = "com.sami.taskDefinitions.data"
 
     static func saveAll(_ tasks: [TaskDefinition]) {
-        if let encoded = try? JSONEncoder().encode(tasks) {
+        guard let encoded = try? JSONEncoder().encode(tasks) else { return }
+        // Store in Keychain for encrypted at-rest storage
+        let deleteQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.sami.tasks",
+            kSecAttrAccount as String: keychainKey
+        ]
+        SecItemDelete(deleteQuery as CFDictionary)
+
+        let addQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.sami.tasks",
+            kSecAttrAccount as String: keychainKey,
+            kSecValueData as String: encoded,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
+        let status = SecItemAdd(addQuery as CFDictionary, nil)
+        if status != errSecSuccess {
+            // Fall back to UserDefaults if Keychain fails (e.g. in unit tests)
             UserDefaults.standard.set(encoded, forKey: userDefaultsKey)
+        } else {
+            // Clean up legacy UserDefaults entry
+            UserDefaults.standard.removeObject(forKey: userDefaultsKey)
         }
     }
 
     static func loadAll() -> [TaskDefinition] {
-        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
-              let tasks = try? JSONDecoder().decode([TaskDefinition].self, from: data) else {
-            return []
+        // Try Keychain first
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.sami.tasks",
+            kSecAttrAccount as String: keychainKey,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        if status == errSecSuccess, let data = result as? Data,
+           let tasks = try? JSONDecoder().decode([TaskDefinition].self, from: data) {
+            return tasks
         }
-        return tasks
+
+        // Migrate from UserDefaults if present
+        if let data = UserDefaults.standard.data(forKey: userDefaultsKey),
+           let tasks = try? JSONDecoder().decode([TaskDefinition].self, from: data) {
+            // Migrate to Keychain
+            saveAll(tasks)
+            return tasks
+        }
+
+        return []
     }
 }
 

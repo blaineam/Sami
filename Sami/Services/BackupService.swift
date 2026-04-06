@@ -16,10 +16,14 @@ actor BackupService {
     #if os(macOS)
     /// Select a backup folder using NSOpenPanel (macOS)
     func selectBackupFolder() async throws -> URL {
+        #if DEBUG
         NSLog("🟢 BackupService.selectBackupFolder() STARTED")
+        #endif
 
         let url = try await MainActor.run {
+            #if DEBUG
             NSLog("🟡 Creating NSOpenPanel...")
+            #endif
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
@@ -29,48 +33,68 @@ actor BackupService {
             panel.message = "Choose a folder to store backup copies of original files"
             panel.prompt = "Select"
 
+            #if DEBUG
             NSLog("🟡 Running modal dialog...")
+            #endif
             let response = panel.runModal()
+            #if DEBUG
             NSLog("🟡 Modal response: %d (OK=%d, Cancel=%d)", response.rawValue, NSApplication.ModalResponse.OK.rawValue, NSApplication.ModalResponse.cancel.rawValue)
+            #endif
 
             if response == .OK {
                 if let selectedURL = panel.url {
+                    #if DEBUG
                     NSLog("✅ User selected folder: %@", selectedURL.path)
+                    #endif
                     return selectedURL
                 } else {
+                    #if DEBUG
                     NSLog("❌ Response was OK but URL is nil!")
+                    #endif
                     throw BackupServiceError.selectionCancelled
                 }
             } else {
+                #if DEBUG
                 NSLog("⚠️ User cancelled or closed dialog")
+                #endif
                 throw BackupServiceError.selectionCancelled
             }
         }
 
+        #if DEBUG
         NSLog("🟢 Back in selectBackupFolder, got URL: %@", url.path)
         print("📁 BackupService: Folder selected: \(url.path)")
         print("📁 BackupService: Attempting to save bookmark...")
+        #endif
 
         // Save security-scoped bookmark
         do {
             try await MainActor.run { try FolderService.saveBookmark(for: url, key: BookmarkKeys.backupFolder) }
+            #if DEBUG
             print("✅ BackupService: Bookmark saved successfully")
+            #endif
             cachedBackupURL = url
 
             // Immediately test if we can restore it
             if let restored = try await MainActor.run(body: { try FolderService.restoreBookmark(for: BookmarkKeys.backupFolder) }) {
+                #if DEBUG
                 print("✅ BackupService: Bookmark restoration test PASSED - URL: \(restored.path)")
+                #endif
             } else {
+                #if DEBUG
                 print("❌ BackupService: Bookmark restoration test FAILED - returned nil")
+                #endif
             }
 
             return url
         } catch {
+            #if DEBUG
             print("❌ BackupService: Failed to save bookmark - \(error.localizedDescription)")
             if let nsError = error as NSError? {
                 print("   Error domain: \(nsError.domain), code: \(nsError.code)")
                 print("   User info: \(nsError.userInfo)")
             }
+            #endif
             throw error
         }
     }
@@ -87,29 +111,41 @@ actor BackupService {
 
         do {
             guard let url = try await MainActor.run(body: { try FolderService.restoreBookmark(for: BookmarkKeys.backupFolder) }) else {
+                #if DEBUG
                 print("⚠️ BackupService: No backup folder configured")
+                #endif
                 return nil
             }
 
             cachedBackupURL = url
             return url
         } catch {
+            #if DEBUG
             print("❌ BackupService: Failed to restore backup folder bookmark - \(error.localizedDescription)")
+            #endif
             if let nsError = error as NSError? {
+                #if DEBUG
                 print("   Error domain: \(nsError.domain), code: \(nsError.code)")
+                #endif
 
                 // Handle specific error cases
                 switch nsError.code {
                 case 100002:
+                    #if DEBUG
                     print("   → Security-scoped bookmark issue. The backup folder may need to be re-selected.")
+                    #endif
                 case 259, 260, 261:
+                    #if DEBUG
                     print("   → Corrupted or invalid bookmark data. Clearing bookmark - please re-select backup folder.")
+                    #endif
                     // Clear the corrupted bookmark
                     await MainActor.run {
                         FolderService.deleteBookmark(for: BookmarkKeys.backupFolder)
                     }
                 default:
+                    #if DEBUG
                     print("   → Bookmark restoration failed. Backup will be skipped.")
+                    #endif
                 }
             }
             // Don't throw - just return nil to skip backup gracefully
@@ -133,7 +169,9 @@ actor BackupService {
         creationDate: Date?
     ) async -> URL? {
         guard let backupFolder = await getBackupFolder() else {
+            #if DEBUG
             print("⏭️ BackupService: Skipping backup for \(fileName) - no backup folder available")
+            #endif
             return nil
         }
 
@@ -144,10 +182,14 @@ actor BackupService {
                 creationDate: creationDate,
                 to: backupFolder
             )
+            #if DEBUG
             print("✅ BackupService: Backed up \(fileName) to \(backupURL.path)")
+            #endif
             return backupURL
         } catch {
+            #if DEBUG
             print("❌ BackupService: Failed to backup \(fileName) - \(error.localizedDescription)")
+            #endif
             // Don't throw - backup failure shouldn't stop optimization
             return nil
         }
@@ -183,7 +225,9 @@ actor BackupService {
     /// Note: Assumes backupFolder is already being accessed (via AppState.init())
     func backupVideo(at url: URL, creationDate: Date?) async -> URL? {
         guard let backupFolder = await getBackupFolder() else {
+            #if DEBUG
             print("⏭️ BackupService: Skipping backup for \(url.lastPathComponent) - no backup folder available")
+            #endif
             return nil
         }
 
@@ -202,10 +246,14 @@ actor BackupService {
             // Copy the video file
             try FileManager.default.copyItem(at: url, to: destinationURL)
 
+            #if DEBUG
             print("✅ BackupService: Backed up \(url.lastPathComponent) to \(destinationURL.path)")
+            #endif
             return destinationURL
         } catch {
+            #if DEBUG
             print("❌ BackupService: Failed to backup \(url.lastPathComponent) - \(error.localizedDescription)")
+            #endif
             // Don't throw - backup failure shouldn't stop optimization
             return nil
         }
@@ -252,26 +300,52 @@ actor BackupService {
         try FileManager.default.createDirectory(
             at: dayFolder,
             withIntermediateDirectories: true,
-            attributes: nil
+            attributes: [.posixPermissions: 0o700]
         )
 
         return dayFolder
     }
 
+    /// Sanitize a filename by removing path separators and traversal sequences
+    private func sanitizeFileName(_ fileName: String) -> String {
+        // Extract just the last path component to strip any directory traversal
+        let lastComponent = (fileName as NSString).lastPathComponent
+        // Remove any remaining path separators or null bytes
+        let sanitized = lastComponent
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: "\0", with: "")
+        // Ensure we have a non-empty filename
+        return sanitized.isEmpty ? "unnamed_backup" : sanitized
+    }
+
     /// Generate a unique filename if one already exists
     private func generateUniqueURL(in folder: URL, fileName: String) -> URL {
-        var destinationURL = folder.appendingPathComponent(fileName)
+        let safeFileName = sanitizeFileName(fileName)
+        var destinationURL = folder.appendingPathComponent(safeFileName)
+
+        // Verify the resolved URL is still within the expected folder
+        guard destinationURL.path.hasPrefix(folder.path) else {
+            // Fallback to a UUID-based name if path escapes the folder
+            return folder.appendingPathComponent("\(UUID().uuidString).\((safeFileName as NSString).pathExtension)")
+        }
 
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             let baseName = destinationURL.deletingPathExtension().lastPathComponent
             let ext = destinationURL.pathExtension
 
             var counter = 1
+            let maxAttempts = 1000
             repeat {
                 let newName = "\(baseName)_\(counter).\(ext)"
                 destinationURL = folder.appendingPathComponent(newName)
                 counter += 1
-            } while FileManager.default.fileExists(atPath: destinationURL.path)
+            } while FileManager.default.fileExists(atPath: destinationURL.path) && counter <= maxAttempts
+
+            if counter > maxAttempts {
+                // Fallback to UUID-based name to avoid infinite loop
+                destinationURL = folder.appendingPathComponent("\(UUID().uuidString).\(ext)")
+            }
         }
 
         return destinationURL

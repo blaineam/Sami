@@ -31,7 +31,9 @@ final class CloudStatsService {
 
     @objc private func cloudStoreDidChange(_ notification: Notification) {
         // Stats updated from another device
+        #if DEBUG
         print("☁️ Cloud stats updated from another device")
+        #endif
         NotificationCenter.default.post(name: .cloudStatsDidUpdate, object: nil)
     }
 
@@ -70,7 +72,14 @@ final class CloudStatsService {
 
     // MARK: - Update Stats
 
+    /// Whether cloud sync is enabled by user preference
+    var isSyncEnabled: Bool {
+        OptimizationSettings.load().enableCloudStatsSync
+    }
+
     func recordOptimization(itemsSaved: Int, originalSize: Int64, optimizedSize: Int64, type: String) {
+        guard isSyncEnabled else { return }
+
         let currentItems = totalItemsOptimized
         let currentOriginal = totalOriginalSize
         let currentOptimized = totalOptimizedSize
@@ -92,7 +101,9 @@ final class CloudStatsService {
         store.synchronize()
 
         let saved = originalSize - optimizedSize
+        #if DEBUG
         print("☁️ Updated cloud stats: +\(itemsSaved) \(type), +\(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
+        #endif
     }
 
     func resetStats() {
@@ -110,10 +121,14 @@ final class CloudStatsService {
 
     /// Merge local stats into cloud (can be called from multiple devices)
     func mergeLocalStats(totalItems: Int, totalOriginal: Int64, totalOptimized: Int64, typeBreakdown: [String: Int]) {
+        guard isSyncEnabled else { return }
+
         // Check if this installation already migrated
         let migrationKey = "sami.stats.migrated"
         guard !UserDefaults.standard.bool(forKey: migrationKey) else {
+            #if DEBUG
             print("☁️ Already migrated, skipping")
+            #endif
             return
         }
 
@@ -142,7 +157,9 @@ final class CloudStatsService {
         UserDefaults.standard.set(true, forKey: migrationKey)
 
         let saved = totalOriginal - totalOptimized
+        #if DEBUG
         print("☁️ Merged local stats: \(totalItems) items, \(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
+        #endif
     }
 }
 
