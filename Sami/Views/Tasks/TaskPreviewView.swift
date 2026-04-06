@@ -165,7 +165,9 @@ struct TaskPreviewView: View {
                     Task { @MainActor in
                         cursorPosition = location
                         isCursorInWindow = true
+                        #if DEBUG
                         print("🎯 Preview tap at: \(location)")
+                        #endif
 
                         try? await Task.sleep(for: .seconds(2.5))
                         isCursorInWindow = false

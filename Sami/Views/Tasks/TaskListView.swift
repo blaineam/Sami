@@ -152,11 +152,15 @@ struct TaskListView: View {
 
             // Find the task definition
             guard let task = appState.taskDefinitions.first(where: { $0.id == queuedTask.taskId }) else {
+                #if DEBUG
                 print("⚠️ Queued task not found: \(queuedTask.taskName)")
+                #endif
                 return
             }
 
+            #if DEBUG
             print("🚀 Running queued task from Shortcut: \(task.name)")
+            #endif
 
             // Run the task
             runTask(task)
@@ -233,7 +237,9 @@ struct TaskListView: View {
                 SpatialTapGesture(coordinateSpace: .global)
                     .onEnded { event in
                         let location = event.location
+                        #if DEBUG
                         print("🎯 Tap detected at: \(location)")
+                        #endif
                         onBackgroundTap?(location)
                     }
             )
@@ -248,9 +254,13 @@ struct TaskListView: View {
             do {
                 let store = OptimizedAssetStore(modelContainer: modelContext.container)
                 try await store.clearAllRecords()
+                #if DEBUG
                 print("✅ Cleared optimization history - tasks can now re-process files")
+                #endif
             } catch {
+                #if DEBUG
                 print("❌ Failed to clear optimization history: \(error)")
+                #endif
             }
         }
     }
@@ -391,7 +401,9 @@ struct TaskListView: View {
             }
 
             do {
+                #if DEBUG
                 print("🔄 Starting optimization: \(asset.fileName) (\(asset.formattedFileSize))")
+                #endif
                 let result = try await optimizeAsset(
                     asset,
                     task: task,
@@ -409,19 +421,25 @@ struct TaskListView: View {
                 }
 
                 if result.success {
+                    #if DEBUG
                     print("✅ Completed optimization: \(asset.fileName) - Saved \(result.formattedSavings)")
+                    #endif
 
                     // Track successful optimization for app review prompting
                     AppStoreRatingManager.shared.incrementSignificantActionCount()
                 } else {
+                    #if DEBUG
                     print("❌ Optimization failed: \(asset.fileName) - \(result.errorMessage ?? "Unknown error")")
+                    #endif
                 }
             } catch {
+                #if DEBUG
                 print("❌ Exception during optimization of \(asset.fileName): \(error.localizedDescription)")
                 if let nsError = error as NSError? {
                     print("   Error domain: \(nsError.domain), code: \(nsError.code)")
                     print("   User info: \(nsError.userInfo)")
                 }
+                #endif
 
                 let failedResult = OptimizationResult.failure(
                     assetIdentifier: asset.id,
@@ -576,11 +594,13 @@ struct TaskListView: View {
             optimizedPaths: optimizedPaths
         )
 
+        #if DEBUG
         print("📊 Folder scan results:")
         print("   Total files found: \(fileAssets.count)")
         print("   Filter settings:")
         print("     - Older than: \(task.mediaTypeFilter.olderThan.rawValue)")
         print("     - Min size: \(ByteCountFormatter.string(fromByteCount: task.mediaTypeFilter.minFileSize, countStyle: .file))")
+        #endif
 
         // Filter by age and size (folder-specific filters)
         var ageFiltered = 0
@@ -604,6 +624,7 @@ struct TaskListView: View {
             return true
         }
 
+        #if DEBUG
         print("   Files after filtering: \(filteredFiles.count)")
         if ageFiltered > 0 {
             print("     ⚠️ Filtered out \(ageFiltered) files (too new)")
@@ -611,6 +632,7 @@ struct TaskListView: View {
         if sizeFiltered > 0 {
             print("     ⚠️ Filtered out \(sizeFiltered) files (too small)")
         }
+        #endif
 
         await MainActor.run {
             appState.setTaskStatus(.scanning(found: filteredFiles.count), for: task.id)
@@ -650,7 +672,9 @@ struct TaskListView: View {
         let backupService = shouldBackup ? BackupService() : nil
 
         if shouldBackup && appState.backupFolderURL == nil {
+            #if DEBUG
             print("⚠️ Backup requested but no backup folder configured")
+            #endif
         }
 
         for fileAsset in filteredFiles {
@@ -666,7 +690,9 @@ struct TaskListView: View {
             }
 
             do {
+                #if DEBUG
                 print("🔄 Starting file optimization: \(fileAsset.fileName) (\(fileAsset.formattedFileSize))")
+                #endif
                 let result = try await folderService.optimizeFileInPlace(
                     at: fileAsset.url,
                     settings: settings,
@@ -683,10 +709,14 @@ struct TaskListView: View {
                 }
 
                 if result.success {
+                    #if DEBUG
                     print("✅ Completed file optimization: \(fileAsset.fileName) - Saved \(result.formattedSavings)")
+                    #endif
                     AppStoreRatingManager.shared.incrementSignificantActionCount()
                 } else {
+                    #if DEBUG
                     print("❌ File optimization failed: \(fileAsset.fileName) - \(result.errorMessage ?? "Unknown error")")
+                    #endif
                 }
 
                 // Record optimization in store
@@ -700,7 +730,9 @@ struct TaskListView: View {
                     )
                 }
             } catch {
+                #if DEBUG
                 print("❌ Exception during file optimization of \(fileAsset.fileName): \(error.localizedDescription)")
+                #endif
 
                 let failedResult = OptimizationResult.failure(
                     assetIdentifier: fileAsset.url.path,
@@ -799,7 +831,9 @@ struct TaskListView: View {
                 )
             } else {
                 // Optimized version is larger - consider already optimized
+                #if DEBUG
                 print("⚠️ \(asset.fileName): Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file))), skipping")
+                #endif
 
                 try await store.recordOptimization(
                     assetIdentifier: asset.id,
@@ -882,7 +916,9 @@ struct TaskListView: View {
                 )
             } else {
                 // Optimized version is larger - consider already optimized
+                #if DEBUG
                 print("⚠️ \(asset.fileName): Optimized size (\(ByteCountFormatter.string(fromByteCount: optimizedSize, countStyle: .file))) >= original (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file))), skipping")
+                #endif
 
                 try? FileManager.default.removeItem(at: optimizedURL)
 
@@ -925,7 +961,9 @@ struct TaskListView: View {
                 resultsData: resultsData
             )
         } catch {
+            #if DEBUG
             print("Failed to persist run record: \(error)")
+            #endif
         }
     }
 }
@@ -1550,7 +1588,9 @@ struct DeletionQueueReviewView: View {
                     let record = try await store.getOptimizationRecord(for: asset.id)
 
                     if let backupPath = record?.backupPath, FileManager.default.fileExists(atPath: backupPath) {
+                        #if DEBUG
                         print("📦 Restoring \(asset.fileName) from backup: \(backupPath)")
+                        #endif
 
                         // Load backup data
                         let backupURL = URL(fileURLWithPath: backupPath)
@@ -1558,17 +1598,23 @@ struct DeletionQueueReviewView: View {
                         if asset.isImage {
                             let backupData = try Data(contentsOf: backupURL)
                             try await photosService.replaceAsset(asset.phAsset, withImageData: backupData)
+                            #if DEBUG
                             print("✅ Restored image: \(asset.fileName)")
+                            #endif
                         } else if asset.isVideo {
                             try await photosService.replaceAsset(asset.phAsset, withVideoURL: backupURL)
+                            #if DEBUG
                             print("✅ Restored video: \(asset.fileName)")
+                            #endif
                         }
 
                         // Remove optimization record
                         try await store.removeOptimizationRecord(for: asset.id)
                         restoredCount += 1
                     } else {
+                        #if DEBUG
                         print("⚠️ No backup found for \(asset.fileName), just removing from queue")
+                        #endif
                         noBackupCount += 1
                     }
 
@@ -1576,7 +1622,9 @@ struct DeletionQueueReviewView: View {
                     try await photosService.removeAssetsFromDeletionQueue([asset.phAsset])
 
                 } catch {
+                    #if DEBUG
                     print("❌ Failed to restore \(asset.fileName): \(error.localizedDescription)")
+                    #endif
                 }
             }
 
@@ -1585,12 +1633,14 @@ struct DeletionQueueReviewView: View {
                 selectedAssets.removeAll()
                 isProcessing = false
 
+                #if DEBUG
                 if restoredCount > 0 {
                     print("✅ Restored \(restoredCount) asset(s) from backup")
                 }
                 if noBackupCount > 0 {
                     print("⚠️ \(noBackupCount) asset(s) had no backup (optimized version kept)")
                 }
+                #endif
             }
         }
     }

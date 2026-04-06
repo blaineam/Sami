@@ -408,13 +408,20 @@ actor FolderService {
                 let tempURL = newURL.deletingLastPathComponent()
                     .appendingPathComponent(".\(UUID().uuidString).heic")
                 try optimizedData.write(to: tempURL, options: .atomic)
-                // Use replaceItemAt for atomic swap where possible
-                if FileManager.default.fileExists(atPath: newURL.path) {
-                    _ = try FileManager.default.replaceItemAt(newURL, withItemAt: tempURL)
-                } else {
-                    try FileManager.default.moveItem(at: tempURL, to: newURL)
+                do {
+                    // Use replaceItemAt for atomic swap where possible
+                    if FileManager.default.fileExists(atPath: newURL.path) {
+                        _ = try FileManager.default.replaceItemAt(newURL, withItemAt: tempURL)
+                    } else {
+                        try FileManager.default.moveItem(at: tempURL, to: newURL)
+                    }
+                    // Only remove original after replacement succeeded
+                    try FileManager.default.removeItem(at: url)
+                } catch {
+                    // Clean up temp file on failure to prevent orphans
+                    try? FileManager.default.removeItem(at: tempURL)
+                    throw error
                 }
-                try FileManager.default.removeItem(at: url)
             }
 
             optimizedURL = newURL
@@ -472,10 +479,9 @@ actor FolderService {
                 )
             }
 
-            // Replace original if different file
+            // Replace original with optimized version atomically
             if tempOptimizedURL != url {
-                try FileManager.default.removeItem(at: url)
-                try FileManager.default.moveItem(at: tempOptimizedURL, to: url)
+                _ = try FileManager.default.replaceItemAt(url, withItemAt: tempOptimizedURL)
             }
 
             optimizedURL = url

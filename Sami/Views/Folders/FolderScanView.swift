@@ -254,7 +254,9 @@ struct FolderScanView: View {
                         backupService: backupService
                     )
                 } catch {
+                    #if DEBUG
                     print("Failed to optimize \(file.fileName): \(error)")
+                    #endif
                 }
 
                 completed += 1

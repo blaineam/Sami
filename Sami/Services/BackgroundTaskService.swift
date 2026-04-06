@@ -56,7 +56,9 @@ final class BackgroundTaskService: Sendable {
                 )
             } catch {
                 // Log error but continue with other assets
+                #if DEBUG
                 print("Background optimization failed for asset \(asset.id): \(error)")
+                #endif
             }
         }
     }
@@ -137,9 +139,13 @@ final class BackgroundTaskService: Sendable {
 
         do {
             try BGTaskScheduler.shared.submit(request)
+            #if DEBUG
             print("Background optimization scheduled")
+            #endif
         } catch {
+            #if DEBUG
             print("Failed to schedule background optimization: \(error)")
+            #endif
         }
     }
 
@@ -151,7 +157,9 @@ final class BackgroundTaskService: Sendable {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
+            #if DEBUG
             print("Failed to schedule app refresh: \(error)")
+            #endif
         }
     }
 
