@@ -14,10 +14,14 @@ final class NotificationService {
     func requestPermission() async -> Bool {
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            #if DEBUG
             print("📬 Notification permission: \(granted ? "granted" : "denied")")
+            #endif
             return granted
         } catch {
+            #if DEBUG
             print("❌ Failed to request notification permission: \(error)")
+            #endif
             return false
         }
     }
@@ -50,9 +54,13 @@ final class NotificationService {
 
         do {
             try await UNUserNotificationCenter.current().add(request)
+            #if DEBUG
             print("📬 Sent task completion notification")
+            #endif
         } catch {
+            #if DEBUG
             print("❌ Failed to send notification: \(error)")
+            #endif
         }
     }
 
@@ -75,9 +83,13 @@ final class NotificationService {
 
         do {
             try await UNUserNotificationCenter.current().add(request)
+            #if DEBUG
             print("📬 Sent task failure notification")
+            #endif
         } catch {
+            #if DEBUG
             print("❌ Failed to send notification: \(error)")
+            #endif
         }
     }
 
@@ -96,9 +108,13 @@ final class NotificationService {
 
         do {
             try await UNUserNotificationCenter.current().add(request)
+            #if DEBUG
             print("📬 Sent task paused notification")
+            #endif
         } catch {
+            #if DEBUG
             print("❌ Failed to send notification: \(error)")
+            #endif
         }
     }
 
@@ -120,9 +136,13 @@ final class NotificationService {
 
         do {
             try await UNUserNotificationCenter.current().add(request)
+            #if DEBUG
             print("📬 Sent background optimization notification")
+            #endif
         } catch {
+            #if DEBUG
             print("❌ Failed to send notification: \(error)")
+            #endif
         }
     }
 

@@ -119,7 +119,9 @@ struct WelcomeView: View {
                     Task { @MainActor in
                         cursorPosition = location
                         isCursorInWindow = true
+                        #if DEBUG
                         print("🎯 Welcome tap at: \(location)")
+                        #endif
 
                         try? await Task.sleep(for: .seconds(2.5))
                         isCursorInWindow = false

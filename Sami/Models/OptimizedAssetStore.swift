@@ -199,7 +199,9 @@ actor OptimizedAssetStore {
             modelContext.delete(record)
         }
         try modelContext.save()
+        #if DEBUG
         print("🗑️ Cleared \(records.count) optimization records")
+        #endif
     }
 
     /// Get all optimization records

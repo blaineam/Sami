@@ -685,7 +685,7 @@ struct AssetComparisonView: View {
             // Extrapolate to full video size
             let videoDuration = try await getVideoDuration(url: videoURL)
             let sampleDuration = min(10.0, videoDuration)
-            let scaleFactor = videoDuration / sampleDuration
+            let scaleFactor = sampleDuration > 0 ? videoDuration / sampleDuration : 1.0
 
             await MainActor.run {
                 optimizedVideoURL = optimizedURL
@@ -867,7 +867,7 @@ struct AssetComparisonView: View {
             let fullVideoURL = try await photosService.requestVideoURL(for: asset.phAsset)
             let videoDuration = try await getVideoDuration(url: fullVideoURL)
             let sampleDuration = min(10.0, videoDuration)
-            let scaleFactor = videoDuration / sampleDuration
+            let scaleFactor = sampleDuration > 0 ? videoDuration / sampleDuration : 1.0
 
             await MainActor.run {
                 optimizedVideoURL = newOptimizedURL
