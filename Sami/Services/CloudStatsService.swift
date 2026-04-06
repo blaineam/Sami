@@ -150,9 +150,10 @@ final class CloudStatsService {
         store.set(currentOriginal + totalOriginal, forKey: Keys.totalOriginalSize)
         store.set(currentOptimized + totalOptimized, forKey: Keys.totalOptimizedSize)
 
-        // Merge type counts
+        // Merge type counts (validate against allowlist)
         for (type, count) in typeBreakdown {
-            currentCountByType[type, default: 0] += count
+            let sanitizedType = Self.validTypes.contains(type) ? type : "unknown"
+            currentCountByType[sanitizedType, default: 0] += count
         }
         if let data = try? JSONEncoder().encode(currentCountByType) {
             store.set(data, forKey: Keys.countByType)

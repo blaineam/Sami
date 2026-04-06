@@ -402,6 +402,14 @@ actor ImageOptimizer {
             return try optimizeGIFNative(at: url)
         }
 
+        // Validate output size before loading into memory (500MB cap)
+        let attrs = try FileManager.default.attributesOfItem(atPath: outputURL.path)
+        let fileSize = attrs[.size] as? Int64 ?? 0
+        guard fileSize > 0, fileSize < 500_000_000 else {
+            try? FileManager.default.removeItem(at: outputURL)
+            return try optimizeGIFNative(at: url)
+        }
+
         let optimizedData = try Data(contentsOf: outputURL)
         try? FileManager.default.removeItem(at: outputURL)
 
