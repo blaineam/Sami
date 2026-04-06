@@ -372,6 +372,21 @@ actor FolderService {
         let optimizedURL: URL
         let optimizedType: MediaResourceType
 
+        // Cap file size to prevent memory exhaustion (2GB)
+        let maxFileSize: Int64 = 2_000_000_000
+        guard originalSize < maxFileSize else {
+            return OptimizationResult(
+                assetIdentifier: url.path,
+                fileName: fileAsset.fileName,
+                resourceType: fileAsset.resourceType,
+                originalSize: originalSize,
+                optimizedSize: originalSize,
+                success: false,
+                errorMessage: "File too large to optimize (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)))",
+                backupPath: nil
+            )
+        }
+
         switch fileAsset.resourceType {
         case .raw, .jpeg, .png:
             let data = try Data(contentsOf: url)

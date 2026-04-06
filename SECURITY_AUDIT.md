@@ -163,6 +163,22 @@
 
 ---
 
+## Pass 6 Findings (all fixed)
+
+### 27. [HIGH] Unbounded File Load Into Memory (Multiple Files)
+- **Files:** `FolderService.swift`, `QuickTaskView.swift`, `BackupService.swift`
+- **Type:** Uncontrolled Resource Consumption (CWE-400)
+- **Description:** `Data(contentsOf:)` loaded entire files into memory without size validation. A multi-gigabyte file (e.g. large RAW image, PDF, or file with faked extension) could exhaust memory and crash the app. MainTabView's 2GB drag-drop validation was bypassed by folder-based and quick task paths.
+- **Fix:** Added 2GB file size cap before all `Data(contentsOf:)` calls. FolderService returns a failure result, QuickTaskView skips the file, BackupService throws `backupFailed`.
+
+### 28. [MEDIUM] Missing Temp File Cleanup on AV1 Encoding Error
+- **File:** `Sami/Services/VideoOptimizer.swift`
+- **Type:** Incomplete Cleanup (CWE-459)
+- **Description:** The temp `.mov` file created for SVT-AV1 encoding was only cleaned up on the success path. If `exportForAV1Encoding` or `encodeVideo` threw, the temp file was orphaned.
+- **Fix:** Replaced inline cleanup with `defer` block to ensure cleanup on all paths.
+
+---
+
 ## Accepted Risks
 
 ### PHAssetResource File Size via KVC
