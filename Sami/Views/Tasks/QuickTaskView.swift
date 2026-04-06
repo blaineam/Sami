@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// Quick task view for drag & drop / open with scenarios
 /// Shows dropped/opened files with compact settings and run button
