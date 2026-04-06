@@ -243,6 +243,15 @@ struct QuickTaskView: View {
                 print("🔄 Optimizing: \(fileURL.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: Int64(originalSize), countStyle: .file)))")
                 #endif
 
+                // Skip files too large to load into memory (2GB cap)
+                guard originalSize < 2_000_000_000 else {
+                    #if DEBUG
+                    print("⚠️ File too large, skipping: \(fileURL.lastPathComponent)")
+                    #endif
+                    skippedFiles.append(fileURL)
+                    continue
+                }
+
                 // Determine file type and optimize
                 let pathExtension = fileURL.pathExtension.lowercased()
 

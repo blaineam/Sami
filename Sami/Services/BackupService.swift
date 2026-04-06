@@ -208,6 +208,13 @@ actor BackupService {
         // Source folder is already being accessed at task level - don't access individual files
         // (Calling startAccessingSecurityScopedResource on a file when its parent is already accessed returns false)
 
+        // Validate file size before loading into memory (2GB cap)
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let fileSize = attrs[.size] as? Int64 ?? 0
+        guard fileSize > 0, fileSize < 2_000_000_000 else {
+            throw BackupServiceError.backupFailed("File too large to backup in memory")
+        }
+
         let data = try Data(contentsOf: url)
         let backupURL = try await performBackup(
             data: data,
@@ -430,6 +437,7 @@ enum BackupServiceError: LocalizedError {
     case accessDenied
     case writeFailed
     case noBackupFolderConfigured
+    case backupFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -441,6 +449,8 @@ enum BackupServiceError: LocalizedError {
             return "Failed to write backup file"
         case .noBackupFolderConfigured:
             return "No backup folder has been configured"
+        case .backupFailed(let details):
+            return "Backup failed: \(details)"
         }
     }
 }
