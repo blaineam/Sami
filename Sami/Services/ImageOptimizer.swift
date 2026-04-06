@@ -353,6 +353,9 @@ actor ImageOptimizer {
     }
 
     #if os(macOS)
+    /// Timeout for gifski process (120 seconds)
+    private static let gifskiTimeoutSeconds: Double = 120
+
     /// Optimize GIF using bundled gifski tool (macOS only)
     private func optimizeGIFWithGifski(at url: URL, gifskiPath: String) async throws -> Data {
         let outputURL = FileManager.default.temporaryDirectory
@@ -368,9 +371,26 @@ actor ImageOptimizer {
         ]
 
         try process.run()
-        process.waitUntilExit()
 
-        guard process.terminationStatus == 0 else {
+        // Wait with timeout to prevent indefinite hangs on malformed input
+        let timeoutSeconds = Self.gifskiTimeoutSeconds
+        let completed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let timer = DispatchSource.makeTimerSource(queue: .global())
+            timer.schedule(deadline: .now() + timeoutSeconds)
+            timer.setEventHandler {
+                process.terminate()
+                continuation.resume(returning: false)
+            }
+            timer.resume()
+
+            process.terminationHandler = { _ in
+                timer.cancel()
+                continuation.resume(returning: true)
+            }
+        }
+
+        guard completed, process.terminationStatus == 0 else {
+            try? FileManager.default.removeItem(at: outputURL)
             // Fallback to native
             return try optimizeGIFNative(at: url)
         }

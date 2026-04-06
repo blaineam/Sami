@@ -157,9 +157,16 @@ actor SVTAV1Encoder {
                 if let dataBuffer = CMSampleBufferGetDataBuffer(audioSample) {
                     var length: Int = 0
                     var dataPointer: UnsafeMutablePointer<Int8>?
-                    CMBlockBufferGetDataPointer(dataBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer)
+                    let status = CMBlockBufferGetDataPointer(
+                        dataBuffer, atOffset: 0, lengthAtOffsetOut: nil,
+                        totalLengthOut: &length, dataPointerOut: &dataPointer
+                    )
 
-                    if let dataPointer = dataPointer {
+                    guard status == kCMBlockBufferNoErr else {
+                        continue  // Skip this sample on error
+                    }
+
+                    if let dataPointer = dataPointer, length > 0 {
                         let data = Data(bytes: dataPointer, count: length)
                         audioHandle.write(data)
                     }
@@ -169,26 +176,51 @@ actor SVTAV1Encoder {
     }
 
     private func writePixelBufferAsYUV(_ pixelBuffer: CVPixelBuffer, to fileHandle: FileHandle, config: Configuration) throws {
+        // Validate pixel format is the expected YUV420 biplanar
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        guard pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+              pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else {
+            throw SVTAV1EncoderError.encodingFailed("Unexpected pixel format: \(pixelFormat)")
+        }
+
+        // Validate plane count
+        guard CVPixelBufferGetPlaneCount(pixelBuffer) >= 2 else {
+            throw SVTAV1EncoderError.encodingFailed("Pixel buffer does not have expected 2 planes")
+        }
+
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
 
-        // Write Y plane
+        guard width > 0, height > 0 else {
+            throw SVTAV1EncoderError.encodingFailed("Invalid pixel buffer dimensions: \(width)x\(height)")
+        }
+
+        // Write Y plane with bounds validation
         if let yPlane = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) {
             let yBytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
+            let yPlaneHeight = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
+            guard yBytesPerRow >= width, yPlaneHeight >= height else {
+                throw SVTAV1EncoderError.encodingFailed("Y plane dimensions too small for buffer")
+            }
             for row in 0..<height {
                 let rowData = Data(bytes: yPlane.advanced(by: row * yBytesPerRow), count: width)
                 fileHandle.write(rowData)
             }
         }
 
-        // Write UV plane (interleaved -> separate U and V)
+        // Write UV plane (interleaved -> separate U and V) with bounds validation
         if let uvPlane = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1) {
             let uvBytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
+            let uvPlaneHeight = CVPixelBufferGetHeightOfPlane(pixelBuffer, 1)
             let uvHeight = height / 2
             let uvWidth = width / 2
+
+            guard uvBytesPerRow >= uvWidth * 2, uvPlaneHeight >= uvHeight else {
+                throw SVTAV1EncoderError.encodingFailed("UV plane dimensions too small for buffer")
+            }
 
             var uData = Data(capacity: uvHeight * uvWidth)
             var vData = Data(capacity: uvHeight * uvWidth)
@@ -234,6 +266,9 @@ actor SVTAV1Encoder {
     }
 
     #if os(macOS)
+    /// Timeout for SVT-AV1 encoding process (10 minutes)
+    private static let encodingTimeoutSeconds: Double = 600
+
     private func encodeSVTAV1macOS(
         inputYUV: URL,
         outputIVF: URL,
@@ -242,28 +277,54 @@ actor SVTAV1Encoder {
         duration: Double,
         progressCallback: (@Sendable (Double) -> Void)?
     ) async throws {
-        // Build SvtAv1EncApp command
-        var command = "SvtAv1EncApp"
-        command += " -i \"\(inputYUV.path)\""
-        command += " -b \"\(outputIVF.path)\""
-        command += " -w \(config.width)"
-        command += " -h \(config.height)"
-        command += " --fps \(Int(config.frameRate))"
-        command += " --preset \(config.preset)"
-        command += " --crf \(config.crf)"
-        command += " --tbr \(config.bitrate / 1000)"  // Convert to Kbps
-        command += " --keyint 240"  // Keyframe interval
-        command += " --input-depth 8"
+        // Validate configuration parameters
+        guard config.width >= 32, config.width <= 7680 else {
+            throw SVTAV1EncoderError.encodingFailed("Invalid width: \(config.width). Must be 32-7680.")
+        }
+        guard config.height >= 32, config.height <= 4320 else {
+            throw SVTAV1EncoderError.encodingFailed("Invalid height: \(config.height). Must be 32-4320.")
+        }
+        guard config.frameRate > 0, config.frameRate <= 240 else {
+            throw SVTAV1EncoderError.encodingFailed("Invalid frame rate: \(config.frameRate). Must be 1-240.")
+        }
+        guard (0...13).contains(config.preset) else {
+            throw SVTAV1EncoderError.encodingFailed("Invalid preset: \(config.preset). Must be 0-13.")
+        }
+        guard (0...63).contains(config.crf) else {
+            throw SVTAV1EncoderError.encodingFailed("Invalid CRF: \(config.crf). Must be 0-63.")
+        }
+        guard config.bitrate > 0 else {
+            throw SVTAV1EncoderError.encodingFailed("Invalid bitrate: \(config.bitrate). Must be positive.")
+        }
+
+        // Validate input file exists
+        guard FileManager.default.fileExists(atPath: inputYUV.path) else {
+            throw SVTAV1EncoderError.encodingFailed("Input file does not exist: \(inputYUV.lastPathComponent)")
+        }
 
         // Set thread count dynamically based on available CPU cores
         // Use 75% of available cores, capped at 12 to avoid overwhelming the device
         let availableCores = ProcessInfo.processInfo.processorCount
         let threadCount = min(max(Int(Double(availableCores) * 0.75), 2), 12)
-        command += " --svtav1-params \"lp=\(threadCount)\""
 
+        // SECURITY: Use Process.arguments array directly instead of shell string
+        // interpolation via "sh -c" to prevent command injection through filenames
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["sh", "-c", command]
+        process.arguments = [
+            "SvtAv1EncApp",
+            "-i", inputYUV.path,
+            "-b", outputIVF.path,
+            "-w", String(config.width),
+            "-h", String(config.height),
+            "--fps", String(Int(config.frameRate)),
+            "--preset", String(config.preset),
+            "--crf", String(config.crf),
+            "--tbr", String(config.bitrate / 1000),
+            "--keyint", "240",
+            "--input-depth", "8",
+            "--svtav1-params", "lp=\(threadCount)"
+        ]
 
         // Capture output for progress tracking
         let pipe = Pipe()
@@ -272,10 +333,26 @@ actor SVTAV1Encoder {
 
         try process.run()
 
-        // TODO: Parse SVT-AV1 output for progress
-        // SVT-AV1 outputs progress like: "Encoding frame 100/1000"
+        // Wait with timeout to prevent indefinite hangs
+        let timeoutSeconds = Self.encodingTimeoutSeconds
+        let completed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let timer = DispatchSource.makeTimerSource(queue: .global())
+            timer.schedule(deadline: .now() + timeoutSeconds)
+            timer.setEventHandler {
+                process.terminate()
+                continuation.resume(returning: false)
+            }
+            timer.resume()
 
-        process.waitUntilExit()
+            process.terminationHandler = { _ in
+                timer.cancel()
+                continuation.resume(returning: true)
+            }
+        }
+
+        guard completed else {
+            throw SVTAV1EncoderError.encodingFailed("Encoding timed out after \(Int(timeoutSeconds)) seconds")
+        }
 
         guard process.terminationStatus == 0 else {
             let outputData = try pipe.fileHandleForReading.readToEnd() ?? Data()

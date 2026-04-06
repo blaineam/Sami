@@ -1,5 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
+import Security
 
 #if os(iOS)
 import UIKit
@@ -25,31 +26,41 @@ actor FolderService {
 
     /// Save a security-scoped bookmark for a folder URL
     @MainActor static func saveBookmark(for url: URL, key: String) throws {
+        #if DEBUG
         print("📁 FolderService: saveBookmark called with key: \(key)")
         print("   URL: \(url.path)")
         print("   URL exists: \(FileManager.default.fileExists(atPath: url.path))")
+        #endif
 
         // Validate that the URL is a directory
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
 
+        #if DEBUG
         print("   File exists: \(exists), isDirectory: \(isDirectory.boolValue)")
+        #endif
 
         guard exists, isDirectory.boolValue else {
+            #if DEBUG
             print("❌ FolderService: Cannot save bookmark - URL is not a directory: \(url.path)")
+            #endif
             throw NSError(domain: "FolderService", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "The selected item must be a folder, not a file"
             ])
         }
 
+        #if DEBUG
         print("   Creating bookmark data...")
+        #endif
         #if os(macOS)
         let bookmarkData = try url.bookmarkData(
             options: .withSecurityScope,
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
+        #if DEBUG
         print("   Bookmark data created (macOS): \(bookmarkData.count) bytes")
+        #endif
         #else
         // On iOS, use empty options to create a proper security-scoped bookmark
         // when the URL comes from UIDocumentPickerViewController.
@@ -61,24 +72,43 @@ actor FolderService {
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
+        #if DEBUG
         print("   Bookmark data created (iOS): \(bookmarkData.count) bytes")
         #endif
+        #endif
 
-        print("   Saving to UserDefaults with key: \(key)")
-        UserDefaults.standard.set(bookmarkData, forKey: key)
-        UserDefaults.standard.synchronize()  // Force immediate save
+        #if DEBUG
+        print("   Saving bookmark to Keychain with key: \(key)")
+        #endif
+        try Self.saveBookmarkToKeychain(bookmarkData, forKey: key)
+        // Remove any legacy UserDefaults entry
+        UserDefaults.standard.removeObject(forKey: key)
 
-        // Verify it was saved
-        if let savedData = UserDefaults.standard.data(forKey: key) {
-            print("✅ FolderService: Bookmark saved and verified (\(savedData.count) bytes)")
+        #if DEBUG
+        if Self.loadBookmarkFromKeychain(forKey: key) != nil {
+            print("✅ FolderService: Bookmark saved and verified in Keychain")
         } else {
-            print("❌ FolderService: Bookmark save FAILED - data not in UserDefaults!")
+            print("❌ FolderService: Bookmark save FAILED - not in Keychain!")
         }
+        #endif
     }
 
     /// Restore a security-scoped bookmark and return the URL
     @MainActor static func restoreBookmark(for key: String) throws -> URL? {
-        guard let bookmarkData = UserDefaults.standard.data(forKey: key) else {
+        // Try Keychain first, fall back to UserDefaults for migration
+        var bookmarkData = loadBookmarkFromKeychain(forKey: key)
+        if bookmarkData == nil {
+            // Migrate from UserDefaults to Keychain
+            if let legacyData = UserDefaults.standard.data(forKey: key) {
+                bookmarkData = legacyData
+                try? saveBookmarkToKeychain(legacyData, forKey: key)
+                UserDefaults.standard.removeObject(forKey: key)
+                #if DEBUG
+                print("📦 FolderService: Migrated bookmark '\(key)' from UserDefaults to Keychain")
+                #endif
+            }
+        }
+        guard let bookmarkData = bookmarkData else {
             return nil
         }
 
@@ -110,7 +140,61 @@ actor FolderService {
 
     /// Delete a saved bookmark
     @MainActor static func deleteBookmark(for key: String) {
-        UserDefaults.standard.removeObject(forKey: key)
+        deleteBookmarkFromKeychain(forKey: key)
+        UserDefaults.standard.removeObject(forKey: key)  // Clean up legacy entry
+    }
+
+    // MARK: - Keychain Helpers
+
+    /// Save bookmark data securely in the Keychain
+    private static func saveBookmarkToKeychain(_ data: Data, forKey key: String) throws {
+        // Delete existing entry first
+        deleteBookmarkFromKeychain(forKey: key)
+
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.sami.bookmarks",
+            kSecAttrAccount as String: key,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
+
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw NSError(domain: "FolderService", code: Int(status), userInfo: [
+                NSLocalizedDescriptionKey: "Failed to save bookmark to Keychain (status: \(status))"
+            ])
+        }
+    }
+
+    /// Load bookmark data from the Keychain
+    private static func loadBookmarkFromKeychain(forKey key: String) -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.sami.bookmarks",
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        guard status == errSecSuccess else {
+            return nil
+        }
+
+        return result as? Data
+    }
+
+    /// Delete bookmark data from the Keychain
+    private static func deleteBookmarkFromKeychain(forKey key: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.sami.bookmarks",
+            kSecAttrAccount as String: key
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 
     // MARK: - Folder Scanning
@@ -121,11 +205,15 @@ actor FolderService {
         settings: OptimizationSettings,
         optimizedPaths: Set<String>
     ) async throws -> [FileAsset] {
+        #if DEBUG
         print("🔍 FolderService: Scanning folder: \(url.path)")
+        #endif
 
         // Start accessing security-scoped resource
         guard url.startAccessingSecurityScopedResource() else {
+            #if DEBUG
             print("❌ FolderService: Failed to access folder (security scope)")
+            #endif
             throw FolderServiceError.accessDenied
         }
 
@@ -153,7 +241,9 @@ actor FolderService {
         )
 
         guard let directoryEnumerator = enumerator else {
+            #if DEBUG
             print("❌ FolderService: Failed to create directory enumerator")
+            #endif
             throw FolderServiceError.scanFailed
         }
 
@@ -208,6 +298,7 @@ actor FolderService {
             }
         }
 
+        #if DEBUG
         print("   📈 Scan complete:")
         print("      Total files: \(totalFiles)")
         print("      Supported & optimizable: \(assets.count)")
@@ -215,6 +306,7 @@ actor FolderService {
         if alreadyOptimized > 0 { print("      ✅ Already optimized: \(alreadyOptimized)") }
         if tooSmall > 0 { print("      📏 Too small: \(tooSmall)") }
         if alreadyHEIF > 0 { print("      🎨 Already HEIF: \(alreadyHEIF)") }
+        #endif
 
         return assets.sorted { $0.fileSize > $1.fileSize }
     }
@@ -249,21 +341,31 @@ actor FolderService {
 
         // Create backup if requested
         var backupPath: String? = nil
+        #if DEBUG
         print("🔍 Backup check: backupService=\(backupService != nil), settings.createBackup=\(settings.createBackup)")
+        #endif
         if let backupService = backupService, settings.createBackup {
+            #if DEBUG
             print("💾 Attempting to backup file: \(url.lastPathComponent)")
+            #endif
             // Backup is configured - we MUST succeed or fail the entire optimization
             let backupURL = try await backupService.backupFile(at: url, creationDate: fileAsset.creationDate)
             backupPath = backupURL?.path
             if let backupURL = backupURL {
+                #if DEBUG
                 print("✅ Backup created: \(backupURL.path)")
+                #endif
             } else {
                 // backupFile returns nil only if no backup folder is configured
                 // Since createBackup is true, this shouldn't happen, but handle it
+                #if DEBUG
                 print("⚠️ Backup returned nil despite createBackup=true")
+                #endif
             }
         } else {
+            #if DEBUG
             print("⏭️  Backup skipped (disabled or no backup service)")
+            #endif
         }
 
         // Optimize based on type
@@ -281,7 +383,9 @@ actor FolderService {
 
             // Only proceed if optimized version is smaller
             guard Int64(optimizedData.count) < originalSize else {
+                #if DEBUG
                 print("⚠️ Optimized image size >= original, keeping original")
+                #endif
                 return OptimizationResult(
                     assetIdentifier: url.path,
                     fileName: fileAsset.fileName,
@@ -293,12 +397,23 @@ actor FolderService {
                 )
             }
 
-            // Write back to same location (with potentially different extension)
+            // Write optimized data atomically to avoid TOCTOU race conditions.
+            // Write to a temp file first, then atomically move into place.
             let newURL = url.deletingPathExtension().appendingPathExtension("heic")
-            try optimizedData.write(to: newURL)
-
-            // Delete original if different file
-            if newURL != url {
+            if newURL == url {
+                // Same file path - write atomically in place
+                try optimizedData.write(to: newURL, options: .atomic)
+            } else {
+                // Different extension - write new file, then remove original atomically
+                let tempURL = newURL.deletingLastPathComponent()
+                    .appendingPathComponent(".\(UUID().uuidString).heic")
+                try optimizedData.write(to: tempURL, options: .atomic)
+                // Use replaceItemAt for atomic swap where possible
+                if FileManager.default.fileExists(atPath: newURL.path) {
+                    _ = try FileManager.default.replaceItemAt(newURL, withItemAt: tempURL)
+                } else {
+                    try FileManager.default.moveItem(at: tempURL, to: newURL)
+                }
                 try FileManager.default.removeItem(at: url)
             }
 
@@ -310,7 +425,9 @@ actor FolderService {
 
             // Only proceed if optimized version is smaller
             guard Int64(optimizedData.count) < originalSize else {
+                #if DEBUG
                 print("⚠️ Optimized GIF size >= original, keeping original")
+                #endif
                 return OptimizationResult(
                     assetIdentifier: url.path,
                     fileName: fileAsset.fileName,
@@ -337,7 +454,9 @@ actor FolderService {
 
             // Only replace if optimized version is smaller
             guard Int64(optimizedSize) < originalSize else {
+                #if DEBUG
                 print("⚠️ Optimized video size >= original, keeping original")
+                #endif
                 // Clean up temp file if it's different
                 if tempOptimizedURL != url {
                     try? FileManager.default.removeItem(at: tempOptimizedURL)
@@ -368,7 +487,9 @@ actor FolderService {
 
             // Only proceed if optimized version is smaller
             guard Int64(optimizedData.count) < originalSize else {
+                #if DEBUG
                 print("⚠️ Optimized PDF size >= original, keeping original")
+                #endif
                 return OptimizationResult(
                     assetIdentifier: url.path,
                     fileName: fileAsset.fileName,

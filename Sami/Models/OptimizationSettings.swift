@@ -34,6 +34,9 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
     var createBackup: Bool = false
     var backupFolderBookmark: Data?
 
+    // MARK: - Cloud Sync
+    var enableCloudStatsSync: Bool = true
+
     // MARK: - Background Processing
     var enableBackgroundOptimization: Bool = false
     var requireExternalPower: Bool = true

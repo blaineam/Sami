@@ -354,6 +354,31 @@ struct SettingsView: View {
                         }
                     }
 
+                    // Cloud Sync Section
+                    CollapsibleSection(
+                        title: "Cloud Sync",
+                        icon: "icloud",
+                        isExpanded: .constant(false),
+                        summary: appState.settings.enableCloudStatsSync ? "Enabled" : "Disabled"
+                    ) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("When enabled, aggregate optimization statistics (item counts and space saved) are synced across your devices via iCloud.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Toggle("Sync Statistics to iCloud", isOn: Binding(
+                                get: { appState.settings.enableCloudStatsSync },
+                                set: { appState.settings.enableCloudStatsSync = $0; saveSettings() }
+                            ))
+
+                            Text("No personal file data is synced -- only aggregate counts and byte totals.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
                     // Background Processing Section
                     CollapsibleSection(
                         title: "Background Processing",
@@ -498,80 +523,114 @@ struct SettingsView: View {
                 // Reload statistics to reflect the cleared history
                 loadStatistics()
             } catch {
+                #if DEBUG
                 print("❌ Failed to clear optimization history: \(error)")
+                #endif
             }
         }
     }
 
     private func selectBackupFolder() {
         // DIAGNOSTIC: Print before anything else
+        #if DEBUG
         NSLog("🔥🔥🔥 BACKUP FOLDER BUTTON CLICKED 🔥🔥🔥")
         print("🔥🔥🔥 BACKUP FOLDER BUTTON CLICKED 🔥🔥🔥")
+        #endif
 
         #if os(macOS)
+        #if DEBUG
         NSLog("🎯 SettingsView: Platform = macOS")
         print("🎯 SettingsView: Platform = macOS")
+        #endif
         #elseif os(iOS)
+        #if DEBUG
         NSLog("🎯 SettingsView: Platform = iOS")
         print("🎯 SettingsView: Platform = iOS")
+        #endif
         #else
+        #if DEBUG
         NSLog("🎯 SettingsView: Platform = UNKNOWN")
         print("🎯 SettingsView: Platform = UNKNOWN")
+        #endif
         #endif
 
         #if os(macOS)
         Task {
             do {
+                #if DEBUG
                 NSLog("📁 Creating BackupService...")
+                #endif
                 let service = BackupService()
+                #if DEBUG
                 NSLog("📁 Calling service.selectBackupFolder()...")
+                #endif
                 let url = try await service.selectBackupFolder()
+                #if DEBUG
                 NSLog("✅ Folder selected: %@", url.path)
+                #endif
                 await MainActor.run {
                     appState.backupFolderURL = url
                 }
                 await loadBackupStatistics()
             } catch BackupServiceError.selectionCancelled {
+                #if DEBUG
                 NSLog("⚠️ User cancelled folder selection")
+                #endif
                 // User cancelled, do nothing
             } catch {
+                #if DEBUG
                 NSLog("❌ Error selecting folder: %@", error.localizedDescription)
+                #endif
                 await MainActor.run {
                     appState.showError(error.localizedDescription)
                 }
             }
         }
         #else
+        #if DEBUG
         NSLog("📱 Showing iOS backup picker")
+        #endif
         showingBackupPicker = true
         #endif
     }
 
     private func handleBackupFolderSelection(_ result: Result<[URL], Error>) {
+        #if DEBUG
         NSLog("📱 SettingsView: Document picker result received")
+        #endif
         switch result {
         case .success(let urls):
             guard let url = urls.first else {
+                #if DEBUG
                 NSLog("❌ No URL selected")
+                #endif
                 return
             }
 
+            #if DEBUG
             NSLog("✅ User selected folder: %@", url.path)
+            #endif
 
             Task {
                 do {
+                    #if DEBUG
                     NSLog("💾 Saving bookmark for iOS...")
+                    #endif
                     try await MainActor.run {
                         try FolderService.saveBookmark(for: url, key: BookmarkKeys.backupFolder)
                     }
 
+                    #if DEBUG
                     NSLog("✅ Bookmark saved successfully")
+                    #endif
                     await MainActor.run {
                         appState.backupFolderURL = url
                     }
                     await loadBackupStatistics()
                 } catch {
+                    #if DEBUG
                     NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
+                    #endif
                     await MainActor.run {
                         appState.showError(error.localizedDescription)
                     }
@@ -579,7 +638,9 @@ struct SettingsView: View {
             }
 
         case .failure(let error):
+            #if DEBUG
             NSLog("❌ Document picker error: %@", error.localizedDescription)
+            #endif
         }
     }
 
