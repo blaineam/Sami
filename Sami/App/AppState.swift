@@ -47,15 +47,21 @@ final class AppState {
                 if let url = try FolderService.restoreBookmark(for: BookmarkKeys.backupFolder) {
                     // Start accessing security-scoped resource and keep it accessed for app lifetime
                     guard url.startAccessingSecurityScopedResource() else {
+                        #if DEBUG
                         print("⚠️ Failed to access backup folder security-scoped resource")
+                        #endif
                         return
                     }
                     self.backupFolderURL = url
+                    #if DEBUG
                     print("✅ Restored backup folder: \(url.path)")
                     print("🔓 Started accessing backup folder (will remain accessed for app lifetime)")
+                    #endif
                 }
             } catch {
+                #if DEBUG
                 print("⚠️ Failed to restore backup folder bookmark: \(error)")
+                #endif
             }
         }
     }
@@ -132,8 +138,11 @@ final class AppState {
         if case .localFolder(let bookmarkKeyData) = task.sourceType,
            let keyData = bookmarkKeyData,
            let bookmarkKey = String(data: keyData, encoding: .utf8) {
-            UserDefaults.standard.removeObject(forKey: bookmarkKey)
+            FolderService.deleteBookmarkFromKeychain(forKey: bookmarkKey)
+            UserDefaults.standard.removeObject(forKey: bookmarkKey)  // Clean up legacy entry
+            #if DEBUG
             print("🗑️ Cleaned up folder bookmark: \(bookmarkKey)")
+            #endif
         }
 
         taskDefinitions.removeAll { $0.id == task.id }

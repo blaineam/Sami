@@ -47,7 +47,9 @@ struct MainTabView: View {
                 Task { @MainActor in
                     cursorPosition = location
                     isCursorInWindow = true
+                    #if DEBUG
                     print("🎯 iOS background tap at: \(location)")
+                    #endif
 
                     try? await Task.sleep(for: .seconds(2.5))
                     isCursorInWindow = false
@@ -146,7 +148,9 @@ struct MainTabView: View {
                 )
             }
         } catch {
+            #if DEBUG
             print("⚠️ Failed to migrate stats: \(error)")
+            #endif
         }
     }
 
@@ -217,6 +221,43 @@ struct MainTabView: View {
         }
     }
 
+    // MARK: - File Validation
+
+    /// Allowed file extensions for optimization
+    private static let allowedExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "gif", "heic", "heif", "tiff", "tif", "bmp",
+        "raw", "dng", "cr2", "nef", "arw", "orf", "rw2",
+        "mp4", "mov", "m4v", "avi",
+        "pdf"
+    ]
+
+    /// Maximum file size for open/drop handling (2 GB)
+    private static let maxFileSize: Int64 = 2_000_000_000
+
+    /// Validate that a URL points to a supported, reasonably-sized regular file
+    private func isValidMediaFile(_ url: URL) -> Bool {
+        // Check it's a file, not a directory
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else {
+            return false
+        }
+
+        // Check file extension against allowlist
+        guard Self.allowedExtensions.contains(url.pathExtension.lowercased()) else {
+            return false
+        }
+
+        // Check file size
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let fileSize = attrs[.size] as? Int64,
+           fileSize > Self.maxFileSize {
+            return false
+        }
+
+        return true
+    }
+
     // MARK: - Open With Handling
 
     private func handleOpenURL(_ url: URL) {
@@ -233,6 +274,12 @@ struct MainTabView: View {
             try? FileManager.default.copyItem(at: url, to: tempURL)
         } else {
             try? FileManager.default.copyItem(at: url, to: tempURL)
+        }
+
+        // Validate the copied file before processing
+        guard isValidMediaFile(tempURL) else {
+            try? FileManager.default.removeItem(at: sessionDirectory)
+            return
         }
 
         appState.temporaryFiles = [tempURL]

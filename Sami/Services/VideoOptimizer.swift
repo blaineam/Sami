@@ -59,6 +59,11 @@ actor VideoOptimizer {
                 .appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension("mov")
 
+            defer {
+                // Ensure temp file is cleaned up on all paths (success and error)
+                try? FileManager.default.removeItem(at: tempURL)
+            }
+
             // First export at highest quality for AV1 encoding
             try await exportForAV1Encoding(asset: asset, to: tempURL)
 
@@ -77,9 +82,6 @@ actor VideoOptimizer {
                 config: config,
                 progressCallback: progressCallback
             )
-
-            // Cleanup temp file
-            try? FileManager.default.removeItem(at: tempURL)
         } else {
             // Transcode with AVAssetWriter
             try await transcodeVideo(

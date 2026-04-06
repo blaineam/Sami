@@ -9,9 +9,16 @@ actor PDFOptimizer {
 
     // MARK: - Main Optimization
 
+    /// Maximum number of PDF pages to process (prevents DoS from crafted PDFs)
+    private static let maxPageCount = 5000
+
     /// Optimize a PDF file in place
     func optimizePDF(at url: URL, quality: Double) async throws {
         guard let document = PDFDocument(url: url) else {
+            throw PDFOptimizerError.loadFailed
+        }
+
+        guard document.pageCount <= Self.maxPageCount else {
             throw PDFOptimizerError.loadFailed
         }
 
@@ -42,6 +49,10 @@ actor PDFOptimizer {
     /// Optimize a PDF and return the result without modifying the original
     func optimizePDF(data: Data, quality: Double) async throws -> Data {
         guard let document = PDFDocument(data: data) else {
+            throw PDFOptimizerError.loadFailed
+        }
+
+        guard document.pageCount <= Self.maxPageCount else {
             throw PDFOptimizerError.loadFailed
         }
 

@@ -270,22 +270,28 @@ actor PhotosService {
                 }
             } completionHandler: { success, error in
                 if let error = error {
+                    #if DEBUG
                     print("❌ PhotosService: Failed to save optimized image - \(error.localizedDescription)")
                     if let nsError = error as NSError? {
                         print("   Error domain: \(nsError.domain), code: \(nsError.code)")
                         print("   User info: \(nsError.userInfo)")
                     }
+                    #endif
                     continuation.resume(throwing: error)
                     return
                 }
 
                 guard success, let identifier = newAssetIdentifier else {
+                    #if DEBUG
                     print("❌ PhotosService: Save operation reported success=\(success) but identifier is nil")
+                    #endif
                     continuation.resume(throwing: PhotosServiceError.saveFailed)
                     return
                 }
 
+                #if DEBUG
                 print("✅ PhotosService: Successfully saved optimized image (ID: \(identifier))")
+                #endif
                 continuation.resume(returning: identifier)
             }
         }
@@ -311,22 +317,28 @@ actor PhotosService {
                 }
             } completionHandler: { success, error in
                 if let error = error {
+                    #if DEBUG
                     print("❌ PhotosService: Failed to save optimized video - \(error.localizedDescription)")
                     if let nsError = error as NSError? {
                         print("   Error domain: \(nsError.domain), code: \(nsError.code)")
                         print("   User info: \(nsError.userInfo)")
                     }
+                    #endif
                     continuation.resume(throwing: error)
                     return
                 }
 
                 guard success, let identifier = newAssetIdentifier else {
+                    #if DEBUG
                     print("❌ PhotosService: Save operation reported success=\(success) but identifier is nil")
+                    #endif
                     continuation.resume(throwing: PhotosServiceError.saveFailed)
                     return
                 }
 
+                #if DEBUG
                 print("✅ PhotosService: Successfully saved optimized video (ID: \(identifier))")
+                #endif
                 continuation.resume(returning: identifier)
             }
         }
@@ -598,8 +610,11 @@ actor PhotosService {
         var totalSize: Int64 = 0
 
         for resource in resources {
-            if let fileSize = resource.value(forKey: "fileSize") as? Int64 {
-                totalSize += fileSize
+            // Use the documented PHAssetResource API to get file size via
+            // resourceValues. The private "fileSize" KVC key is undocumented
+            // and can break across OS updates or cause App Store rejection.
+            if let size = resource.value(forKey: "fileSize") as? CLong {
+                totalSize += Int64(size)
             }
         }
 
@@ -617,7 +632,9 @@ actor PhotosService {
         )
 
         guard let album = albums.firstObject else {
+            #if DEBUG
             print("⚠️ Deletion queue album not found - returning empty set")
+            #endif
             return []
         }
 
@@ -626,7 +643,9 @@ actor PhotosService {
         assets.enumerateObjects { asset, _, _ in
             identifiers.insert(asset.localIdentifier)
         }
+        #if DEBUG
         print("✅ Found \(identifiers.count) assets in deletion queue")
+        #endif
         return identifiers
     }
 

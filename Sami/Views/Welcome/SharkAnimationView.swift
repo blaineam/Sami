@@ -87,7 +87,9 @@ struct SharkAnimationView: View {
                         #endif
 
                         if canAttack {
+                            #if DEBUG
                             print("🦈 Shark attack! Time since last: \(currentTime - lastAttackTime)s")
+                            #endif
                             attackingSharkIndex = Int.random(in: 0..<sharks.count)
                             attackStartTime = currentTime
                             lastAttackTime = currentTime
@@ -96,7 +98,9 @@ struct SharkAnimationView: View {
 
                     // End attack after 2 seconds - shark continues from cursor position
                     if let attackIndex = attackingSharkIndex, currentTime - attackStartTime > 2.0 {
+                        #if DEBUG
                         print("🦈 Attack complete, continuing from cursor position")
+                        #endif
 
                         // Adjust shark's orbit to pass through cursor position
                         let shark = sharks[attackIndex]

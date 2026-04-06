@@ -97,7 +97,7 @@ actor ImageOptimizer {
             ciImage,
             from: ciImage.extent,
             format: isHDR ? .RGBA16 : .RGBA8,
-            colorSpace: isHDR ? CGColorSpace(name: CGColorSpace.displayP3)! : CGColorSpaceCreateDeviceRGB()
+            colorSpace: isHDR ? (CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()) : CGColorSpaceCreateDeviceRGB()
         ) else {
             throw ImageOptimizerError.renderFailed
         }
@@ -353,6 +353,9 @@ actor ImageOptimizer {
     }
 
     #if os(macOS)
+    /// Timeout for gifski process (120 seconds)
+    private static let gifskiTimeoutSeconds: Double = 120
+
     /// Optimize GIF using bundled gifski tool (macOS only)
     private func optimizeGIFWithGifski(at url: URL, gifskiPath: String) async throws -> Data {
         let outputURL = FileManager.default.temporaryDirectory
@@ -368,10 +371,42 @@ actor ImageOptimizer {
         ]
 
         try process.run()
-        process.waitUntilExit()
 
-        guard process.terminationStatus == 0 else {
+        // Wait with timeout to prevent indefinite hangs on malformed input
+        let timeoutSeconds = Self.gifskiTimeoutSeconds
+        let completed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let hasResumed = OSAllocatedUnfairLock(initialState: false)
+            let timer = DispatchSource.makeTimerSource(queue: .global())
+            timer.schedule(deadline: .now() + timeoutSeconds)
+            timer.setEventHandler {
+                process.terminate()
+                let alreadyResumed = hasResumed.withLock { val -> Bool in
+                    let was = val; val = true; return was
+                }
+                if !alreadyResumed { continuation.resume(returning: false) }
+            }
+            timer.resume()
+
+            process.terminationHandler = { _ in
+                timer.cancel()
+                let alreadyResumed = hasResumed.withLock { val -> Bool in
+                    let was = val; val = true; return was
+                }
+                if !alreadyResumed { continuation.resume(returning: true) }
+            }
+        }
+
+        guard completed, process.terminationStatus == 0 else {
+            try? FileManager.default.removeItem(at: outputURL)
             // Fallback to native
+            return try optimizeGIFNative(at: url)
+        }
+
+        // Validate output size before loading into memory (500MB cap)
+        let attrs = try FileManager.default.attributesOfItem(atPath: outputURL.path)
+        let fileSize = attrs[.size] as? Int64 ?? 0
+        guard fileSize > 0, fileSize < 500_000_000 else {
+            try? FileManager.default.removeItem(at: outputURL)
             return try optimizeGIFNative(at: url)
         }
 

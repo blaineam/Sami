@@ -209,7 +209,9 @@ struct QuickTaskView: View {
         skippedFiles.removeAll()
         totalSavings = 0
 
+        #if DEBUG
         print("🚀 Starting quick optimization for \(appState.temporaryFiles.count) files")
+        #endif
 
         let imageOptimizer = ImageOptimizer()
         let videoOptimizer = VideoOptimizer()
@@ -238,7 +240,18 @@ struct QuickTaskView: View {
 
             do {
                 let originalSize = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                #if DEBUG
                 print("🔄 Optimizing: \(fileURL.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: Int64(originalSize), countStyle: .file)))")
+                #endif
+
+                // Skip files too large to load into memory (2GB cap)
+                guard originalSize < 2_000_000_000 else {
+                    #if DEBUG
+                    print("⚠️ File too large, skipping: \(fileURL.lastPathComponent)")
+                    #endif
+                    skippedFiles.append(fileURL)
+                    continue
+                }
 
                 // Determine file type and optimize
                 let pathExtension = fileURL.pathExtension.lowercased()
@@ -256,7 +269,9 @@ struct QuickTaskView: View {
                     if optimizedData.count < originalSize {
                         try optimizedData.write(to: fileURL)
                     } else {
+                        #if DEBUG
                         print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")
+                        #endif
                         skippedFiles.append(fileURL)
                         continue  // Skip - already optimized
                     }
@@ -278,7 +293,9 @@ struct QuickTaskView: View {
                             try FileManager.default.removeItem(at: fileURL)
                             try FileManager.default.moveItem(at: outputURL, to: fileURL)
                         } else {
+                            #if DEBUG
                             print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedSize), countStyle: .file))) >= original, skipping")
+                            #endif
                             try? FileManager.default.removeItem(at: outputURL)
                             skippedFiles.append(fileURL)
                             continue  // Skip - already optimized
@@ -293,13 +310,17 @@ struct QuickTaskView: View {
                     if optimizedData.count < originalSize {
                         try optimizedData.write(to: fileURL)
                     } else {
+                        #if DEBUG
                         print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")
+                        #endif
                         skippedFiles.append(fileURL)
                         continue  // Skip - already optimized
                     }
 
                 } else {
+                    #if DEBUG
                     print("⚠️ Unsupported file type: \(pathExtension)")
+                    #endif
                     continue
                 }
 
@@ -307,14 +328,18 @@ struct QuickTaskView: View {
                 let savings = Int64(originalSize - newSize)
                 totalSavings += savings
 
+                #if DEBUG
                 print("✅ Optimized: \(fileURL.lastPathComponent) - saved \(ByteCountFormatter.string(fromByteCount: savings, countStyle: .file))")
+                #endif
                 completedFiles.append(fileURL)
 
                 // Track successful optimization for app review prompting
                 AppStoreRatingManager.shared.incrementSignificantActionCount()
 
             } catch {
+                #if DEBUG
                 print("❌ Failed to optimize \(fileURL.lastPathComponent): \(error.localizedDescription)")
+                #endif
             }
         }
 

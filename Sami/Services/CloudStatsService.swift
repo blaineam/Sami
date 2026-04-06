@@ -31,7 +31,9 @@ final class CloudStatsService {
 
     @objc private func cloudStoreDidChange(_ notification: Notification) {
         // Stats updated from another device
+        #if DEBUG
         print("☁️ Cloud stats updated from another device")
+        #endif
         NotificationCenter.default.post(name: .cloudStatsDidUpdate, object: nil)
     }
 
@@ -70,7 +72,22 @@ final class CloudStatsService {
 
     // MARK: - Update Stats
 
+    /// Whether cloud sync is enabled by user preference
+    var isSyncEnabled: Bool {
+        OptimizationSettings.load().enableCloudStatsSync
+    }
+
+    /// Valid media type keys for stats tracking
+    private static let validTypes: Set<String> = [
+        "raw", "heif", "jpeg", "png", "gif", "video", "pdf", "unknown"
+    ]
+
     func recordOptimization(itemsSaved: Int, originalSize: Int64, optimizedSize: Int64, type: String) {
+        guard isSyncEnabled else { return }
+
+        // Validate type against allowlist to prevent dictionary pollution
+        let sanitizedType = Self.validTypes.contains(type) ? type : "unknown"
+
         let currentItems = totalItemsOptimized
         let currentOriginal = totalOriginalSize
         let currentOptimized = totalOptimizedSize
@@ -82,7 +99,7 @@ final class CloudStatsService {
         store.set(currentOptimized + optimizedSize, forKey: Keys.totalOptimizedSize)
 
         // Update type count
-        currentCountByType[type, default: 0] += itemsSaved
+        currentCountByType[sanitizedType, default: 0] += itemsSaved
         if let data = try? JSONEncoder().encode(currentCountByType) {
             store.set(data, forKey: Keys.countByType)
         }
@@ -92,7 +109,9 @@ final class CloudStatsService {
         store.synchronize()
 
         let saved = originalSize - optimizedSize
-        print("☁️ Updated cloud stats: +\(itemsSaved) \(type), +\(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
+        #if DEBUG
+        print("☁️ Updated cloud stats: +\(itemsSaved) \(sanitizedType), +\(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
+        #endif
     }
 
     func resetStats() {
@@ -110,10 +129,14 @@ final class CloudStatsService {
 
     /// Merge local stats into cloud (can be called from multiple devices)
     func mergeLocalStats(totalItems: Int, totalOriginal: Int64, totalOptimized: Int64, typeBreakdown: [String: Int]) {
+        guard isSyncEnabled else { return }
+
         // Check if this installation already migrated
         let migrationKey = "sami.stats.migrated"
         guard !UserDefaults.standard.bool(forKey: migrationKey) else {
+            #if DEBUG
             print("☁️ Already migrated, skipping")
+            #endif
             return
         }
 
@@ -127,9 +150,10 @@ final class CloudStatsService {
         store.set(currentOriginal + totalOriginal, forKey: Keys.totalOriginalSize)
         store.set(currentOptimized + totalOptimized, forKey: Keys.totalOptimizedSize)
 
-        // Merge type counts
+        // Merge type counts (validate against allowlist)
         for (type, count) in typeBreakdown {
-            currentCountByType[type, default: 0] += count
+            let sanitizedType = Self.validTypes.contains(type) ? type : "unknown"
+            currentCountByType[sanitizedType, default: 0] += count
         }
         if let data = try? JSONEncoder().encode(currentCountByType) {
             store.set(data, forKey: Keys.countByType)
@@ -142,7 +166,9 @@ final class CloudStatsService {
         UserDefaults.standard.set(true, forKey: migrationKey)
 
         let saved = totalOriginal - totalOptimized
+        #if DEBUG
         print("☁️ Merged local stats: \(totalItems) items, \(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
+        #endif
     }
 }
 
