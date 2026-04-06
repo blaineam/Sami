@@ -147,7 +147,7 @@ actor FolderService {
     // MARK: - Keychain Helpers
 
     /// Save bookmark data securely in the Keychain
-    private static func saveBookmarkToKeychain(_ data: Data, forKey key: String) throws {
+    static func saveBookmarkToKeychain(_ data: Data, forKey key: String) throws {
         // Delete existing entry first
         deleteBookmarkFromKeychain(forKey: key)
 
@@ -168,7 +168,7 @@ actor FolderService {
     }
 
     /// Load bookmark data from the Keychain
-    private static func loadBookmarkFromKeychain(forKey key: String) -> Data? {
+    static func loadBookmarkFromKeychain(forKey key: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.sami.bookmarks",
@@ -188,7 +188,7 @@ actor FolderService {
     }
 
     /// Delete bookmark data from the Keychain
-    private static func deleteBookmarkFromKeychain(forKey key: String) {
+    static func deleteBookmarkFromKeychain(forKey key: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.sami.bookmarks",

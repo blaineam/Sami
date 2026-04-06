@@ -138,7 +138,8 @@ final class AppState {
         if case .localFolder(let bookmarkKeyData) = task.sourceType,
            let keyData = bookmarkKeyData,
            let bookmarkKey = String(data: keyData, encoding: .utf8) {
-            UserDefaults.standard.removeObject(forKey: bookmarkKey)
+            FolderService.deleteBookmarkFromKeychain(forKey: bookmarkKey)
+            UserDefaults.standard.removeObject(forKey: bookmarkKey)  // Clean up legacy entry
             #if DEBUG
             print("🗑️ Cleaned up folder bookmark: \(bookmarkKey)")
             #endif
