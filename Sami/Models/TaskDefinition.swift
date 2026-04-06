@@ -132,12 +132,16 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
             kSecValueData as String: encoded,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
         ]
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
+        var status = SecItemAdd(addQuery as CFDictionary, nil)
+        // Retry once on transient failure (e.g. errSecDuplicateItem after partial delete)
+        if status == errSecDuplicateItem {
+            SecItemDelete(deleteQuery as CFDictionary)
+            status = SecItemAdd(addQuery as CFDictionary, nil)
+        }
         if status != errSecSuccess {
-            #if DEBUG
-            // Fall back to UserDefaults only in debug/test builds
+            // Fall back to UserDefaults to prevent silent data loss
+            // (task definitions contain config, not secrets — bookmarks are in Keychain separately)
             UserDefaults.standard.set(encoded, forKey: userDefaultsKey)
-            #endif
         } else {
             // Clean up legacy UserDefaults entry
             UserDefaults.standard.removeObject(forKey: userDefaultsKey)

@@ -97,7 +97,7 @@ actor ImageOptimizer {
             ciImage,
             from: ciImage.extent,
             format: isHDR ? .RGBA16 : .RGBA8,
-            colorSpace: isHDR ? CGColorSpace(name: CGColorSpace.displayP3)! : CGColorSpaceCreateDeviceRGB()
+            colorSpace: isHDR ? (CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()) : CGColorSpaceCreateDeviceRGB()
         ) else {
             throw ImageOptimizerError.renderFailed
         }

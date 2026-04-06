@@ -135,6 +135,34 @@
 
 ---
 
+## Pass 5 Findings (all fixed)
+
+### 23. [HIGH] Force Unwrap on CGColorSpace Creation
+- **File:** `Sami/Services/ImageOptimizer.swift`
+- **Type:** NULL Pointer Dereference (CWE-476)
+- **Description:** `CGColorSpace(name: CGColorSpace.displayP3)!` force-unwraps the color space creation. If Display P3 is unavailable, the app crashes.
+- **Fix:** Replaced force unwrap with nil-coalescing fallback to `CGColorSpaceCreateDeviceRGB()`.
+
+### 24. [MEDIUM] Unbounded PDF Page Count Causes DoS
+- **File:** `Sami/Services/PDFOptimizer.swift`
+- **Type:** Uncontrolled Resource Consumption (CWE-400)
+- **Description:** A crafted PDF with an extreme page count (e.g. 100,000 pages) would render every page to a 2x-scale image, exhausting memory.
+- **Fix:** Added 5,000-page cap on both `optimizePDF` entry points. PDFs exceeding the limit are rejected.
+
+### 25. [MEDIUM] Division by Zero in Video Scale Factor
+- **File:** `Sami/Views/Tasks/AssetComparisonView.swift` (2 locations)
+- **Type:** Divide By Zero (CWE-369)
+- **Description:** When `videoDuration` is 0 (malformed video), `sampleDuration` becomes 0 and `videoDuration / sampleDuration` causes a division-by-zero crash.
+- **Fix:** Guard `sampleDuration > 0` before division, defaulting `scaleFactor` to 1.0.
+
+### 26. [MEDIUM] Silent Data Loss on Keychain Failure
+- **File:** `Sami/Models/TaskDefinition.swift`
+- **Type:** Unchecked Error Condition (CWE-391)
+- **Description:** If Keychain write fails in production, task definitions were silently lost. Previous fix overly restricted the UserDefaults fallback to DEBUG-only.
+- **Fix:** Restored UserDefaults fallback for task definitions (which contain config, not secrets). Added retry on `errSecDuplicateItem`. Bookmark data remains Keychain-only.
+
+---
+
 ## Accepted Risks
 
 ### PHAssetResource File Size via KVC
