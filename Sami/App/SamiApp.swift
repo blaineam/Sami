@@ -113,7 +113,9 @@ struct SamiApp: App {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
+            #if DEBUG
             print("Failed to schedule background optimization: \(error)")
+            #endif
         }
     }
 
@@ -124,7 +126,9 @@ struct SamiApp: App {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
+            #if DEBUG
             print("Failed to schedule app refresh: \(error)")
+            #endif
         }
     }
     #endif

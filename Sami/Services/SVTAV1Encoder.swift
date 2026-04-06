@@ -337,17 +337,24 @@ actor SVTAV1Encoder {
         // Wait with timeout to prevent indefinite hangs
         let timeoutSeconds = Self.encodingTimeoutSeconds
         let completed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let hasResumed = OSAllocatedUnfairLock(initialState: false)
             let timer = DispatchSource.makeTimerSource(queue: .global())
             timer.schedule(deadline: .now() + timeoutSeconds)
             timer.setEventHandler {
                 process.terminate()
-                continuation.resume(returning: false)
+                let alreadyResumed = hasResumed.withLock { val -> Bool in
+                    let was = val; val = true; return was
+                }
+                if !alreadyResumed { continuation.resume(returning: false) }
             }
             timer.resume()
 
             process.terminationHandler = { _ in
                 timer.cancel()
-                continuation.resume(returning: true)
+                let alreadyResumed = hasResumed.withLock { val -> Bool in
+                    let was = val; val = true; return was
+                }
+                if !alreadyResumed { continuation.resume(returning: true) }
             }
         }
 
