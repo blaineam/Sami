@@ -2,85 +2,115 @@
 
 **Date:** 2026-04-06  
 **Scope:** Full codebase review of the Sami macOS/iOS media optimization app  
+**Status:** All findings remediated across two passes
 
 ---
 
-## Critical Findings
+## Pass 1 Findings (all fixed)
 
-### 1. Command Injection via Shell Execution
-- **File:** `Sami/Services/SVTAV1Encoder.swift` (lines 245–266)
+### 1. [CRITICAL] Command Injection via Shell Execution
+- **File:** `Sami/Services/SVTAV1Encoder.swift`
 - **Type:** OS Command Injection (CWE-78)
-- **Description:** Shell commands are constructed via string interpolation using file paths and configuration values, then executed through `sh -c`. A crafted filename (e.g., `video$(rm -rf /).mov` or `"; malicious_cmd; "`) can break out of the quoted context and execute arbitrary commands.
-- **Vulnerable Code:**
-  ```swift
-  var command = "SvtAv1EncApp"
-  command += " -i \"\(inputYUV.path)\""
-  command += " -b \"\(outputIVF.path)\""
-  // ... more interpolated values ...
-  process.arguments = ["sh", "-c", command]
-  ```
-- **Fix:** Use `Process.executableURL` pointing directly to the `SvtAv1EncApp` binary and pass arguments as an array via `Process.arguments`. Remove the `sh -c` wrapper entirely.
+- **Description:** Shell commands constructed via string interpolation and executed through `sh -c`. Crafted filenames could execute arbitrary commands.
+- **Fix:** Replaced with `Process.arguments` array. Added config validation for all numeric parameters.
 
----
-
-## High Findings
-
-### 2. Unsafe Pointer Arithmetic Without Bounds Checking
-- **File:** `Sami/Services/SVTAV1Encoder.swift` (lines 196–202)
+### 2. [HIGH] Unsafe Pointer Arithmetic Without Bounds Checking
+- **File:** `Sami/Services/SVTAV1Encoder.swift`
 - **Type:** Out-of-Bounds Read (CWE-125)
-- **Description:** Raw pointer operations on pixel buffer data (`uvPlane.advanced(by:)`, `.load(fromByteOffset:)`) have no validation that offsets remain within the allocated buffer. A pixel buffer with an unexpected format could trigger out-of-bounds reads.
-- **Fix:** Validate buffer dimensions and format before pointer access. Add explicit bounds checks.
+- **Fix:** Added pixel format validation, plane count checks, and dimension bounds validation before pointer access.
 
-### 3. Unchecked CMBlockBuffer Data Pointer
-- **File:** `Sami/Services/SVTAV1Encoder.swift` (lines 156–167)
+### 3. [HIGH] Unchecked CMBlockBuffer Data Pointer
+- **File:** `Sami/Services/SVTAV1Encoder.swift`
 - **Type:** Unchecked Return Value (CWE-252)
-- **Description:** `CMBlockBufferGetDataPointer` return status is not checked. The `length` value could be invalid (negative or excessively large), leading to memory corruption or denial-of-service via excessive allocation.
-- **Fix:** Check the `OSStatus` return value. Validate `length > 0` and within reasonable bounds before creating `Data`.
+- **Fix:** Added `OSStatus` return check, `length > 0` validation, and 50MB upper bound cap.
 
-### 4. Private API Access via KVC
-- **File:** `Sami/Services/PhotosService.swift` (lines 597–607)
-- **Type:** Use of Private API (CWE-676)
-- **Description:** `resource.value(forKey: "fileSize")` accesses an undocumented private property on `PHAssetResource` via Key-Value Coding. This bypasses type safety, can break on OS updates, and risks App Store rejection.
-- **Fix:** Use documented public APIs for obtaining asset resource file sizes.
-
-### 5. TOCTOU Race Condition in File Operations
-- **File:** `Sami/Services/FolderService.swift` (lines 295–303)
+### 4. [HIGH] TOCTOU Race Condition in File Operations
+- **File:** `Sami/Services/FolderService.swift`
 - **Type:** Time-of-Check Time-of-Use (CWE-367)
-- **Description:** A non-atomic write-then-delete pattern creates a race window. Concurrent optimizations on the same file can cause data loss.
-- **Fix:** Use `FileManager.replaceItemAt()` for atomic file replacement.
+- **Fix:** Used atomic writes (`.atomic` option) and `FileManager.replaceItemAt()` for file replacement.
 
-### 6. Path Traversal in Backup Filename Handling
-- **File:** `Sami/Services/BackupService.swift` (lines 262–278)
+### 5. [HIGH] Path Traversal in Backup Filename Handling
+- **File:** `Sami/Services/BackupService.swift`
 - **Type:** Path Traversal (CWE-22)
-- **Description:** The `generateUniqueURL` function uses `fileName` in `appendingPathComponent()` without sanitization. A filename containing `../../` could write files outside the intended backup directory.
-- **Fix:** Sanitize filenames to remove path separators and `..` sequences. Validate the resolved URL is within the expected directory.
+- **Fix:** Added `sanitizeFileName()` to strip directory components. Path containment check uses `standardizedFileURL` to prevent symlink bypass. Added 1000-attempt cap and fallback.
 
-### 7. Security-Scoped Bookmarks Stored Unencrypted
-- **Files:** `Sami/Services/FolderService.swift` (line 68), `Sami/Views/Tasks/TaskEditorView.swift` (lines 935, 998, 1041), `Sami/Views/Tasks/TaskListView.swift` (lines 472, 510)
+### 6. [HIGH] Security-Scoped Bookmarks Stored Unencrypted
+- **Files:** `FolderService.swift`, `TaskEditorView.swift`, `TaskListView.swift`, `AppState.swift`
 - **Type:** Cleartext Storage of Sensitive Information (CWE-312)
-- **Description:** Security-scoped bookmarks — which grant filesystem access — are stored in `UserDefaults`, which writes plaintext plist files. An attacker with filesystem access can extract these tokens.
-- **Fix:** Store bookmarks in the Keychain with appropriate access control.
+- **Fix:** All bookmark storage migrated to Keychain via `FolderService.saveBookmarkToKeychain/loadBookmarkFromKeychain`. Automatic migration from UserDefaults on first access. Legacy entries cleaned up.
 
-### 8. Missing URL Validation in Open/Drop Handlers
-- **File:** `Sami/Views/MainTabView.swift` (lines 222–244)
+### 7. [HIGH] Missing URL Validation in Open/Drop Handlers
+- **File:** `Sami/Views/MainTabView.swift`
 - **Type:** Improper Input Validation (CWE-20)
-- **Description:** `handleOpenURL` accepts any URL without validating file type, file size, or whether it is a directory. Processing malicious or oversized files could cause crashes or resource exhaustion.
-- **Fix:** Validate file type against an allowlist, check file size limits, and confirm the URL points to a regular file.
+- **Fix:** Added `isValidMediaFile()` with extension allowlist, directory check, and 2GB size limit.
 
-### 9. No Timeout on External Process Execution
-- **Files:** `Sami/Services/ImageOptimizer.swift` (lines 362–371), `Sami/Services/SVTAV1Encoder.swift` (line 278)
+### 8. [HIGH] No Timeout on External Process Execution
+- **Files:** `SVTAV1Encoder.swift`, `ImageOptimizer.swift`
 - **Type:** Uncontrolled Resource Consumption (CWE-400)
-- **Description:** `process.waitUntilExit()` blocks indefinitely with no timeout. A malformed input could cause the external tool to hang forever, making the app unresponsive.
-- **Fix:** Implement a timeout mechanism using `DispatchSourceTimer` or similar. Terminate the process if the timeout is exceeded.
+- **Fix:** Added `DispatchSource` timer-based timeouts (10 min for SVT-AV1, 2 min for gifski). Process terminated on timeout.
 
-### 10. Unencrypted Task Definitions in UserDefaults
-- **File:** `Sami/Models/TaskDefinition.swift` (lines 114–128)
+### 9. [HIGH] Unencrypted Task Definitions in UserDefaults
+- **File:** `Sami/Models/TaskDefinition.swift`
 - **Type:** Cleartext Storage of Sensitive Information (CWE-312)
-- **Description:** Task definitions — which may contain folder bookmarks and user configuration — are serialized to `UserDefaults` without encryption.
-- **Fix:** Migrate to SwiftData (already in use elsewhere) or encrypt before storing.
+- **Fix:** Migrated persistence to Keychain with automatic UserDefaults migration fallback.
 
-### 11. iCloud Stats Sync Without Explicit User Consent
+### 10. [HIGH] iCloud Stats Sync Without Explicit User Consent
 - **File:** `Sami/Services/CloudStatsService.swift`
 - **Type:** Privacy Violation (CWE-359)
-- **Description:** Optimization statistics are synced to iCloud via `NSUbiquitousKeyValueStore` without a visible user consent mechanism or opt-out toggle.
-- **Fix:** Add a user-facing toggle in Settings and document the data sync in the privacy policy.
+- **Fix:** Added `enableCloudStatsSync` setting with UI toggle in Settings. All sync operations gated on preference.
+
+### 11. [HIGH] Debug Logging in Release Builds
+- **Files:** 12+ files across Services, Views, App layers
+- **Type:** Information Exposure Through Log Files (CWE-532)
+- **Fix:** All `print()`/`NSLog()` calls wrapped in `#if DEBUG` guards.
+
+---
+
+## Pass 2 Findings (all fixed)
+
+### 12. [HIGH] Bookmarks Still in UserDefaults in TaskEditorView/TaskListView
+- **Files:** `TaskEditorView.swift` (3 locations), `TaskListView.swift` (1 location)
+- **Type:** Cleartext Storage of Sensitive Information (CWE-312)
+- **Fix:** All direct `UserDefaults.standard.set(bookmarkData, ...)` calls replaced with `FolderService.saveBookmarkToKeychain()`. Stale bookmark re-creation also uses Keychain.
+
+### 13. [HIGH] Path Traversal hasPrefix Bypass
+- **File:** `Sami/Services/BackupService.swift`
+- **Type:** Path Traversal (CWE-22)
+- **Fix:** Replaced `hasPrefix(folder.path)` with `standardizedFileURL.path` comparison including trailing `/` to prevent prefix-collision and symlink attacks.
+
+### 14. [HIGH] CMBlockBuffer Length DoS
+- **File:** `Sami/Services/SVTAV1Encoder.swift`
+- **Type:** Uncontrolled Resource Consumption (CWE-400)
+- **Fix:** Added 50MB upper bound on per-sample audio data length.
+
+### 15. [HIGH] Debug Prints in AppStoreRatingManager/SharkAnimationView/TaskEditorView/TaskListView
+- **Type:** Information Exposure Through Log Files (CWE-532)
+- **Fix:** Wrapped all remaining `print()`/`NSLog()` in `#if DEBUG` guards. Removed verbose diagnostic logging entirely where unnecessary.
+
+### 16. [MEDIUM] CloudStatsService Type Parameter Injection
+- **File:** `Sami/Services/CloudStatsService.swift`
+- **Type:** Improper Input Validation (CWE-20)
+- **Fix:** Added allowlist of valid type strings (`raw`, `heif`, `jpeg`, `png`, `gif`, `video`, `pdf`, `unknown`). Invalid types mapped to `"unknown"`.
+
+### 17. [MEDIUM] ShortcutTaskQueue DoS via Rapid Invocation
+- **File:** `Sami/Services/ShortcutTaskQueue.swift`
+- **Type:** Uncontrolled Resource Consumption (CWE-400)
+- **Fix:** Added 50-task queue size limit and duplicate task ID prevention.
+
+### 18. [MEDIUM] Backup Directory Permissions
+- **File:** `Sami/Services/BackupService.swift`
+- **Fix:** Set POSIX permissions `0700` on created backup directories.
+
+---
+
+## Accepted Risks
+
+### PHAssetResource File Size via KVC
+- **File:** `Sami/Services/PhotosService.swift`
+- **Note:** `resource.value(forKey: "fileSize")` uses an undocumented KVC property. There is no public API alternative for `PHAssetResource` file size. This is the standard community workaround and is used by many shipping apps. Risk accepted.
+
+### OptimizationSettings in UserDefaults
+- **Note:** Non-sensitive user preferences (quality sliders, resolution caps) remain in UserDefaults. These contain no secrets or access tokens.
+
+### AppStoreRatingManager Tracking in UserDefaults
+- **Note:** Launch counts and dates are non-sensitive operational counters with no privacy implications.
