@@ -1588,12 +1588,22 @@ struct DeletionQueueReviewView: View {
                     let record = try await store.getOptimizationRecord(for: asset.id)
 
                     if let backupPath = record?.backupPath, FileManager.default.fileExists(atPath: backupPath) {
+                        // Validate backup path is within the configured backup folder
+                        let backupURL = URL(fileURLWithPath: backupPath).standardizedFileURL
+                        if let backupFolder = appState.backupFolderURL {
+                            let folderPath = backupFolder.standardizedFileURL.path
+                            guard backupURL.path.hasPrefix(folderPath + "/") || backupURL.path == folderPath else {
+                                #if DEBUG
+                                print("⚠️ Backup path outside backup folder, skipping: \(backupPath)")
+                                #endif
+                                noBackupCount += 1
+                                continue
+                            }
+                        }
+
                         #if DEBUG
                         print("📦 Restoring \(asset.fileName) from backup: \(backupPath)")
                         #endif
-
-                        // Load backup data
-                        let backupURL = URL(fileURLWithPath: backupPath)
 
                         if asset.isImage {
                             let backupData = try Data(contentsOf: backupURL)

@@ -125,6 +125,16 @@
 
 ---
 
+## Pass 4 Findings (all fixed)
+
+### 22. [MEDIUM] Unvalidated Backup Path on Restore
+- **File:** `Sami/Views/Tasks/TaskListView.swift`
+- **Type:** Path Traversal (CWE-22)
+- **Description:** When restoring assets from backup, the `backupPath` stored in SwiftData was used to read files without validating it was within the configured backup folder. A tampered database record could point to arbitrary files.
+- **Fix:** Added path containment check using `standardizedFileURL` to verify the backup path is within the backup folder before reading.
+
+---
+
 ## Accepted Risks
 
 ### PHAssetResource File Size via KVC
