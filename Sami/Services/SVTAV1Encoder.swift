@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import CoreVideo
 import VideoToolbox
+import os
 
 /// Swift wrapper for SVT-AV1 encoder
 /// Requires SVT-AV1 library to be linked (see build instructions)
