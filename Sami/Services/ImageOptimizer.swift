@@ -2,6 +2,7 @@ import Foundation
 import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
+import os
 
 #if canImport(UIKit)
 import UIKit

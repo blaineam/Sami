@@ -1349,6 +1349,7 @@ struct StatisticsSheetView: View {
 // MARK: - Deletion Queue Review View
 
 struct DeletionQueueReviewView: View {
+    @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
