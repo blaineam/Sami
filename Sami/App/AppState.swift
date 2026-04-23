@@ -79,6 +79,13 @@ final class AppState {
     // MARK: - Backup
     var backupFolderURL: URL?
 
+    // MARK: - Watched Folders
+    /// Task IDs that a folder watcher has flagged for a triggered run. TaskListView
+    /// consumes this queue and invokes a normal run for each item. This indirection
+    /// keeps the execution policy (don't run on top of an in-progress run) in one place.
+    var pendingWatchedTaskTriggers: [UUID] = []
+    private var watchedFoldersManager: WatchedFoldersManager?
+
     // MARK: - UI State
     var showingError = false
     var errorMessage: String?
@@ -131,11 +138,12 @@ final class AppState {
             taskDefinitions.append(task)
         }
         TaskDefinition.saveAll(taskDefinitions)
+        syncWatchedFolders()
     }
 
     func deleteTask(_ task: TaskDefinition) {
         // Clean up folder bookmark if this is a folder-based task
-        if case .localFolder(let bookmarkKeyData) = task.sourceType,
+        if case .localFolder(let bookmarkKeyData, _) = task.sourceType,
            let keyData = bookmarkKeyData,
            let bookmarkKey = String(data: keyData, encoding: .utf8) {
             FolderService.deleteBookmarkFromKeychain(forKey: bookmarkKey)
@@ -149,6 +157,33 @@ final class AppState {
         taskStatuses.removeValue(forKey: task.id)
         taskCompletedResults.removeValue(forKey: task.id)
         TaskDefinition.saveAll(taskDefinitions)
+        syncWatchedFolders()
+    }
+
+    // MARK: - Watched Folders Lifecycle
+
+    /// Install a watcher for every task that has `watchForChanges` enabled. Call this
+    /// once at app launch (after SwiftData is ready). Also invoked automatically from
+    /// saveTask/deleteTask so the watcher set stays in sync.
+    @MainActor
+    func syncWatchedFolders() {
+        if watchedFoldersManager == nil {
+            watchedFoldersManager = WatchedFoldersManager { [weak self] taskID in
+                // Enqueue the triggered run. TaskListView picks this up and decides
+                // whether it's safe to start another run right now.
+                guard let self else { return }
+                if !self.pendingWatchedTaskTriggers.contains(taskID) {
+                    self.pendingWatchedTaskTriggers.append(taskID)
+                }
+            }
+        }
+        watchedFoldersManager?.sync(with: taskDefinitions)
+    }
+
+    /// Consume the next watched-task trigger, if any. Returns nil when the queue is empty.
+    func dequeueWatchedTaskTrigger() -> UUID? {
+        guard !pendingWatchedTaskTriggers.isEmpty else { return nil }
+        return pendingWatchedTaskTriggers.removeFirst()
     }
 
     func setActiveTask(_ task: TaskDefinition?) {

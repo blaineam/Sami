@@ -31,6 +31,12 @@ struct TaskEditorView: View {
     @State private var sourceType: TaskSourceType = .photosLibrary
     @State private var folderBookmark: Data?
 
+    // Folder options (local folder tasks only)
+    @State private var watchForChanges: Bool = false
+    @State private var watchDebounceSeconds: Double = 10
+    @State private var networkVolumeMaxConcurrency: Int = 1
+    @State private var evictAfterOptimization: Bool = false
+
     // Helper for picker (ignores associated values)
     private var sourcePickerSelection: Binding<Int> {
         Binding(
@@ -45,7 +51,13 @@ struct TaskEditorView: View {
                 case 0:
                     sourceType = .photosLibrary
                 case 1:
-                    sourceType = .localFolder(bookmark: folderBookmark)
+                    let options = FolderSourceOptions(
+                        watchForChanges: watchForChanges,
+                        watchDebounceInterval: watchDebounceSeconds,
+                        networkVolumeMaxConcurrency: networkVolumeMaxConcurrency,
+                        evictAfterOptimization: evictAfterOptimization
+                    )
+                    sourceType = .localFolder(bookmark: folderBookmark, options: options)
                 default:
                     break
                 }
@@ -119,9 +131,14 @@ struct TaskEditorView: View {
             _sourceType = State(initialValue: task.sourceType)
 
             // Extract folder bookmark if present
-            if case .localFolder(let bookmarkKeyData) = task.sourceType,
-               let keyData = bookmarkKeyData {
-                _folderBookmark = State(initialValue: keyData)
+            if case .localFolder(let bookmarkKeyData, let options) = task.sourceType {
+                if let keyData = bookmarkKeyData {
+                    _folderBookmark = State(initialValue: keyData)
+                }
+                _watchForChanges = State(initialValue: options.watchForChanges)
+                _watchDebounceSeconds = State(initialValue: options.watchDebounceInterval)
+                _networkVolumeMaxConcurrency = State(initialValue: options.networkVolumeMaxConcurrency)
+                _evictAfterOptimization = State(initialValue: options.evictAfterOptimization)
             }
 
             let filter = task.mediaTypeFilter
@@ -294,6 +311,8 @@ struct TaskEditorView: View {
                             .padding()
                         }
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+
+                        folderOptionsSection
                     }
 
                     Text(sourceType == .photosLibrary
@@ -391,16 +410,27 @@ struct TaskEditorView: View {
                 )
 
                 VStack(spacing: 8) {
-                    // Older Than picker
-                    Picker(selection: $olderThan) {
-                        ForEach(TimeWindow.allCases) { window in
-                            Text(window.rawValue).tag(window)
+                    // Older Than picker — menu style since there are too many options for segmented.
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Minimum age")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Picker(selection: $olderThan) {
+                                ForEach(TimeWindow.allCases) { window in
+                                    Text(window.rawValue).tag(window)
+                                }
+                            } label: {
+                                EmptyView()
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
                         }
-                    } label: {
-                        EmptyView()
+                        Text(olderThan.description)
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
 
                     // Favorites filter (only for Photos Library)
                     if sourceType == .photosLibrary {
@@ -893,6 +923,106 @@ struct TaskEditorView: View {
             .font(.subheadline)
     }
 
+    // MARK: - Folder Options UI
+
+    /// Section shown below the folder picker — covers automation (watch), network-volume
+    /// throttling, and File Provider eviction. Only rendered when the source is a local
+    /// folder. Changes flow into `sourceType` via `applyFolderOptions()` so the editor
+    /// persists them on save.
+    @ViewBuilder
+    private var folderOptionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(isOn: Binding(get: { watchForChanges }, set: {
+                watchForChanges = $0
+                applyFolderOptions()
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Watch for changes", systemImage: "eye")
+                        .font(.subheadline.weight(.medium))
+                    Text("Automatically re-run this task when files are added or modified.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if watchForChanges {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Debounce")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(Int(watchDebounceSeconds))s")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: Binding(get: { watchDebounceSeconds }, set: {
+                            watchDebounceSeconds = $0
+                            applyFolderOptions()
+                        }),
+                        in: 2...120, step: 1
+                    )
+                    Text("Wait this long after the last detected change before running. Higher values avoid thrashing when many files change at once.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.leading, 32)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Label("Network concurrency", systemImage: "network")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Stepper(
+                        "\(networkVolumeMaxConcurrency)",
+                        value: Binding(get: { networkVolumeMaxConcurrency }, set: {
+                            networkVolumeMaxConcurrency = $0
+                            applyFolderOptions()
+                        }),
+                        in: 1...6
+                    )
+                    .labelsHidden()
+                    Text("\(networkVolumeMaxConcurrency)")
+                        .font(.subheadline.monospacedDigit())
+                        .frame(minWidth: 16, alignment: .trailing)
+                }
+                Text("When the folder is on a network or cloud volume, cap parallel reads so the link isn't saturated. 1 is safest; raise only if the link can handle it.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            Toggle(isOn: Binding(get: { evictAfterOptimization }, set: {
+                evictAfterOptimization = $0
+                applyFolderOptions()
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Evict after optimization", systemImage: "icloud.and.arrow.up")
+                        .font(.subheadline.weight(.medium))
+                    Text("For cloud / File Provider files, drop the local cached copy after a successful run. Best-effort — some providers don't honor this.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding()
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func applyFolderOptions() {
+        guard case .localFolder(let bookmark, _) = sourceType else { return }
+        let options = FolderSourceOptions(
+            watchForChanges: watchForChanges,
+            watchDebounceInterval: watchDebounceSeconds,
+            networkVolumeMaxConcurrency: networkVolumeMaxConcurrency,
+            evictAfterOptimization: evictAfterOptimization
+        )
+        sourceType = .localFolder(bookmark: bookmark, options: options)
+    }
+
     // MARK: - Helpers
 
     private var fileSizeBinding: Binding<Double> {
@@ -919,7 +1049,7 @@ struct TaskEditorView: View {
 
                 // Use existing bookmark key if editing, or generate new one if creating
                 let bookmarkKey: String
-                if case .localFolder(let existingKeyData) = existingTask?.sourceType,
+                if case .localFolder(let existingKeyData, _) = existingTask?.sourceType,
                    let keyData = existingKeyData,
                    let existingKey = String(data: keyData, encoding: .utf8) {
                     // Reuse existing key when editing
@@ -942,9 +1072,10 @@ struct TaskEditorView: View {
                 print("✅ Saved folder bookmark with key: \(bookmarkKey)")
                 #endif
 
-                // Store the bookmark key (not the data) in the task
+                // Store the bookmark key (not the data) in the task, preserving folder options
                 folderBookmark = bookmarkData
-                sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8))
+                let currentOptions = sourceType.folderOptions ?? FolderSourceOptions()
+                sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8), options: currentOptions)
             } catch {
                 #if DEBUG
                 print("❌ Failed to create folder bookmark: \(error)")
@@ -979,7 +1110,7 @@ struct TaskEditorView: View {
         do {
             // Use existing bookmark key if editing, or generate new one if creating
             let bookmarkKey: String
-            if case .localFolder(let existingKeyData) = existingTask?.sourceType,
+            if case .localFolder(let existingKeyData, _) = existingTask?.sourceType,
                let keyData = existingKeyData,
                let existingKey = String(data: keyData, encoding: .utf8) {
                 bookmarkKey = existingKey
@@ -997,9 +1128,10 @@ struct TaskEditorView: View {
             // Save bookmark to Keychain for secure persistence
             try FolderService.saveBookmarkToKeychain(bookmarkData, forKey: bookmarkKey)
 
-            // Store the bookmark key (not the data) in the task
+            // Store the bookmark key (not the data) in the task, preserving folder options
             folderBookmark = bookmarkData
-            sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8))
+            let currentOptions = sourceType.folderOptions ?? FolderSourceOptions()
+            sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8), options: currentOptions)
         } catch {
             #if DEBUG
             NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)

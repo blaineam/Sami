@@ -181,7 +181,7 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
 
 enum TaskSourceType: Codable, Equatable, Hashable, Sendable {
     case photosLibrary
-    case localFolder(bookmark: Data?)
+    case localFolder(bookmark: Data?, options: FolderSourceOptions = FolderSourceOptions())
 
     var displayName: String {
         switch self {
@@ -193,8 +193,89 @@ enum TaskSourceType: Codable, Equatable, Hashable, Sendable {
     var icon: String {
         switch self {
         case .photosLibrary: return "photo.on.rectangle"
-        case .localFolder: return "folder"
+        case .localFolder(_, let options):
+            if options.watchForChanges { return "folder.badge.gearshape" }
+            return "folder"
         }
+    }
+
+    /// Convenience accessor for the folder bookmark key (only valid for .localFolder).
+    var folderBookmark: Data? {
+        if case .localFolder(let bookmark, _) = self { return bookmark }
+        return nil
+    }
+
+    /// Convenience accessor for the folder options (only valid for .localFolder).
+    var folderOptions: FolderSourceOptions? {
+        if case .localFolder(_, let options) = self { return options }
+        return nil
+    }
+
+    // Backward-compatible decoder: older saved tasks used `.localFolder(bookmark:)` without options.
+    private enum CodingKeys: String, CodingKey {
+        case type, bookmark, options
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(String.self, forKey: .type)
+        switch type {
+        case "photosLibrary":
+            self = .photosLibrary
+        case "localFolder":
+            let bookmark = try container.decodeIfPresent(Data.self, forKey: .bookmark)
+            let options = try container.decodeIfPresent(FolderSourceOptions.self, forKey: .options)
+                ?? FolderSourceOptions()
+            self = .localFolder(bookmark: bookmark, options: options)
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .type,
+                in: container,
+                debugDescription: "Unknown TaskSourceType: \(type)"
+            )
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .photosLibrary:
+            try container.encode("photosLibrary", forKey: .type)
+        case .localFolder(let bookmark, let options):
+            try container.encode("localFolder", forKey: .type)
+            try container.encodeIfPresent(bookmark, forKey: .bookmark)
+            try container.encode(options, forKey: .options)
+        }
+    }
+}
+
+// MARK: - Folder Source Options
+
+/// Per-folder options for local folder tasks.
+struct FolderSourceOptions: Codable, Equatable, Hashable, Sendable {
+    /// When true, the folder is monitored and changes trigger automatic re-scans/runs.
+    var watchForChanges: Bool = false
+    /// Debounce interval (seconds) before acting on detected file system changes.
+    var watchDebounceInterval: TimeInterval = 10
+    /// When the source lives on a network volume, cap concurrency to avoid saturating the link.
+    var networkVolumeMaxConcurrency: Int = 1
+    /// When processing File Provider items, evict local copies after successful optimization.
+    var evictAfterOptimization: Bool = false
+    /// Re-run only on files modified since the last successful run (watched mode).
+    var processOnlyChangedFiles: Bool = true
+
+    init(
+        watchForChanges: Bool = false,
+        watchDebounceInterval: TimeInterval = 10,
+        networkVolumeMaxConcurrency: Int = 1,
+        evictAfterOptimization: Bool = false,
+        processOnlyChangedFiles: Bool = true
+    ) {
+        self.watchForChanges = watchForChanges
+        self.watchDebounceInterval = watchDebounceInterval
+        self.networkVolumeMaxConcurrency = networkVolumeMaxConcurrency
+        self.evictAfterOptimization = evictAfterOptimization
+        self.processOnlyChangedFiles = processOnlyChangedFiles
     }
 }
 
