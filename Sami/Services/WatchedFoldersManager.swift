@@ -34,7 +34,15 @@ final class WatchedFoldersManager {
 
     /// Diff the current set of tasks against our live watchers and reconcile. Call this
     /// whenever task definitions change (create/edit/delete, or app launch).
+    ///
+    /// On iOS this is a no-op: the watcher relies on the app staying active to receive
+    /// file-system events, which iOS's app suspension model doesn't allow. Pre-existing
+    /// tasks with `watchForChanges=true` from a macOS sync are tolerated but ignored.
     func sync(with tasks: [TaskDefinition]) {
+        #if !os(macOS)
+        _ = tasks
+        return
+        #else
         let desired = Dictionary(uniqueKeysWithValues: tasks.compactMap { task -> (UUID, TaskDefinition)? in
             guard case .localFolder(_, let options) = task.sourceType,
                   options.watchForChanges,
@@ -56,6 +64,7 @@ final class WatchedFoldersManager {
                 startWatcher(for: task)
             }
         }
+        #endif
     }
 
     /// Stop all watchers and release security-scoped resources.
