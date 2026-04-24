@@ -41,6 +41,50 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
     var enableBackgroundOptimization: Bool = false
     var requireExternalPower: Bool = true
 
+    // MARK: - Background Presence (macOS only, but stored on all platforms for Codable)
+    /// When true, Sami keeps running after the last window closes so watched folders
+    /// and scheduled automations continue firing. Ignored on iOS.
+    var keepRunningInBackground: Bool = true
+    /// When true, Sami appears only in the menu bar (no Dock icon). Requires
+    /// `keepRunningInBackground` to be true to be useful. Ignored on iOS.
+    var hideDockIconWhenBackgrounded: Bool = false
+    /// When true, the menu bar extra is installed. Default true on macOS so the user
+    /// always has a way to re-open the window if they accidentally hide the Dock icon.
+    var showMenuBarExtra: Bool = true
+
+    // MARK: - Run Conditions (cross-platform)
+    //
+    // Gate the executor based on environmental conditions. Each flag maps to one
+    // RunConditions check; flipped off, Sami ignores that condition entirely.
+
+    /// Pause runs while the device reports Low Power Mode. Sensible default — the
+    /// user asked for power conservation, so don't spin up heavy encodes.
+    var skipOnLowPowerMode: Bool = true
+    /// Pause runs unless the device is connected to external power (on iPhone/iPad)
+    /// or AC power (on laptops; desktop Macs are always "external"). Off by default
+    /// so an explicit user run isn't blocked.
+    var requireExternalPowerToRun: Bool = false
+    /// Pause folder runs when the current network path is expensive (cellular /
+    /// personal hotspot). On by default — nobody wants a 40 GB backup over LTE.
+    var skipOnExpensiveNetwork: Bool = true
+    /// Pause folder runs when Low Data Mode is on (constrained path). Same default
+    /// rationale as expensive — if the user flipped the OS flag, honor it.
+    var skipOnConstrainedNetwork: Bool = true
+
+    // MARK: - Resource Usage (cross-platform)
+
+    /// How aggressively Sami should consume CPU/IO during runs. Drives the
+    /// dispatch QoS of optimization work and (on supported platforms) the POSIX
+    /// process priority. Memory is intentionally not capped — macOS pages via
+    /// swap, iOS already has a dynamic 50% RAM ceiling in the image path.
+    var resourceUsageLevel: ResourceUsageLevel = .normal
+
+    /// Hard cap on concurrent file operations across volumes. 0 means "no
+    /// override — trust VolumeInfo.recommendedConcurrency." When non-zero, the
+    /// executor clamps below the volume's recommendation so the user can force
+    /// a quieter footprint regardless of what the disk could handle.
+    var maxConcurrencyCap: Int = 0
+
     // MARK: - Initialization
     nonisolated init() {}
 
@@ -61,6 +105,78 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
         }
         return settings
     }
+
+    /// Synchronous, nonisolated accessor used by the App scene graph to decide whether
+    /// to install the `MenuBarExtra`. The scene is built before `@State` AppState
+    /// initializes, so we read the persisted value directly from UserDefaults. Falls
+    /// back to `true` (the default) if decoding fails.
+    nonisolated static func readShowMenuBarExtraAtLaunch() -> Bool {
+        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
+              let decoded = try? JSONDecoder().decode(OptimizationSettings.self, from: data) else {
+            return true
+        }
+        return decoded.showMenuBarExtra
+    }
+}
+
+// MARK: - Resource Usage Level
+
+/// User-facing knob for how aggressively Sami should use the CPU. Maps to
+/// `TaskPriority` (which shapes the Swift concurrency QoS) and, on macOS, a
+/// `setpriority` nice value applied to heavy work.
+enum ResourceUsageLevel: String, Codable, CaseIterable, Identifiable, Sendable {
+    case low
+    case normal
+    case unlimited
+
+    nonisolated var id: String { rawValue }
+
+    nonisolated var displayName: String {
+        switch self {
+        case .low: return "Low"
+        case .normal: return "Normal"
+        case .unlimited: return "Maximum"
+        }
+    }
+
+    nonisolated var description: String {
+        switch self {
+        case .low: return "Yield aggressively — Sami runs in the background without slowing foreground apps."
+        case .normal: return "Balanced. Uses CPU like any ordinary app."
+        case .unlimited: return "Run as fast as possible — best for overnight batches."
+        }
+    }
+
+    /// Swift concurrency priority for the optimization task tree.
+    nonisolated var taskPriority: TaskPriority {
+        switch self {
+        case .low: return .utility
+        case .normal: return .medium
+        case .unlimited: return .userInitiated
+        }
+    }
+
+    /// Concurrency multiplier applied to the VolumeInfo recommendation — low cuts
+    /// parallelism in half, normal leaves it alone, unlimited takes the full
+    /// recommendation.
+    nonisolated var concurrencyMultiplier: Double {
+        switch self {
+        case .low: return 0.5
+        case .normal: return 1.0
+        case .unlimited: return 1.0
+        }
+    }
+
+    #if os(macOS)
+    /// POSIX nice value. Positive = lower priority; we only nice *up* for `.low`
+    /// since nicing down requires root on macOS.
+    nonisolated var niceValue: Int32 {
+        switch self {
+        case .low: return 10
+        case .normal, .unlimited: return 0
+        }
+    }
+    #endif
 }
 
 // MARK: - Time Window

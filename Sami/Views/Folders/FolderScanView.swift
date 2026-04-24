@@ -238,7 +238,10 @@ struct FolderScanView: View {
             let imageOptimizer = ImageOptimizer()
             let videoOptimizer = VideoOptimizer()
             let pdfOptimizer = PDFOptimizer()
-            let backupService = appState.settings.createBackup ? BackupService() : nil
+            // Backup is now per-task; this ad-hoc folder scan flow doesn't belong to
+            // any task and therefore can't opt in. Always nil here — users who want
+            // backup should create a task instead.
+            let backupService: BackupService? = nil
 
             let total = files.count
             var completed = 0

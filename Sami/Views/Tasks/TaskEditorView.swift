@@ -102,9 +102,13 @@ struct TaskEditorView: View {
     // PDF settings
     @State private var pdfImageQuality: Double = 0.80
 
-    // Safety & Backup
+    // Safety & Backup — per-task now. `backupFolderBookmark` stores a Data payload
+    // that encodes the Keychain key for the task's security-scoped bookmark; the
+    // actual bookmark blob lives in the Keychain under that key. `backupFolderURL`
+    // is the resolved URL (display-only; not persisted here).
     @State private var createBackup: Bool = false
     @State private var backupFolderBookmark: Data?
+    @State private var backupFolderURL: URL?
     @State private var showingNoBackupWarning = false
     @State private var showingBackupPicker = false
 
@@ -240,6 +244,12 @@ struct TaskEditorView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("You haven't set a backup directory. You won't be able to undo optimizations. Are you sure you want to continue?")
+            }
+            .onAppear {
+                // Resolve the per-task bookmark into a display URL when opening an
+                // existing task. Store-only state (bookmark data) is persisted; URL
+                // is derived fresh each time the editor appears.
+                resolveBackupFolderForDisplay()
             }
         }
     }
@@ -721,7 +731,7 @@ struct TaskEditorView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Backup Location")
                                         .font(.subheadline.weight(.medium))
-                                    if let url = appState.backupFolderURL {
+                                    if let url = backupFolderURL {
                                         Text(url.lastPathComponent)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -932,6 +942,11 @@ struct TaskEditorView: View {
     @ViewBuilder
     private var folderOptionsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            // Watched folders are macOS-only. On iOS the app is suspended when
+            // backgrounded, so the DispatchSource watcher would stop firing the
+            // moment the user leaves Sami — we'd be promising a feature that
+            // silently doesn't work. Hide the toggle rather than ship that.
+            #if os(macOS)
             Toggle(isOn: Binding(get: { watchForChanges }, set: {
                 watchForChanges = $0
                 applyFolderOptions()
@@ -971,6 +986,7 @@ struct TaskEditorView: View {
             }
 
             Divider()
+            #endif
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -1140,46 +1156,30 @@ struct TaskEditorView: View {
     }
 
     private func handleBackupFolderSelectioniOS(_ url: URL) {
-        // CRITICAL: Start accessing the security-scoped resource FIRST
         guard url.startAccessingSecurityScopedResource() else {
             return
         }
-
-        defer {
-            url.stopAccessingSecurityScopedResource()
-        }
-
-        Task {
-            do {
-                // Create security-scoped bookmark with empty options for iOS
-                let bookmarkData = try url.bookmarkData(
-                    options: [],
-                    includingResourceValuesForKeys: nil,
-                    relativeTo: nil
-                )
-
-                // Save bookmark to Keychain via FolderService
-                try FolderService.saveBookmarkToKeychain(bookmarkData, forKey: BookmarkKeys.backupFolder)
-
-                await MainActor.run {
-                    appState.backupFolderURL = url
-                }
-            } catch {
-                #if DEBUG
-                NSLog("❌ Failed to save bookmark: %@", error.localizedDescription)
-                #endif
-            }
-        }
+        defer { url.stopAccessingSecurityScopedResource() }
+        // Unified with macOS: write the bookmark into a per-task Keychain key and
+        // keep only the key reference on the task config.
+        storeBackupFolderBookmark(for: url)
     }
 
+    // _handleBackupFolderSelectioniOS_LEGACY removed — its work is now handled by
+    // storeBackupFolderBookmark via the unified handleBackupFolderSelectioniOS stub
+    // above. Kept the comment so git history is easy to trace.
+
+    /// Per-task backup folder selector. On macOS uses NSOpenPanel directly; on iOS
+    /// routes through the existing document-picker path. In both cases we save the
+    /// security-scoped bookmark to the Keychain under a task-specific key and store
+    /// that key in `backupFolderBookmark` so the task can restore it at run time.
     private func selectBackupFolder() {
         #if os(macOS)
         Task {
             do {
-                let service = BackupService()
-                let url = try await service.selectBackupFolder()
+                let url = try await BackupService.pickFolder()
                 await MainActor.run {
-                    appState.backupFolderURL = url
+                    storeBackupFolderBookmark(for: url)
                 }
             } catch BackupServiceError.selectionCancelled {
                 // User cancelled, do nothing
@@ -1194,9 +1194,75 @@ struct TaskEditorView: View {
         #endif
     }
 
+    /// Create and persist a per-task bookmark for `url`. Called on both platforms; iOS
+    /// passes through `handleBackupFolderSelectioniOS` which preps scoped access first.
+    private func storeBackupFolderBookmark(for url: URL) {
+        let bookmarkKey: String
+        if let existing = backupFolderBookmark, let existingKey = String(data: existing, encoding: .utf8) {
+            bookmarkKey = existingKey
+        } else {
+            bookmarkKey = "task.backup.\(UUID().uuidString)"
+        }
+
+        do {
+            #if os(macOS)
+            let bookmarkData = try url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+            #else
+            let bookmarkData = try url.bookmarkData(
+                options: [],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+            #endif
+            try FolderService.saveBookmarkToKeychain(bookmarkData, forKey: bookmarkKey)
+            backupFolderBookmark = Data(bookmarkKey.utf8)
+            backupFolderURL = url
+        } catch {
+            #if DEBUG
+            print("❌ TaskEditorView: Failed to save backup bookmark: \(error.localizedDescription)")
+            #endif
+        }
+    }
+
+    /// Resolve the current `backupFolderBookmark` key into a display URL. Called from
+    /// `onAppear` so the editor shows the folder name when opening an existing task.
+    private func resolveBackupFolderForDisplay() {
+        guard let keyData = backupFolderBookmark,
+              let key = String(data: keyData, encoding: .utf8),
+              let data = FolderService.loadBookmarkFromKeychain(forKey: key) else {
+            backupFolderURL = nil
+            return
+        }
+
+        var isStale = false
+        do {
+            #if os(macOS)
+            backupFolderURL = try URL(
+                resolvingBookmarkData: data,
+                options: .withSecurityScope,
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            #else
+            backupFolderURL = try URL(
+                resolvingBookmarkData: data,
+                options: [],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            #endif
+        } catch {
+            backupFolderURL = nil
+        }
+    }
 
     private func attemptSave() {
-        if createBackup && appState.backupFolderURL == nil {
+        // Warn only when the user ticked backup but no folder is staged yet.
+        if createBackup && backupFolderBookmark == nil {
             showingNoBackupWarning = true
         } else {
             performSave()
@@ -1245,7 +1311,9 @@ struct TaskEditorView: View {
         config.preserveVideoHDR = preserveVideoHDR
         config.pdfImageQuality = pdfImageQuality
         config.createBackup = createBackup
-        config.backupFolderBookmark = nil  // Using global backup folder now
+        // Per-task bookmark: stores the Keychain key that resolves to the user's
+        // chosen backup folder. The executor pulls this at run time.
+        config.backupFolderBookmark = backupFolderBookmark
         task.optimizationConfig = config
 
         // Automation

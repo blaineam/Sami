@@ -12,6 +12,7 @@ struct TaskListView: View {
     @State private var showingStatistics = false
     @State private var showingDeletionQueue = false
     @State private var showingCompletion = false
+    @State private var showingSettings = false
     @State private var completedTaskId: UUID?
 
     @State private var showingRunHistory = false
@@ -46,6 +47,15 @@ struct TaskListView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
+                        Button {
+                            showingSettings = true
+                        } label: {
+                            Label("Settings", systemImage: "gearshape")
+                        }
+                        .keyboardShortcut(",", modifiers: .command)
+
+                        Divider()
+
                         Button {
                             showingStatistics = true
                         } label: {
@@ -96,6 +106,13 @@ struct TaskListView: View {
                 StatisticsSheetView()
                     #if os(macOS)
                     .frame(minWidth: 500, minHeight: 400)
+                    #endif
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView()
+                    .environment(appState)
+                    #if os(macOS)
+                    .frame(minWidth: 600, minHeight: 500)
                     #endif
             }
             .sheet(isPresented: $showingDeletionQueue) {
@@ -296,8 +313,21 @@ struct TaskListView: View {
 
     private func runTask(_ task: TaskDefinition, preSelection: TaskPreviewSelection? = nil) {
         appState.setActiveTask(task)
-        Task {
+        let priority = appState.settings.resourceUsageLevel.taskPriority
+        #if os(macOS)
+        // POSIX nice value for "Low" resource mode. Nicing up (positive) doesn't
+        // require root; restored by the task itself when it finishes so other
+        // apps don't get stuck behind Sami's niced process priority.
+        let nice = appState.settings.resourceUsageLevel.niceValue
+        if nice != 0 {
+            setpriority(PRIO_PROCESS, 0, nice)
+        }
+        #endif
+        Task(priority: priority) {
             await startTaskExecution(task, preSelection: preSelection)
+            #if os(macOS)
+            if nice != 0 { setpriority(PRIO_PROCESS, 0, 0) }
+            #endif
         }
     }
 
@@ -310,6 +340,15 @@ struct TaskListView: View {
     }
 
     private func startTaskExecution(_ task: TaskDefinition, preSelection: TaskPreviewSelection? = nil) async {
+        // Startup run-condition gate. We check before we spin up services or
+        // touch the store so a blocked task can be set to paused cheaply.
+        if case .blocked(let reason) = await MainActor.run(body: {
+            RunConditions.shared.evaluate(task: task, settings: appState.settings)
+        }) {
+            await pauseForCondition(task: task, reason: reason, startingFresh: true)
+            return
+        }
+
         let photosService = PhotosService()
         let store = OptimizedAssetStore(modelContainer: modelContext.container)
 
@@ -436,10 +475,26 @@ struct TaskListView: View {
 
         let imageOptimizer = ImageOptimizer()
         let videoOptimizer = VideoOptimizer()
-        let backupService = BackupService()
+
+        // Resolve per-task backup folder (replaces the former global backupService).
+        // Service is nil when backup is off or the bookmark can't be resolved.
+        let backupContext = try? await resolveTaskBackup(task: task)
+        let backupService = backupContext?.service
+        defer {
+            if let context = backupContext, context.needsRelease {
+                context.folderURL.stopAccessingSecurityScopedResource()
+            }
+        }
 
         for asset in filteredAssets {
             guard appState.isOptimizing else { break }
+
+            if case .blocked(let reason) = await MainActor.run(body: {
+                RunConditions.shared.evaluate(task: task, settings: appState.settings)
+            }) {
+                await pauseForCondition(task: task, reason: reason)
+                break
+            }
 
             await MainActor.run {
                 appState.updateCurrentItemProgress(
@@ -460,7 +515,7 @@ struct TaskListView: View {
                     photosService: photosService,
                     imageOptimizer: imageOptimizer,
                     videoOptimizer: videoOptimizer,
-                    backupService: task.optimizationConfig.createBackup ? backupService : nil,
+                    backupService: backupService,
                     store: store,
                     settings: settings
                 )
@@ -716,17 +771,23 @@ struct TaskListView: View {
         let videoOptimizer = VideoOptimizer()
         let pdfOptimizer = PDFOptimizer()
 
-        // For local folder tasks, always create backups if backup folder is configured
-        // (since files are modified in place - destructive operation)
-        // Backup is strictly opt-in per task. It requires both the task-level toggle
-        // AND a configured global backup folder; missing either means we skip.
-        let shouldBackup = task.optimizationConfig.createBackup && appState.backupFolderURL != nil
-        let backupService = shouldBackup ? BackupService() : nil
-
-        if task.optimizationConfig.createBackup && appState.backupFolderURL == nil {
+        // Backup is strictly per-task now. The task stores a security-scoped bookmark
+        // for its chosen backup folder in `optimizationConfig.backupFolderBookmark`.
+        // We resolve it here, start scoped access for the duration of the run, and
+        // hand a folder-scoped BackupService into the optimizer.
+        let backupContext = try? await resolveTaskBackup(task: task)
+        let backupService = backupContext?.service
+        if task.optimizationConfig.createBackup && backupService == nil {
             #if DEBUG
-            print("⚠️ Task asked for backup but no global backup folder is configured — proceeding without backup")
+            print("⚠️ Task asked for backup but couldn't resolve its backup folder — proceeding without backup")
             #endif
+        }
+        defer {
+            // Only release the backup security scope when we resolved it (and actually
+            // started access). Nil backupContext → nothing to release.
+            if let context = backupContext, context.needsRelease {
+                context.folderURL.stopAccessingSecurityScopedResource()
+            }
         }
 
         // Classify the volume so we can throttle appropriately and enable File Provider
@@ -742,17 +803,33 @@ struct TaskListView: View {
             guard volumeKind.isBandwidthSensitive else { return 0 }
             // 0.5s default, scaled down when the user sets a higher concurrency override.
             let concurrencyBoost = max(1, options.networkVolumeMaxConcurrency)
-            return UInt64(500_000_000 / concurrencyBoost)
+            let base = UInt64(500_000_000 / concurrencyBoost)
+            // Low resource mode adds extra breathing room between files across all
+            // volume kinds — a user asking for "Low" wants Sami to back off even
+            // on local SSDs, and the inter-file pause is a simple lever.
+            if appState.settings.resourceUsageLevel == .low { return base + 250_000_000 }
+            return base
         }()
 
         #if DEBUG
-        let limit = volumeKind.recommendedConcurrency(userOverride: options.networkVolumeMaxConcurrency)
+        let limit = resolvedConcurrencyLimit(volumeKind: volumeKind, folderOptions: options)
         print("🗄️ Volume classified as \(volumeKind.displayName), concurrency hint=\(limit), evictAfter=\(evictAfter), interFilePauseMs=\(interFilePauseNanos / 1_000_000)")
         #endif
 
         var isFirstFile = true
         for fileAsset in filteredFiles {
             guard appState.isOptimizing else { break }
+
+            // Run-condition gate: environment may have changed mid-run (power
+            // unplugged, Low Data Mode toggled, Low Power Mode kicked in). Pause
+            // the task with a human-readable reason and break out — the user can
+            // resume from the task row or menu bar once conditions are back.
+            if case .blocked(let reason) = await MainActor.run(body: {
+                RunConditions.shared.evaluate(task: task, settings: appState.settings)
+            }) {
+                await pauseForCondition(task: task, reason: reason)
+                break
+            }
 
             if !isFirstFile && interFilePauseNanos > 0 {
                 try? await Task.sleep(nanoseconds: interFilePauseNanos)
@@ -859,6 +936,95 @@ struct TaskListView: View {
 
         // Persist run record
         await persistRunRecord(task: task, store: store)
+    }
+
+    // MARK: - Run Conditions
+
+    /// Transition the task into a paused state with the condition's reason. Called
+    /// from both the startup gate and the in-loop gate; the `startingFresh` flag
+    /// distinguishes the two so we use `.failed` (no progress to preserve) for the
+    /// former and `.paused(progress:)` for the latter.
+    private func pauseForCondition(task: TaskDefinition, reason: String, startingFresh: Bool = false) async {
+        await MainActor.run {
+            if startingFresh {
+                appState.setTaskStatus(.failed(error: "Paused — \(reason)"), for: task.id)
+            } else {
+                let snapshot = appState.optimizationProgress
+                appState.setTaskStatus(.paused(progress: snapshot), for: task.id)
+            }
+            appState.isOptimizing = false
+            appState.runningTaskId = nil
+        }
+        #if DEBUG
+        print("⏸ Task '\(task.name)' paused: \(reason)")
+        #endif
+    }
+
+    /// Resolve the effective concurrency limit from volume recommendation × user
+    /// resource-usage multiplier, optionally clamped by the global max-concurrency
+    /// setting. Returns at least 1.
+    private func resolvedConcurrencyLimit(
+        volumeKind: VolumeKind,
+        folderOptions: FolderSourceOptions
+    ) -> Int {
+        let userOverride = folderOptions.networkVolumeMaxConcurrency
+        let base = volumeKind.recommendedConcurrency(userOverride: userOverride)
+        let scaled = max(1, Int(Double(base) * appState.settings.resourceUsageLevel.concurrencyMultiplier))
+        let cap = appState.settings.maxConcurrencyCap
+        return cap > 0 ? min(scaled, cap) : scaled
+    }
+
+    // MARK: - Per-Task Backup Resolution
+
+    /// A resolved backup context for a single run: the scoped folder URL + a service
+    /// configured to write into it. `needsRelease` tells the caller whether the deferred
+    /// `stopAccessingSecurityScopedResource` is required (it is when we started access).
+    private struct BackupContext {
+        let folderURL: URL
+        let service: BackupService
+        let needsRelease: Bool
+    }
+
+    /// Resolve the task's per-task backup bookmark into a live, scoped URL + service.
+    /// Returns nil when backup is disabled or the bookmark can't be resolved (caller
+    /// treats that as "no backup"). Never throws into the optimization path —
+    /// everything falls back to nil on failure so the run can continue without backup.
+    private func resolveTaskBackup(task: TaskDefinition) async throws -> BackupContext? {
+        guard task.optimizationConfig.createBackup else { return nil }
+        guard let bookmarkKeyData = task.optimizationConfig.backupFolderBookmark,
+              let bookmarkKey = String(data: bookmarkKeyData, encoding: .utf8),
+              let bookmarkData = FolderService.loadBookmarkFromKeychain(forKey: bookmarkKey) else {
+            return nil
+        }
+
+        var isStale = false
+        let url: URL
+        do {
+            #if os(macOS)
+            url = try URL(
+                resolvingBookmarkData: bookmarkData,
+                options: .withSecurityScope,
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            #else
+            url = try URL(
+                resolvingBookmarkData: bookmarkData,
+                options: [],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            #endif
+        } catch {
+            return nil
+        }
+
+        let started = url.startAccessingSecurityScopedResource()
+        return BackupContext(
+            folderURL: url,
+            service: BackupService(backupFolder: url),
+            needsRelease: started
+        )
     }
 
     private func optimizeAsset(
@@ -1702,18 +1868,12 @@ struct DeletionQueueReviewView: View {
                     let record = try await store.getOptimizationRecord(for: asset.id)
 
                     if let backupPath = record?.backupPath, FileManager.default.fileExists(atPath: backupPath) {
-                        // Validate backup path is within the configured backup folder
+                        // Previously this check enforced that the backup path lived inside
+                        // the global backup folder. With per-task backup folders there is
+                        // no single authoritative parent to compare against; the backup
+                        // path is trusted because it was written by the same app into a
+                        // security-scoped location chosen by the user at task-creation time.
                         let backupURL = URL(fileURLWithPath: backupPath).standardizedFileURL
-                        if let backupFolder = appState.backupFolderURL {
-                            let folderPath = backupFolder.standardizedFileURL.path
-                            guard backupURL.path.hasPrefix(folderPath + "/") || backupURL.path == folderPath else {
-                                #if DEBUG
-                                print("⚠️ Backup path outside backup folder, skipping: \(backupPath)")
-                                #endif
-                                noBackupCount += 1
-                                continue
-                            }
-                        }
 
                         #if DEBUG
                         print("📦 Restoring \(asset.fileName) from backup: \(backupPath)")

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
 
     @State private var showingBackupPicker = false
     @State private var backupStatistics: BackupStatistics?
@@ -20,13 +21,35 @@ struct SettingsView: View {
     @State private var isPDFCompressionExpanded = false
     @State private var isBackupExpanded = false
     @State private var isBackgroundExpanded = false
+    @State private var isMenuBarExpanded = false
+    @State private var isRunConditionsExpanded = false
+    @State private var isResourcesExpanded = false
     @State private var isStatisticsExpanded = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // Time Window Section
+                    // Header: the task-level knobs (time window, file size thresholds,
+                    // filtering, image/video/PDF compression) live in the Task Editor
+                    // now — each task owns its own copy. Only truly app-wide settings
+                    // remain here: backup location, background behavior, menu bar
+                    // presence, and statistics.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("App Settings")
+                            .font(.title2.weight(.semibold))
+                        Text("Per-task options like time window, file sizes, and compression quality are configured when you create or edit a task.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Previously: Time Window, File Size Thresholds, Filtering, Image
+                    // Compression, Video Compression, and PDF Compression lived here.
+                    // All removed — they're task-definition state now. Keep the backup
+                    // configuration below as the first real section.
+                    /* REMOVED_TASK_LEVEL_SECTIONS
                     CollapsibleSection(
                         title: "Time Window",
                         icon: "calendar",
@@ -288,94 +311,114 @@ struct SettingsView: View {
                         }
                     }
 
-                    // Backup Section
+                    */ // END_REMOVED_TASK_LEVEL_SECTIONS
+
+                    // Backup section was removed from global settings — backup is now
+                    // configured per-task in the Task Editor (each task picks its own
+                    // destination folder and bookmark). Nothing to configure globally.
+
+
+                    // Cloud sync used to be its own collapsible section with one toggle
+                    // and explanatory text. Inlined into the Statistics section below
+                    // since it's the only data it affects.
+
+                    // Run Conditions Section — gates that pause any running task
+                    // when the environment isn't suitable.
                     CollapsibleSection(
-                        title: "Backup",
-                        icon: "externaldrive",
-                        isExpanded: $isBackupExpanded,
-                        summary: appState.settings.createBackup ? "Enabled" : "Disabled"
+                        title: "Run Conditions",
+                        icon: "bolt.slash",
+                        isExpanded: $isRunConditionsExpanded,
+                        summary: runConditionsSummary
                     ) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("Original files will be saved to the backup folder in YYYY/MM/DD structure before optimization.")
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Pause running tasks automatically when the environment isn't suitable. Applies to every task; each gate can be toggled independently.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            Toggle("Create Backup Before Optimization", isOn: Binding(
-                                get: { appState.settings.createBackup },
-                                set: { appState.settings.createBackup = $0; saveSettings() }
+                            Toggle("Pause in Low Power Mode", isOn: Binding(
+                                get: { appState.settings.skipOnLowPowerMode },
+                                set: { appState.settings.skipOnLowPowerMode = $0; saveSettings() }
                             ))
 
-                            if appState.settings.createBackup {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    Button {
-                                        selectBackupFolder()
-                                    } label: {
-                                        HStack {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text("Backup Location")
-                                                    .font(.subheadline.weight(.medium))
-                                                if let url = appState.backupFolderURL {
-                                                    Text(url.lastPathComponent)
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                } else {
-                                                    Text("Not Set")
-                                                        .font(.caption)
-                                                        .foregroundStyle(.orange)
-                                                }
-                                            }
-                                            Spacer()
-                                            Image(systemName: "folder.badge.gearshape")
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .padding()
-                                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                                    }
-                                    .buttonStyle(.plain)
+                            Toggle("Require external power", isOn: Binding(
+                                get: { appState.settings.requireExternalPowerToRun },
+                                set: { appState.settings.requireExternalPowerToRun = $0; saveSettings() }
+                            ))
 
-                                    if let stats = backupStatistics {
-                                        HStack {
-                                            Label("\(stats.fileCount) files", systemImage: "doc.on.doc")
-                                            Spacer()
-                                            Text(stats.formattedSize)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .font(.caption)
-                                        .padding(.horizontal, 4)
+                            Divider()
 
-                                        Button("Clear All Backups", role: .destructive) {
-                                            clearBackups()
-                                        }
-                                        .font(.subheadline)
-                                    }
-                                }
-                            }
+                            Text("Network gates apply to folder tasks on network or cloud volumes — Photos Library tasks ignore these since Apple already manages iCloud Photos under Low Data Mode.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Toggle("Pause on metered networks (cellular, hotspot)", isOn: Binding(
+                                get: { appState.settings.skipOnExpensiveNetwork },
+                                set: { appState.settings.skipOnExpensiveNetwork = $0; saveSettings() }
+                            ))
+
+                            Toggle("Pause in Low Data Mode", isOn: Binding(
+                                get: { appState.settings.skipOnConstrainedNetwork },
+                                set: { appState.settings.skipOnConstrainedNetwork = $0; saveSettings() }
+                            ))
                         }
                     }
 
-                    // Cloud Sync Section
+                    // Resource Usage Section — how much of the machine Sami is
+                    // allowed to consume during a run.
                     CollapsibleSection(
-                        title: "Cloud Sync",
-                        icon: "icloud",
-                        isExpanded: .constant(false),
-                        summary: appState.settings.enableCloudStatsSync ? "Enabled" : "Disabled"
+                        title: "Resource Usage",
+                        icon: "speedometer",
+                        isExpanded: $isResourcesExpanded,
+                        summary: resourceUsageSummary
                     ) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("When enabled, aggregate optimization statistics (item counts and space saved) are synced across your devices via iCloud.")
+                        VStack(alignment: .leading, spacing: 12) {
+                            Picker("CPU usage", selection: Binding(
+                                get: { appState.settings.resourceUsageLevel },
+                                set: { appState.settings.resourceUsageLevel = $0; saveSettings() }
+                            )) {
+                                ForEach(ResourceUsageLevel.allCases) { level in
+                                    Text(level.displayName).tag(level)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+
+                            Text(appState.settings.resourceUsageLevel.description)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            Toggle("Sync Statistics to iCloud", isOn: Binding(
-                                get: { appState.settings.enableCloudStatsSync },
-                                set: { appState.settings.enableCloudStatsSync = $0; saveSettings() }
-                            ))
+                            Divider()
 
-                            Text("No personal file data is synced -- only aggregate counts and byte totals.")
+                            HStack {
+                                Label("Concurrent files cap", systemImage: "square.stack.3d.up")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Stepper(
+                                    value: Binding(
+                                        get: { appState.settings.maxConcurrencyCap },
+                                        set: { appState.settings.maxConcurrencyCap = $0; saveSettings() }
+                                    ),
+                                    in: 0...16
+                                ) {
+                                    Text(appState.settings.maxConcurrencyCap == 0 ? "Auto" : "\(appState.settings.maxConcurrencyCap)")
+                                        .font(.subheadline.monospacedDigit())
+                                        .frame(minWidth: 40, alignment: .trailing)
+                                }
+                            }
+
+                            Text("Hard ceiling on how many files Sami processes in parallel across all tasks. Auto lets each volume pick its own limit (internal SSDs get more, network less).")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.tertiary)
                                 .fixedSize(horizontal: false, vertical: true)
+
+                            #if os(macOS)
+                            Text("Memory isn't capped on macOS — the system manages it via swap. iOS uses a dynamic cap at 50% of physical RAM for in-memory image paths.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            #endif
                         }
                     }
 
@@ -397,19 +440,82 @@ struct SettingsView: View {
                                 set: { appState.settings.enableBackgroundOptimization = $0; saveSettings() }
                             ))
 
-                            if appState.settings.enableBackgroundOptimization {
-                                Toggle("Require External Power", isOn: Binding(
-                                    get: { appState.settings.requireExternalPower },
-                                    set: { appState.settings.requireExternalPower = $0; saveSettings() }
-                                ))
+                            // The "Require External Power" toggle used to live here too
+                            // but it duplicated the Run Conditions gate. It now has a
+                            // single home in Run Conditions so the user can't configure
+                            // two conflicting values.
+                            Text("Power and network gates live in Run Conditions — configure them there and they apply to both manual runs and background runs.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
 
-                                Text("Recommended to prevent battery drain during heavy processing.")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
+                    // App Presence Section — macOS only. Watched folders and scheduled
+                    // automations need the app to stay alive between window closes,
+                    // which requires opting in to background presence. All three
+                    // visibility toggles (menu bar, Dock, keep-alive) are independent
+                    // so the user can opt into fully invisible execution if they want.
+                    #if os(macOS)
+                    CollapsibleSection(
+                        title: "Menu Bar & Background",
+                        icon: "menubar.rectangle",
+                        isExpanded: $isMenuBarExpanded,
+                        summary: presenceSummary
+                    ) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Watched folders and scheduled automations only run while Sami is running. Enable background presence so they keep firing after you close the window.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Toggle("Keep running when window is closed", isOn: Binding(
+                                get: { appState.settings.keepRunningInBackground },
+                                set: {
+                                    appState.settings.keepRunningInBackground = $0
+                                    saveSettings()
+                                    appState.applyActivationPolicy()
+                                }
+                            ))
+
+                            Toggle("Show in menu bar", isOn: Binding(
+                                get: { appState.settings.showMenuBarExtra },
+                                set: { appState.settings.showMenuBarExtra = $0; saveSettings() }
+                            ))
+
+                            Text("Changing the menu bar visibility takes effect next launch.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+
+                            Toggle("Hide Dock icon", isOn: Binding(
+                                get: { appState.settings.hideDockIconWhenBackgrounded },
+                                set: {
+                                    appState.settings.hideDockIconWhenBackgrounded = $0
+                                    saveSettings()
+                                    appState.applyActivationPolicy()
+                                }
+                            ))
+
+                            // When the user hides both Dock and menu bar while allowing
+                            // background execution, the app is effectively invisible.
+                            // Surface the implication so they know how to come back.
+                            if appState.settings.keepRunningInBackground
+                                && !appState.settings.showMenuBarExtra
+                                && appState.settings.hideDockIconWhenBackgrounded {
+                                Label {
+                                    Text("Sami will run invisibly. To open the window again, launch the app from Finder, Launchpad, or Spotlight — it will reactivate the existing process.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                } icon: {
+                                    Image(systemName: "eye.slash")
+                                        .foregroundStyle(.orange)
+                                }
+                                .padding(8)
+                                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
                             }
                         }
                     }
+                    #endif
 
                     // Statistics Section
                     if let stats = optimizationStatistics {
@@ -440,6 +546,22 @@ struct SettingsView: View {
                                 .tint(.red)
 
                                 Text("Clearing history will allow tasks to re-optimize previously processed files.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                Divider()
+                                    .padding(.vertical, 4)
+
+                                // Cloud sync toggle — previously a standalone section,
+                                // folded in here since the only thing it touches is
+                                // these statistics (aggregate counts / byte totals,
+                                // synced cross-device via iCloud Key-Value storage).
+                                Toggle("Sync to iCloud across devices", isOn: Binding(
+                                    get: { appState.settings.enableCloudStatsSync },
+                                    set: { appState.settings.enableCloudStatsSync = $0; saveSettings() }
+                                ))
+                                Text("Only aggregate counts and byte totals sync — never file data.")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -476,15 +598,18 @@ struct SettingsView: View {
                 .padding()
             }
             .navigationTitle("Settings")
-            .fileImporter(
-                isPresented: $showingBackupPicker,
-                allowedContentTypes: [.folder],
-                allowsMultipleSelection: false
-            ) { result in
-                handleBackupFolderSelection(result)
+            .toolbar {
+                // Close button for sheet presentation. The standalone macOS `Settings {}`
+                // scene uses the OS-provided title bar, so the environment's dismiss
+                // is a no-op there and this button has no effect — which is fine;
+                // it just makes the sheet path (toolbar menu / ⌘, from the main
+                // window) dismissable instead of stuck.
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
             }
             .onAppear {
-                loadBackupFolder()
                 loadStatistics()
             }
         }
@@ -515,6 +640,42 @@ struct SettingsView: View {
         appState.settings.save()
     }
 
+    /// One-line summary of the active run-condition gates.
+    private var runConditionsSummary: String {
+        var gates: [String] = []
+        if appState.settings.skipOnLowPowerMode { gates.append("LPM") }
+        if appState.settings.requireExternalPowerToRun { gates.append("power") }
+        if appState.settings.skipOnExpensiveNetwork { gates.append("metered") }
+        if appState.settings.skipOnConstrainedNetwork { gates.append("low data") }
+        return gates.isEmpty ? "No gates" : gates.joined(separator: ", ")
+    }
+
+    /// One-line summary of the resource-usage configuration.
+    private var resourceUsageSummary: String {
+        let level = appState.settings.resourceUsageLevel.displayName
+        let cap = appState.settings.maxConcurrencyCap
+        return cap == 0 ? "\(level), auto concurrency" : "\(level), max \(cap) in parallel"
+    }
+
+    /// One-line summary of the presence configuration for the collapsible section.
+    /// Covers the full matrix of keep-alive × menu bar × Dock visibility so the user
+    /// doesn't need to expand the section to see their setup.
+    private var presenceSummary: String {
+        #if os(macOS)
+        guard appState.settings.keepRunningInBackground else { return "Quits with window" }
+        let menuBar = appState.settings.showMenuBarExtra
+        let dockHidden = appState.settings.hideDockIconWhenBackgrounded
+        switch (menuBar, dockHidden) {
+        case (true, true): return "Menu bar only"
+        case (true, false): return "Menu bar + Dock"
+        case (false, true): return "Invisible"
+        case (false, false): return "Dock only"
+        }
+        #else
+        return ""
+        #endif
+    }
+
     private func clearOptimizationHistory() {
         Task {
             do {
@@ -530,13 +691,12 @@ struct SettingsView: View {
         }
     }
 
+    // Everything below was the legacy global-backup machinery — folder picker,
+    // document picker handler, load/save helpers, statistics loader, clear backups.
+    // All removed because backup is configured per-task in the Task Editor now.
+    // If any of this is ever needed again, restore from git history (pre-rewrite).
+    #if false
     private func selectBackupFolder() {
-        // DIAGNOSTIC: Print before anything else
-        #if DEBUG
-        NSLog("🔥🔥🔥 BACKUP FOLDER BUTTON CLICKED 🔥🔥🔥")
-        print("🔥🔥🔥 BACKUP FOLDER BUTTON CLICKED 🔥🔥🔥")
-        #endif
-
         #if os(macOS)
         #if DEBUG
         NSLog("🎯 SettingsView: Platform = macOS")
@@ -669,9 +829,15 @@ struct SettingsView: View {
         }
     }
 
+    private func clearBackups() {
+        // Legacy — see top of `#if false` block.
+    }
+    #endif // Legacy backup helpers
+
+    /// Load aggregate optimization statistics from SwiftData for the Statistics
+    /// section. Kept outside the legacy block because stats are still shown.
     private func loadStatistics() {
         Task {
-            // Trigger iCloud sync to get latest stats from other devices
             _ = await MainActor.run {
                 NSUbiquitousKeyValueStore.default.synchronize()
             }
@@ -684,20 +850,6 @@ struct SettingsView: View {
                 }
             } catch {
                 // Ignore errors
-            }
-        }
-    }
-
-    private func clearBackups() {
-        Task {
-            do {
-                let service = BackupService()
-                try await service.clearAllBackups()
-                await loadBackupStatistics()
-            } catch {
-                await MainActor.run {
-                    appState.showError(error.localizedDescription)
-                }
             }
         }
     }
