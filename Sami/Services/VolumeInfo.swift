@@ -1,10 +1,8 @@
 import Foundation
 
-#if os(iOS)
-import UIKit
-#elseif os(macOS)
-import AppKit
-#endif
+// Deliberately no UIKit/AppKit imports — pulling either in taints the file with implicit
+// @MainActor isolation inference under Swift 6 concurrency, which then trips up calls
+// from the BackupService and RemoteFileCoordinator actors.
 
 /// Describes the kind of storage a URL lives on. Different volumes need different
 /// handling: network volumes must not be saturated, remote File Provider items need
@@ -32,7 +30,7 @@ enum VolumeKind: Sendable {
         }
     }
 
-    var displayName: String {
+    nonisolated var displayName: String {
         switch self {
         case .internalStorage: return "Internal"
         case .externalLocal: return "External"
@@ -42,7 +40,7 @@ enum VolumeKind: Sendable {
         }
     }
 
-    var icon: String {
+    nonisolated var icon: String {
         switch self {
         case .internalStorage: return "internaldrive"
         case .externalLocal: return "externaldrive"
@@ -53,13 +51,19 @@ enum VolumeKind: Sendable {
     }
 
     /// True when materialization APIs should be considered (NSFileProviderManager).
-    var mayRequireMaterialization: Bool {
-        self == .fileProvider
+    nonisolated var mayRequireMaterialization: Bool {
+        // Pattern-matched rather than `== .fileProvider` to dodge Swift 6's complaint
+        // about the implicit Equatable conformance being main-actor isolated.
+        if case .fileProvider = self { return true }
+        return false
     }
 
     /// True when the caller should throttle aggressively to avoid saturating the link.
-    var isBandwidthSensitive: Bool {
-        self == .network || self == .fileProvider
+    nonisolated var isBandwidthSensitive: Bool {
+        switch self {
+        case .network, .fileProvider: return true
+        default: return false
+        }
     }
 }
 
@@ -69,7 +73,7 @@ enum VolumeKind: Sendable {
 enum VolumeInfo {
     /// Classify the volume hosting `url`. Falls back to `.unknown` on failure — callers
     /// should treat unknown conservatively (throttle, don't assume local).
-    static func classify(_ url: URL) -> VolumeKind {
+    nonisolated static func classify(_ url: URL) -> VolumeKind {
         // Step 1: check if the URL represents a File Provider item. This takes precedence
         // because File Provider storage sits on the local volume but behaves like network
         // storage for materialization purposes.
@@ -104,7 +108,7 @@ enum VolumeInfo {
     /// Heuristic: File Provider URLs live under the user's Mobile Documents / File Provider
     /// staging area, or carry the `NSURLFileProviderDomainIdentifier` metadata. We also
     /// recognize Library/CloudStorage on macOS 12+.
-    private static func isFileProviderURL(_ url: URL) -> Bool {
+    private nonisolated static func isFileProviderURL(_ url: URL) -> Bool {
         let path = url.resolvingSymlinksInPath().path
 
         // macOS File Provider mount points
@@ -128,14 +132,14 @@ enum VolumeInfo {
     }
 
     /// Free space in bytes for the volume containing `url`, or nil if unavailable.
-    static func availableBytes(at url: URL) -> Int64? {
+    nonisolated static func availableBytes(at url: URL) -> Int64? {
         let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey]
         guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
         return values.volumeAvailableCapacityForImportantUsage
     }
 
     /// Volume localized name, for display purposes.
-    static func volumeName(at url: URL) -> String? {
+    nonisolated static func volumeName(at url: URL) -> String? {
         let keys: Set<URLResourceKey> = [.volumeLocalizedNameKey]
         guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
         return values.volumeLocalizedName

@@ -80,12 +80,16 @@ actor PDFOptimizer {
 
     /// Optimize a single PDF page
     private func optimizePage(_ page: PDFPage, quality: Double, bounds: CGRect) async throws -> PDFPage? {
-        // Render the page to an image
-        let scale: CGFloat = 2.0 // Render at 2x for quality
-        let imageSize = CGSize(
-            width: bounds.width * scale,
-            height: bounds.height * scale
-        )
+        // Signature is `async` but the body is entirely synchronous CoreGraphics work.
+        // Wrapping in autoreleasepool drops the intermediate bitmap / NSMutableData /
+        // CGImage tree the instant we return — otherwise a multi-page PDF accumulates
+        // a full bitmap per page before the caller's outer pool drains at function exit.
+        return autoreleasepool {
+            let scale: CGFloat = 2.0
+            let imageSize = CGSize(
+                width: bounds.width * scale,
+                height: bounds.height * scale
+            )
 
         #if os(iOS)
         let renderer = UIGraphicsImageRenderer(size: imageSize)
@@ -168,6 +172,7 @@ actor PDFOptimizer {
         let nsImage = NSImage(cgImage: compressedCGImage, size: NSSize(width: bounds.width, height: bounds.height))
         return PDFPage(image: nsImage)
         #endif
+        }
     }
 
     // MARK: - Analysis

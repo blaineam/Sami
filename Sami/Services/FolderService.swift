@@ -318,6 +318,9 @@ actor FolderService {
     ///     materialized before read and (optionally) evicted after write.
     ///   - evictAfter: When true and the file lives on a File Provider volume, request
     ///     eviction of the local cached copy after a successful optimization.
+    ///   - progressCallback: Forwarded to the video optimizer so long encodes report
+    ///     incremental progress instead of sitting at 0% for minutes. Other file types
+    ///     finish quickly enough that we don't bother wiring fine-grained progress.
     func optimizeFileInPlace(
         at url: URL,
         settings: OptimizationSettings,
@@ -327,7 +330,8 @@ actor FolderService {
         backupService: BackupService?,
         parentFolderAccessed: Bool = false,
         remoteCoordinator: RemoteFileCoordinator? = nil,
-        evictAfter: Bool = false
+        evictAfter: Bool = false,
+        progressCallback: (@Sendable (Double) -> Void)? = nil
     ) async throws -> OptimizationResult {
         // Only start accessing if parent folder scope is not already active
         let needsAccess = !parentFolderAccessed
@@ -386,24 +390,39 @@ actor FolderService {
         let optimizedURL: URL
         let optimizedType: MediaResourceType
 
-        // Cap file size to prevent memory exhaustion (2GB)
-        let maxFileSize: Int64 = 2_000_000_000
-        guard originalSize < maxFileSize else {
-            return OptimizationResult(
-                assetIdentifier: url.path,
-                fileName: fileAsset.fileName,
-                resourceType: fileAsset.resourceType,
-                originalSize: originalSize,
-                optimizedSize: originalSize,
-                success: false,
-                errorMessage: "File too large to optimize (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)))",
-                backupPath: nil
-            )
+        // Per-type size caps.
+        // - Videos: unbounded. AVFoundation streams — the old 2 GB cap was just
+        //   gratuitously blocking large movies.
+        // - Images / GIFs / PDFs: on iOS, cap at half of physical RAM (no swap, hard
+        //   OOM consequences). On macOS, no cap — the system has swap and the kernel's
+        //   VM can page a file-backed Data mapping; an arbitrary ceiling just gets in
+        //   the user's way.
+        if fileAsset.resourceType != .video {
+            #if os(iOS)
+            let physical = Int64(ProcessInfo.processInfo.physicalMemory)
+            let ceiling = physical / 2
+            guard originalSize < ceiling else {
+                return OptimizationResult(
+                    assetIdentifier: url.path,
+                    fileName: fileAsset.fileName,
+                    resourceType: fileAsset.resourceType,
+                    originalSize: originalSize,
+                    optimizedSize: originalSize,
+                    success: false,
+                    errorMessage: "File too large for this device's memory (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)))",
+                    backupPath: nil
+                )
+            }
+            #endif
+            // macOS intentionally has no cap.
         }
 
         switch fileAsset.resourceType {
         case .raw, .jpeg, .png:
-            let data = try Data(contentsOf: url)
+            // Memory-mapped read: the kernel pages bytes in on demand and evicts under
+            // pressure, so the file's raw payload doesn't count against our dirty
+            // memory footprint — critical on iOS where there's no swap to fall back on.
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
             let optimizedData = try await imageOptimizer.optimizeImage(
                 data: data,
                 sourceType: fileAsset.resourceType,
@@ -462,7 +481,8 @@ actor FolderService {
             let tempOptimizedURL = try await videoOptimizer.optimizeVideo(
                 at: url,
                 settings: settings,
-                outputDirectory: tempDir
+                outputDirectory: tempDir,
+                progressCallback: progressCallback
             )
 
             let optimizedSize = try tempOptimizedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
@@ -487,7 +507,8 @@ actor FolderService {
             optimizedType = .video
 
         case .pdf:
-            let data = try Data(contentsOf: url)
+            // Same rationale as the image case above — mapped read keeps dirty memory low.
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
             let optimizedData = try await pdfOptimizer.optimizePDF(data: data, quality: settings.pdfImageQuality)
 
             guard Int64(optimizedData.count) < originalSize else {
@@ -509,8 +530,36 @@ actor FolderService {
             optimizedURL = url
             optimizedType = .pdf
 
-        default:
-            throw FolderServiceError.unsupportedType
+        case .heif:
+            // HEIF is already optimized. Scan normally filters these out, but a file
+            // can slip through here via mismatched UTIs on some File Provider volumes —
+            // treat it as a no-op success rather than a hard failure.
+            return OptimizationResult(
+                assetIdentifier: url.path,
+                fileName: fileAsset.fileName,
+                resourceType: .heif,
+                originalSize: originalSize,
+                optimizedSize: originalSize,
+                success: true,
+                errorMessage: "Already HEIF — no optimization needed",
+                backupPath: nil
+            )
+
+        case .unknown:
+            // Format the scan accepted but the classifier couldn't pin down. Surface this
+            // as a graceful skip with a clear reason so it doesn't swamp the failure
+            // count in the activity feed; users see one benign line per odd file
+            // instead of a red error.
+            return OptimizationResult(
+                assetIdentifier: url.path,
+                fileName: fileAsset.fileName,
+                resourceType: .unknown,
+                originalSize: originalSize,
+                optimizedSize: originalSize,
+                success: true,
+                errorMessage: "Unrecognized format — skipped",
+                backupPath: nil
+            )
         }
 
         let optimizedSize = try optimizedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0

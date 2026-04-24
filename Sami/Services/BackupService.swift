@@ -204,27 +204,22 @@ actor BackupService {
             return nil
         }
 
-        // Backup folder is configured - we MUST succeed or throw
-        // Source folder is already being accessed at task level - don't access individual files
-        // (Calling startAccessingSecurityScopedResource on a file when its parent is already accessed returns false)
-
-        // Validate file size before loading into memory (2GB cap)
+        // Sanity-check the source. Previous iterations capped this at 2 GB because the
+        // backup path loaded the whole file into memory; the streaming rewrite removed
+        // that constraint, so the cap just caused spurious failures on long videos.
+        // We still require a positive size (zero-byte files aren't worth backing up).
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let fileSize = attrs[.size] as? Int64 ?? 0
-        guard fileSize > 0, fileSize < 2_000_000_000 else {
-            throw BackupServiceError.backupFailed("File too large to backup in memory")
+        guard fileSize > 0 else {
+            throw BackupServiceError.backupFailed("Source file is empty or unreadable")
         }
 
-        let data = try Data(contentsOf: url)
-        let backupURL = try await performBackup(
-            data: data,
-            fileName: url.lastPathComponent,
-            creationDate: creationDate,
-            to: backupFolder
-        )
-
-        // Backup succeeded - return the URL
-        return backupURL
+        // Use streaming + throttling so network-mounted backup volumes (NAS / SMB /
+        // iCloud) don't get saturated by back-to-back bulk writes.
+        let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
+        let destinationURL = generateUniqueURL(in: dateFolder, fileName: url.lastPathComponent)
+        try await streamCopy(from: url, to: destinationURL, totalBytes: fileSize)
+        return destinationURL
     }
 
     /// Backup a video file before optimization
@@ -239,19 +234,13 @@ actor BackupService {
         }
 
         do {
-            // Backup folder is already being accessed in AppState - don't call start/stop again
-
-            // Create date-based folder structure
             let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
+            let destinationURL = generateUniqueURL(in: dateFolder, fileName: url.lastPathComponent)
 
-            // Generate unique filename if needed
-            let destinationURL = generateUniqueURL(
-                in: dateFolder,
-                fileName: url.lastPathComponent
-            )
-
-            // Copy the video file
-            try FileManager.default.copyItem(at: url, to: destinationURL)
+            let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
+            // Stream with back-pressure on bandwidth-sensitive targets. Previously this
+            // was `FileManager.copyItem`, which writes at link speed and killed SMB mounts.
+            try await streamCopy(from: url, to: destinationURL, totalBytes: fileSize)
 
             #if DEBUG
             print("✅ BackupService: Backed up \(url.lastPathComponent) to \(destinationURL.path)")
@@ -261,7 +250,6 @@ actor BackupService {
             #if DEBUG
             print("❌ BackupService: Failed to backup \(url.lastPathComponent) - \(error.localizedDescription)")
             #endif
-            // Don't throw - backup failure shouldn't stop optimization
             return nil
         }
     }
@@ -276,19 +264,133 @@ actor BackupService {
         creationDate: Date?,
         to backupFolder: URL
     ) async throws -> URL {
-        // Backup folder is already being accessed in AppState - don't call start/stop again
-        // Calling startAccessingSecurityScopedResource() twice on the same URL returns false
-
-        // Create date-based folder structure: YYYY/MM/DD
         let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
-
-        // Generate unique filename if needed
         let destinationURL = generateUniqueURL(in: dateFolder, fileName: fileName)
-
-        // Write the data
-        try data.write(to: destinationURL)
-
+        try await streamWrite(data, to: destinationURL)
         return destinationURL
+    }
+
+    // MARK: - Throttled streaming writes
+    //
+    // Writing backups with `Data.write(to:)` or `FileManager.copyItem(at:to:)` issues a
+    // single bulk write at link speed. For local SSDs that's fine; for SMB/NAS or iCloud
+    // it drops the connection or hammers the link hard enough to make everything else
+    // unusable. These helpers chunk writes into ~4 MB pieces and yield between chunks
+    // when the destination volume is network/File Provider-backed.
+
+    /// Maximum chunk size (bytes) for streamed writes. 4 MB is small enough to yield
+    /// quickly on slow links, large enough that local SSD writes don't get syscall-bound.
+    private static let streamChunkBytes = 4 * 1024 * 1024
+
+    /// Streaming copy from `source` to `destination`. On bandwidth-sensitive destination
+    /// volumes, yields a short amount of time between chunks so the link stays responsive.
+    private func streamCopy(from source: URL, to destination: URL, totalBytes: Int64) async throws {
+        let destinationKind = VolumeInfo.classify(destination)
+        let yieldNanos = Self.yieldNanoseconds(for: destinationKind)
+
+        guard let input = InputStream(url: source) else {
+            throw BackupServiceError.backupFailed("Couldn't open source \(source.lastPathComponent) for backup")
+        }
+        guard let output = OutputStream(url: destination, append: false) else {
+            throw BackupServiceError.backupFailed("Couldn't open destination for backup")
+        }
+
+        input.open()
+        output.open()
+        defer {
+            input.close()
+            output.close()
+        }
+
+        if let error = output.streamError { throw error }
+
+        var buffer = [UInt8](repeating: 0, count: Self.streamChunkBytes)
+        while true {
+            let bytesRead = buffer.withUnsafeMutableBufferPointer { ptr -> Int in
+                input.read(ptr.baseAddress!, maxLength: ptr.count)
+            }
+            if bytesRead < 0 {
+                throw input.streamError ?? BackupServiceError.writeFailed
+            }
+            if bytesRead == 0 { break }
+
+            var written = 0
+            while written < bytesRead {
+                let chunk = buffer.withUnsafeBufferPointer { ptr -> Int in
+                    output.write(ptr.baseAddress!.advanced(by: written), maxLength: bytesRead - written)
+                }
+                if chunk <= 0 {
+                    throw output.streamError ?? BackupServiceError.writeFailed
+                }
+                written += chunk
+            }
+
+            if yieldNanos > 0 {
+                try? await Task.sleep(nanoseconds: yieldNanos)
+            } else {
+                await Task.yield()
+            }
+        }
+        _ = totalBytes  // currently unused; reserved for future per-file progress wiring.
+    }
+
+    /// In-memory streaming write — used for image/PDF data that's already been produced
+    /// in RAM (no on-disk source).
+    private func streamWrite(_ data: Data, to destination: URL) async throws {
+        let destinationKind = VolumeInfo.classify(destination)
+        let yieldNanos = Self.yieldNanoseconds(for: destinationKind)
+
+        // Fast path: local volumes get a plain atomic write. No yields needed — the
+        // system buffers and flushes on its own.
+        if !destinationKind.isBandwidthSensitive {
+            try data.write(to: destination, options: .atomic)
+            return
+        }
+
+        // Slow path: bandwidth-sensitive destination. Write in chunks with yields.
+        guard let output = OutputStream(url: destination, append: false) else {
+            throw BackupServiceError.writeFailed
+        }
+        output.open()
+        defer { output.close() }
+
+        let total = data.count
+        var offset = 0
+        while offset < total {
+            let chunkSize = min(Self.streamChunkBytes, total - offset)
+            try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                guard let base = raw.baseAddress else { throw BackupServiceError.writeFailed }
+                var written = 0
+                while written < chunkSize {
+                    let w = output.write(
+                        base.advanced(by: offset + written).assumingMemoryBound(to: UInt8.self),
+                        maxLength: chunkSize - written
+                    )
+                    if w <= 0 {
+                        throw output.streamError ?? BackupServiceError.writeFailed
+                    }
+                    written += w
+                }
+            }
+            offset += chunkSize
+
+            if yieldNanos > 0 {
+                try? await Task.sleep(nanoseconds: yieldNanos)
+            } else {
+                await Task.yield()
+            }
+        }
+    }
+
+    /// How long to sleep between chunks for a given destination volume. Network and
+    /// File Provider volumes get a 100 ms breather per 4 MB chunk (~40 MB/s ceiling —
+    /// plenty for backups, nice to the link). Local volumes get 0.
+    private static func yieldNanoseconds(for kind: VolumeKind) -> UInt64 {
+        switch kind {
+        case .network: return 100_000_000  // 100 ms
+        case .fileProvider: return 50_000_000  // 50 ms
+        default: return 0
+        }
     }
 
     /// Create YYYY/MM/DD folder structure

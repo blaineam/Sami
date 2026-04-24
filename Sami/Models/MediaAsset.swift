@@ -2,6 +2,7 @@ import Foundation
 import Photos
 import ImageIO
 import AVFoundation
+import UniformTypeIdentifiers
 
 /// Wrapper around PHAsset with additional optimization-related metadata
 struct MediaAsset: Identifiable, Equatable, Hashable, @unchecked Sendable {
@@ -107,6 +108,59 @@ enum MediaResourceType: String, CaseIterable, Identifiable, Sendable, Codable {
     }
 
     nonisolated static func from(uniformTypeIdentifier: String) -> MediaResourceType {
+        // Prefer UTType conformance over substring matching — substring checks miss
+        // common UTIs (e.g., public.mpeg-4 for MP4 doesn't contain "mp4" or "video",
+        // so every MP4 was falling through to .unknown).
+        if let utType = UTType(uniformTypeIdentifier) {
+            // RAW first — it's a specialization of .image, so check it before the
+            // general image branches. Fall back to substring matching for vendor RAW
+            // UTIs the system doesn't know about.
+            if utType.conforms(to: .rawImage) {
+                return .raw
+            }
+
+            if utType.conforms(to: .heic) || utType.conforms(to: .heif) {
+                return .heif
+            }
+
+            if utType.conforms(to: .jpeg) {
+                return .jpeg
+            }
+
+            if utType.conforms(to: .png) {
+                return .png
+            }
+
+            // TIFF and BMP ride the PNG path — CoreImage reads all three identically,
+            // so we save a switch-cascade by reusing the PNG case.
+            if utType.conforms(to: .tiff) || utType.conforms(to: .bmp) {
+                return .png
+            }
+
+            if utType.conforms(to: .gif) {
+                return .gif
+            }
+
+            // Movie / video covers mp4, mov, m4v, avi, mkv, webm, etc. — this is the
+            // fix for the reported MP4 bug.
+            if utType.conforms(to: .movie) || utType.conforms(to: .video) {
+                return .video
+            }
+
+            if utType.conforms(to: .pdf) {
+                return .pdf
+            }
+
+            // Generic image fallback (e.g. unusual camera formats that aren't tagged
+            // as .rawImage). Treated as PNG to get a best-effort optimize rather than
+            // a skip.
+            if utType.conforms(to: .image) {
+                return .png
+            }
+        }
+
+        // Substring fallback for UTIs UTType couldn't parse (rare — some camera
+        // vendors still emit non-standard identifiers).
         let uti = uniformTypeIdentifier.lowercased()
 
         if uti.contains("raw") || uti.contains("dng") || uti.contains("arw") ||
@@ -114,31 +168,18 @@ enum MediaResourceType: String, CaseIterable, Identifiable, Sendable, Codable {
            uti.contains("orf") || uti.contains("rw2") {
             return .raw
         }
-
-        if uti.contains("heif") || uti.contains("heic") {
-            return .heif
-        }
-
-        if uti.contains("jpeg") || uti.contains("jpg") {
-            return .jpeg
-        }
-
-        if uti.contains("png") {
-            return .png
-        }
-
-        if uti.contains("gif") {
-            return .gif
-        }
-
-        if uti.contains("video") || uti.contains("movie") || uti.contains("mp4") ||
-           uti.contains("mov") || uti.contains("m4v") || uti.contains("avi") {
+        if uti.contains("heif") || uti.contains("heic") { return .heif }
+        if uti.contains("jpeg") || uti.contains("jpg") { return .jpeg }
+        if uti.contains("png") { return .png }
+        if uti.contains("tiff") || uti.contains("bmp") { return .png }
+        if uti.contains("gif") { return .gif }
+        if uti.contains("video") || uti.contains("movie") || uti.contains("mpeg") ||
+           uti.contains("mp4") || uti.contains("mov") || uti.contains("m4v") ||
+           uti.contains("avi") || uti.contains("mkv") || uti.contains("matroska") ||
+           uti.contains("webm") {
             return .video
         }
-
-        if uti.contains("pdf") {
-            return .pdf
-        }
+        if uti.contains("pdf") { return .pdf }
 
         return .unknown
     }

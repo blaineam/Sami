@@ -620,12 +620,12 @@ struct TaskListView: View {
         }
 
         let folderService = FolderService()
-        var settings = task.optimizationConfig.toOptimizationSettings()
+        let settings = task.optimizationConfig.toOptimizationSettings()
 
-        // For local folder tasks, enable backup if global backup folder is configured
-        if appState.backupFolderURL != nil {
-            settings.createBackup = true
-        }
+        // Backup is per-task: we no longer auto-enable it just because a global backup
+        // folder is configured. Forcing it on caused the "file too large for backup"
+        // failure to take out optimizations on tasks that never asked for backup.
+        // If you want backup for a folder task, tick the box in the task editor.
 
         // Check for cancellation before starting scan
         guard appState.isOptimizing else {
@@ -718,12 +718,14 @@ struct TaskListView: View {
 
         // For local folder tasks, always create backups if backup folder is configured
         // (since files are modified in place - destructive operation)
-        let shouldBackup = task.optimizationConfig.createBackup || appState.backupFolderURL != nil
+        // Backup is strictly opt-in per task. It requires both the task-level toggle
+        // AND a configured global backup folder; missing either means we skip.
+        let shouldBackup = task.optimizationConfig.createBackup && appState.backupFolderURL != nil
         let backupService = shouldBackup ? BackupService() : nil
 
-        if shouldBackup && appState.backupFolderURL == nil {
+        if task.optimizationConfig.createBackup && appState.backupFolderURL == nil {
             #if DEBUG
-            print("⚠️ Backup requested but no backup folder configured")
+            print("⚠️ Task asked for backup but no global backup folder is configured — proceeding without backup")
             #endif
         }
 
@@ -770,6 +772,10 @@ struct TaskListView: View {
                 #if DEBUG
                 print("🔄 Starting file optimization: \(fileAsset.fileName) (\(fileAsset.formattedFileSize))")
                 #endif
+                // Capture the display name in a local so the @Sendable closure doesn't
+                // reach into fileAsset (which isn't Sendable) directly.
+                let displayName = fileAsset.fileName
+                let identifier = fileAsset.url.path
                 let result = try await folderService.optimizeFileInPlace(
                     at: fileAsset.url,
                     settings: settings,
@@ -779,7 +785,21 @@ struct TaskListView: View {
                     backupService: backupService,
                     parentFolderAccessed: true,  // Folder scope already active from executeFolderTask
                     remoteCoordinator: remoteCoordinator,
-                    evictAfter: evictAfter
+                    evictAfter: evictAfter,
+                    progressCallback: { progress in
+                        // Video encodes can run for minutes; surface incremental progress
+                        // so the user doesn't stare at an unchanging bar. Mirror the
+                        // Photos Library mapping: reserve the first 20% for loading and
+                        // the last 20% for saving, with encoding filling the middle 60%.
+                        Task { @MainActor in
+                            appState.updateCurrentItemProgress(
+                                assetId: identifier,
+                                fileName: displayName,
+                                phase: .encoding,
+                                progress: 0.2 + progress * 0.6
+                            )
+                        }
+                    }
                 )
 
                 await MainActor.run {
@@ -1090,6 +1110,11 @@ struct TaskRowView: View {
             // Inline progress
             if case .running(let progress) = status {
                 DualProgressIndicator(progress: progress)
+                // Live activity feed — lets the user watch successes/failures scroll by
+                // with reasons, which is the only way to understand failure clusters.
+                if !results.isEmpty {
+                    LiveActivityFeed(results: results)
+                }
             }
 
             if case .scanning(let found) = status {
@@ -1695,7 +1720,7 @@ struct DeletionQueueReviewView: View {
                         #endif
 
                         if asset.isImage {
-                            let backupData = try Data(contentsOf: backupURL)
+                            let backupData = try Data(contentsOf: backupURL, options: .mappedIfSafe)
                             try await photosService.replaceAsset(asset.phAsset, withImageData: backupData)
                             #if DEBUG
                             print("✅ Restored image: \(asset.fileName)")

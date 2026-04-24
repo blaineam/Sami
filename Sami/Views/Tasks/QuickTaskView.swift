@@ -257,7 +257,7 @@ struct QuickTaskView: View {
                 let pathExtension = fileURL.pathExtension.lowercased()
 
                 if ["jpg", "jpeg", "png", "heic", "heif"].contains(pathExtension) {
-                    let data = try Data(contentsOf: fileURL)
+                    let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
                     let resourceType: MediaResourceType = pathExtension == "png" ? .png : .jpeg
                     let optimizedData = try await imageOptimizer.optimizeImage(
                         data: data,
@@ -303,7 +303,7 @@ struct QuickTaskView: View {
                     }
 
                 } else if pathExtension == "pdf" {
-                    let data = try Data(contentsOf: fileURL)
+                    let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
                     let optimizedData = try await pdfOptimizer.optimizePDF(data: data, quality: settings.pdfImageQuality)
 
                     // Only write if smaller than original

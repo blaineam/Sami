@@ -242,6 +242,7 @@ final class AppState {
         optimizationProgress = progress
         taskStatuses[taskId] = .running(progress: progress)
         taskCompletedResults[taskId] = []
+        lastProgressUpdate = .distantPast  // Force the first real update through.
 
         // Prevent device from sleeping during optimization
         #if os(iOS)
@@ -259,27 +260,38 @@ final class AppState {
         #endif
     }
 
+    /// Throttle all progress mutations — NOT just the status write. The per-item block
+    /// disappearing/reappearing between files was the loudest source of flicker; we also
+    /// cap writes to `optimizationProgress` at 10 Hz so intermediate phase ticks don't
+    /// trigger SwiftUI re-renders back-to-back.
     func updateCurrentItemProgress(assetId: String, fileName: String, phase: ProcessingPhase, progress: Double) {
-        // Throttle updates to max 10 per second to prevent UI flickering
         let now = Date()
-        let shouldUpdate = now.timeIntervalSince(lastProgressUpdate) >= 0.1 || progress >= 0.99
+        let isNewItem = optimizationProgress.currentItem?.assetId != assetId
+        let isPhaseChange = optimizationProgress.currentItem?.phase != phase
+        let isCompletion = progress >= 0.99
 
-        if optimizationProgress.currentItem?.assetId == assetId {
-            optimizationProgress.currentItem?.phase = phase
-            optimizationProgress.currentItem?.progress = progress
-        } else {
+        // Always let item-change, phase-change, and completion through so the user sees
+        // structural transitions immediately. Otherwise obey the 10 Hz cap.
+        let shouldUpdate = isNewItem || isPhaseChange || isCompletion
+            || now.timeIntervalSince(lastProgressUpdate) >= 0.1
+        guard shouldUpdate else { return }
+
+        if isNewItem {
             optimizationProgress.currentItem = ItemProgress(assetId: assetId, fileName: fileName)
-            optimizationProgress.currentItem?.phase = phase
-            optimizationProgress.currentItem?.progress = progress
         }
+        optimizationProgress.currentItem?.phase = phase
+        optimizationProgress.currentItem?.progress = progress
         currentOptimizationAsset = fileName
 
-        if shouldUpdate, let taskId = runningTaskId {
+        if let taskId = runningTaskId {
             taskStatuses[taskId] = .running(progress: optimizationProgress)
-            lastProgressUpdate = now
         }
+        lastProgressUpdate = now
     }
 
+    /// Complete the current item WITHOUT nulling the item block — that was the main
+    /// flicker. We mark the item as finished and leave it visible until the next file's
+    /// `.loading` phase replaces it. The `finishOptimization` call clears it on batch end.
     func completeCurrentItem(bytesProcessed: Int64, success: Bool) {
         if success {
             optimizationProgress.overall.completedItems += 1
@@ -287,11 +299,16 @@ final class AppState {
             optimizationProgress.overall.failedItems += 1
         }
         optimizationProgress.overall.processedBytes += bytesProcessed
-        optimizationProgress.currentItem = nil
+
+        // Snap the current item to 100% but leave its identity in place. The view keeps
+        // rendering the same row; no appear/disappear animation fires.
+        optimizationProgress.currentItem?.phase = success ? .verifying : .loading
+        optimizationProgress.currentItem?.progress = 1.0
 
         if let taskId = runningTaskId {
             taskStatuses[taskId] = .running(progress: optimizationProgress)
         }
+        lastProgressUpdate = Date()
     }
 
     func addCompletedResult(_ result: OptimizationResult, for taskId: UUID) {
