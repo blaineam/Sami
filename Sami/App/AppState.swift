@@ -3,6 +3,8 @@ import Photos
 
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 /// Global application state using the Observation framework
@@ -41,29 +43,9 @@ final class AppState {
         self.showingWelcome = !UserDefaults.standard.bool(forKey: "com.sami.hasCompletedWelcome")
         #endif
 
-        // Restore backup folder bookmark
-        Task { @MainActor in
-            do {
-                if let url = try FolderService.restoreBookmark(for: BookmarkKeys.backupFolder) {
-                    // Start accessing security-scoped resource and keep it accessed for app lifetime
-                    guard url.startAccessingSecurityScopedResource() else {
-                        #if DEBUG
-                        print("⚠️ Failed to access backup folder security-scoped resource")
-                        #endif
-                        return
-                    }
-                    self.backupFolderURL = url
-                    #if DEBUG
-                    print("✅ Restored backup folder: \(url.path)")
-                    print("🔓 Started accessing backup folder (will remain accessed for app lifetime)")
-                    #endif
-                }
-            } catch {
-                #if DEBUG
-                print("⚠️ Failed to restore backup folder bookmark: \(error)")
-                #endif
-            }
-        }
+        // The global backup folder concept is gone — each task owns its own bookmark,
+        // resolved by the executor at run time. No app-lifetime security-scoped
+        // access is held here anymore.
     }
 
     // MARK: - Optimization State (per-task now, kept for compatibility)
@@ -75,9 +57,6 @@ final class AppState {
     // MARK: - Analysis State
     var isAnalyzing = false
     var analysisResults: AnalysisResults?
-
-    // MARK: - Backup
-    var backupFolderURL: URL?
 
     // MARK: - Watched Folders
     /// Task IDs that a folder watcher has flagged for a triggered run. TaskListView
@@ -184,6 +163,44 @@ final class AppState {
     func dequeueWatchedTaskTrigger() -> UUID? {
         guard !pendingWatchedTaskTriggers.isEmpty else { return nil }
         return pendingWatchedTaskTriggers.removeFirst()
+    }
+
+    // MARK: - App Presence (macOS only)
+
+    /// Apply the user's Dock / menu bar visibility preferences. Called at launch and
+    /// whenever the user toggles `hideDockIconWhenBackgrounded` in Settings. The macOS
+    /// activation policy is the single knob that drives Dock presence: `.regular` keeps
+    /// the Dock icon, `.accessory` hides it and turns Sami into a menu-bar / background
+    /// app. Windows can still be opened via `NSApp.activate`.
+    @MainActor
+    func applyActivationPolicy() {
+        #if os(macOS)
+        let policy: NSApplication.ActivationPolicy = settings.hideDockIconWhenBackgrounded ? .accessory : .regular
+        NSApp.setActivationPolicy(policy)
+        #endif
+    }
+
+    /// True when the app has background work that justifies staying alive after the
+    /// last window closes: an opted-in keep-alive preference, an accessory-mode app
+    /// (invisible otherwise), an in-flight optimization, or watched/automated tasks.
+    /// `SamiApp`'s AppDelegate consults this in `applicationShouldTerminateAfterLastWindowClosed`.
+    @MainActor
+    var shouldStayAliveWithoutWindow: Bool {
+        #if os(macOS)
+        if settings.keepRunningInBackground { return true }
+        if settings.hideDockIconWhenBackgrounded { return true }
+        if isOptimizing { return true }
+        let hasBackgroundWork = taskDefinitions.contains { task in
+            guard task.isEnabled else { return false }
+            if case .localFolder(_, let options) = task.sourceType, options.watchForChanges {
+                return true
+            }
+            return task.automationRules?.isAutomated == true
+        }
+        return hasBackgroundWork
+        #else
+        return false
+        #endif
     }
 
     func setActiveTask(_ task: TaskDefinition?) {

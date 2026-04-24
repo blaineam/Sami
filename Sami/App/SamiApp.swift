@@ -3,11 +3,21 @@ import SwiftData
 
 #if os(iOS)
 import BackgroundTasks
+#elseif os(macOS)
+import AppKit
 #endif
 
 @main
 struct SamiApp: App {
     @State private var appState = AppState()
+
+    #if os(macOS)
+    // App delegate is only needed on macOS — we use it for
+    // `applicationShouldTerminateAfterLastWindowClosed`. Wiring it through
+    // `@NSApplicationDelegateAdaptor` lets SwiftUI own the lifecycle while still
+    // giving us a hook into the AppKit lifecycle events we actually need.
+    @NSApplicationDelegateAdaptor(SamiAppDelegate.self) private var appDelegate
+    #endif
 
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
@@ -37,9 +47,16 @@ struct SamiApp: App {
             MainTabView()
                 .environment(appState)
                 .task {
-                    // Restore watchers for tasks with watchForChanges enabled.
                     await MainActor.run {
+                        // Restore watchers and apply the user's presence preferences.
+                        // Order matters: install watchers first (cheap if empty) so
+                        // the delegate's shouldTerminate check sees the live state
+                        // when the user immediately closes the window.
                         appState.syncWatchedFolders()
+                        appState.applyActivationPolicy()
+                        #if os(macOS)
+                        SamiAppDelegate.shared?.appState = appState
+                        #endif
                     }
                 }
         }
@@ -59,8 +76,44 @@ struct SamiApp: App {
             }
         }
         .modelContainer(sharedModelContainer)
+
+        // Menu bar extra — visibility decided once at launch to avoid feedback loops
+        // through `@Observable` settings.
+        //
+        // Icon: `SamiShark` is a custom SF Symbol asset (see SamiShark.symbolset).
+        // macOS treats symbol-set assets differently from imageset assets — they're
+        // rendered through the SF Symbols engine which handles template rendering,
+        // weight, and menu bar sizing correctly out of the box. Regular imageset
+        // SVGs had flaky template-rendering-intent across macOS versions and showed
+        // up blank in the menu bar.
+        MenuBarExtra(
+            isInserted: .constant(SamiApp.menuBarEnabledAtLaunch)
+        ) {
+            SamiMenuBarContent()
+                .environment(appState)
+        } label: {
+            SamiMenuBarIcon()
+                .environment(appState)
+        }
+
+        // Standard macOS Settings scene. This populates the default "Sami › Settings…"
+        // menu item and hooks up ⌘, — without this, the Settings view was unreachable
+        // from the app menu even though it existed as a sheet.
+        Settings {
+            SettingsView()
+                .environment(appState)
+                .frame(minWidth: 600, minHeight: 500)
+        }
+        .modelContainer(sharedModelContainer)
         #endif
     }
+
+    #if os(macOS)
+    /// Cached at launch so the scene graph doesn't depend on a mutable binding.
+    nonisolated(unsafe) static var menuBarEnabledAtLaunch: Bool = {
+        OptimizationSettings.readShowMenuBarExtraAtLaunch()
+    }()
+    #endif
 
     #if os(iOS)
     private func registerBackgroundTasks() {
@@ -139,3 +192,264 @@ struct SamiApp: App {
     }
     #endif
 }
+
+// MARK: - macOS App Delegate
+
+#if os(macOS)
+
+/// AppKit bridge for the bits of lifecycle SwiftUI doesn't expose directly:
+/// - `applicationShouldTerminateAfterLastWindowClosed` so the app can outlive the
+///   window when the user has background work pending.
+/// - `applicationShouldHandleReopen` so clicking the Dock icon (or re-launching from
+///   Finder while already running) brings the main window back.
+final class SamiAppDelegate: NSObject, NSApplicationDelegate {
+    /// Singleton accessor. SwiftUI constructs this via `@NSApplicationDelegateAdaptor`;
+    /// we stash the instance at init so `SamiApp.body` can hand over the AppState.
+    static private(set) var shared: SamiAppDelegate?
+
+    /// Populated once AppState is ready (see SamiApp.body's `.task`). Before that,
+    /// the lifecycle decisions default to the AppKit standard (quit on last close).
+    var appState: AppState?
+
+    override init() {
+        super.init()
+        Self.shared = self
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // AppKit asks after the last window closes; returning false keeps the
+        // process alive. We consult AppState so the check respects live task state
+        // (optimization in progress, watched folders, automations).
+        guard let appState else { return true }
+        // Don't terminate if the user has any reason to stay alive.
+        return !MainActor.assumeIsolated { appState.shouldStayAliveWithoutWindow }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Re-clicking the Dock icon, or re-launching the app while it's already
+        // running, routes through here. Returning `true` asks SwiftUI/AppKit to
+        // open / un-hide the default window — exactly what the user wants.
+        if !flag {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        return true
+    }
+}
+
+/// Menu bar icon label with frame-swap animation.
+///
+/// Critical constraint: `MenuBarExtra` installs the label through AppKit's
+/// `NSStatusItem`, which captures a snapshot of the SwiftUI view tree into an
+/// `NSImage` and then renders that static bitmap in the menu bar. SwiftUI-level
+/// effects (`symbolEffect`, `scaleEffect`, `opacity`, etc.) change the view tree
+/// but don't force AppKit to re-snapshot — the bitmap in the status item stays
+/// the same. Result: the icon looks frozen even though SwiftUI is animating.
+///
+/// The pattern that does work (Enter Space uses it for its sync spinner): pre-
+/// render a set of NSImage frames, and swap the actual `Image(nsImage:)` source
+/// at each tick. Changing the image source updates the underlying NSImage object
+/// the status item sees, so AppKit redraws.
+///
+/// Here we pre-render 12 "swim" frames combining a sinusoidal scale pulse with a
+/// small horizontal drift — making the shark look like it's swimming toward you.
+struct SamiMenuBarIcon: View {
+    @Environment(AppState.self) private var appState
+    @State private var swimFrames: [NSImage] = []
+    @State private var currentFrame: Int = 0
+    @State private var animationTask: Task<Void, Never>?
+
+    /// Number of pre-rendered swim frames. 12 is enough to read as smooth at our
+    /// update rate; more costs memory for no perceptual gain at this size.
+    private static let totalFrames = 12
+
+    var body: some View {
+        Group {
+            if appState.isOptimizing && currentFrame < swimFrames.count {
+                // The NSImage path needs the same imageScale modifier as the idle
+                // path or it renders at its natural 1:1 pixel size — which is
+                // smaller than the SwiftUI symbol's `.large` sizing. Without this
+                // the icon appeared to shrink the moment a task started.
+                Image(nsImage: swimFrames[currentFrame])
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image("SamiShark")
+                    .renderingMode(.template)
+                    .imageScale(.large)
+            }
+        }
+        // Fixed frame shared by both branches so the icon never changes size
+        // between idle and animating.
+        .frame(width: 18, height: 18)
+        .onAppear {
+            if swimFrames.isEmpty {
+                swimFrames = Self.generateSwimFrames(totalFrames: Self.totalFrames)
+            }
+            if appState.isOptimizing { startAnimation() }
+        }
+        .onChange(of: appState.isOptimizing) { _, running in
+            if running {
+                startAnimation()
+            } else {
+                stopAnimation()
+            }
+        }
+        .onDisappear { stopAnimation() }
+    }
+
+    private func startAnimation() {
+        guard animationTask == nil else { return }
+        animationTask = Task { @MainActor in
+            // ~12 Hz — one full swim cycle every second, which matches the
+            // "calm shark cruising" vibe we want (not frantic).
+            let nanosPerFrame: UInt64 = 1_000_000_000 / 12
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: nanosPerFrame)
+                currentFrame = (currentFrame + 1) % Self.totalFrames
+            }
+        }
+    }
+
+    private func stopAnimation() {
+        animationTask?.cancel()
+        animationTask = nil
+        currentFrame = 0
+    }
+
+    // MARK: - Frame Generation
+
+    /// Pre-render `totalFrames` copies of the shark symbol at varying opacity so
+    /// it reads as a stationary shimmer — the shape stays put, only the drawn
+    /// alpha changes. The `fraction:` argument to `NSImage.draw(...)` writes that
+    /// alpha into the frame's bitmap; because the frame stays a template image,
+    /// the menu bar tints whatever alpha we baked in with the appearance color.
+    ///
+    /// Shape doesn't move. No scale. No offset. Just a breathing opacity curve.
+    private static func generateSwimFrames(totalFrames: Int) -> [NSImage] {
+        guard let source = NSImage(named: "SamiShark") else {
+            return []
+        }
+        let frameSize = NSSize(width: 22, height: 22)
+
+        var frames: [NSImage] = []
+        for i in 0..<totalFrames {
+            // Sinusoidal alpha from 0.45 at the dim trough to 1.0 at the bright
+            // peak. The peak sits in the middle of the cycle so the shimmer eases
+            // in and out rather than strobing.
+            let t = CGFloat(i) / CGFloat(totalFrames) * .pi * 2
+            let alpha = 0.725 + 0.275 * sin(t)
+
+            let frame = NSImage(size: frameSize)
+            frame.isTemplate = true
+
+            frame.lockFocus()
+            // Use draw(in:from:) with `from: .zero` so NSImage treats the source
+            // as a whole (its entire extent) and scales it to fill the destination
+            // rect. The previous draw(at:from:) signature was cropping a 22×22
+            // top-left sub-region of the source — which for an SF Symbol whose
+            // natural size is tiny meant the frame got a partial-then-scaled render.
+            source.draw(
+                in: NSRect(origin: .zero, size: frameSize),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: alpha
+            )
+            frame.unlockFocus()
+            frames.append(frame)
+        }
+        return frames
+    }
+}
+
+/// Content of the menu bar popover. Shows current state + quick actions. Kept
+/// intentionally small — the main UI lives in the window.
+struct SamiMenuBarContent: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        currentStatusLine
+
+        Divider()
+
+        Button("Open Sami") {
+            NSApp.activate(ignoringOtherApps: true)
+            // Bring the main window forward. If it was closed, SwiftUI re-creates it.
+            for window in NSApp.windows where window.canBecomeMain {
+                window.makeKeyAndOrderFront(nil)
+                return
+            }
+            // Fallback: ask SwiftUI to restore the default scene.
+            openWindow(id: "main")
+        }
+        .keyboardShortcut("o")
+
+        // Task controls visible only while something is running. Pause/resume are a
+        // single toggle button (the label reflects current state). Cancel is
+        // destructive and explicitly confirms by role.
+        if appState.isOptimizing {
+            Divider()
+
+            if isPaused {
+                Button("Resume") { resumeCurrentTask() }
+            } else {
+                Button("Pause") { appState.pauseOptimization() }
+            }
+
+            Button("Cancel Current Task", role: .destructive) {
+                appState.cancelOptimization()
+            }
+        }
+
+        Divider()
+
+        Button("Quit Sami") {
+            NSApp.terminate(nil)
+        }
+        .keyboardShortcut("q")
+    }
+
+    /// Status text derived from coarse-grained AppState flags only — deliberately
+    /// does NOT read `optimizationProgress.overall.completedItems` etc. Those
+    /// tick at 10 Hz during a run, and reading them here would rebuild the menu
+    /// scene at that rate.
+    ///
+    /// Font is deliberately *not* set so SwiftUI uses the default menu item font.
+    /// Earlier we forced `.caption` which made status text look smaller than the
+    /// surrounding Open Sami / Pause / Quit buttons.
+    @ViewBuilder
+    private var currentStatusLine: some View {
+        if appState.isOptimizing {
+            if isPaused {
+                Text("Paused")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Running a task…")
+            }
+        } else {
+            Text("Idle")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Derived pause state — AppState marks the status as `.paused(progress:)` while
+    /// keeping `isOptimizing = true` so the run can be resumed cleanly.
+    private var isPaused: Bool {
+        guard let id = appState.runningTaskId else { return false }
+        if case .paused = appState.taskStatus(for: id) { return true }
+        return false
+    }
+
+    /// The existing optimization pipeline doesn't have an explicit resume API on
+    /// AppState — the task row's Run button re-runs. We flip the status back to
+    /// `.running` so the main loop (which checks `isOptimizing`) keeps going; the
+    /// executor's loop is already driving forward so this is just a UI signal.
+    private func resumeCurrentTask() {
+        guard let id = appState.runningTaskId else { return }
+        if case .paused(let progress) = appState.taskStatus(for: id) {
+            appState.setTaskStatus(.running(progress: progress), for: id)
+        }
+    }
+}
+
+#endif

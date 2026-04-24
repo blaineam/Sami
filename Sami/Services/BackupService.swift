@@ -7,23 +7,26 @@ import UIKit
 import AppKit
 #endif
 
-/// Service for backing up original files before optimization
+/// Service for backing up original files before optimization.
+///
+/// Stateless per-task: the destination folder is injected at init so different tasks
+/// can back up to different destinations. The service does not own the security-scoped
+/// resource — the caller is responsible for `startAccessingSecurityScopedResource()` on
+/// the URL before handing it in.
 actor BackupService {
-    private var cachedBackupURL: URL?
+    let backupFolder: URL
 
-    // MARK: - Folder Selection
+    init(backupFolder: URL) {
+        self.backupFolder = backupFolder
+    }
+
+    // MARK: - Folder Selection (still used by the task editor to pick a folder)
 
     #if os(macOS)
-    /// Select a backup folder using NSOpenPanel (macOS)
-    func selectBackupFolder() async throws -> URL {
-        #if DEBUG
-        NSLog("🟢 BackupService.selectBackupFolder() STARTED")
-        #endif
-
-        let url = try await MainActor.run {
-            #if DEBUG
-            NSLog("🟡 Creating NSOpenPanel...")
-            #endif
+    /// Present a folder picker and return the chosen URL. Does not persist — the caller
+    /// is responsible for creating and storing a security-scoped bookmark.
+    static func pickFolder() async throws -> URL {
+        try await MainActor.run {
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
@@ -33,148 +36,23 @@ actor BackupService {
             panel.message = "Choose a folder to store backup copies of original files"
             panel.prompt = "Select"
 
-            #if DEBUG
-            NSLog("🟡 Running modal dialog...")
-            #endif
-            let response = panel.runModal()
-            #if DEBUG
-            NSLog("🟡 Modal response: %d (OK=%d, Cancel=%d)", response.rawValue, NSApplication.ModalResponse.OK.rawValue, NSApplication.ModalResponse.cancel.rawValue)
-            #endif
-
-            if response == .OK {
-                if let selectedURL = panel.url {
-                    #if DEBUG
-                    NSLog("✅ User selected folder: %@", selectedURL.path)
-                    #endif
-                    return selectedURL
-                } else {
-                    #if DEBUG
-                    NSLog("❌ Response was OK but URL is nil!")
-                    #endif
-                    throw BackupServiceError.selectionCancelled
-                }
-            } else {
-                #if DEBUG
-                NSLog("⚠️ User cancelled or closed dialog")
-                #endif
-                throw BackupServiceError.selectionCancelled
+            if panel.runModal() == .OK, let selectedURL = panel.url {
+                return selectedURL
             }
-        }
-
-        #if DEBUG
-        NSLog("🟢 Back in selectBackupFolder, got URL: %@", url.path)
-        print("📁 BackupService: Folder selected: \(url.path)")
-        print("📁 BackupService: Attempting to save bookmark...")
-        #endif
-
-        // Save security-scoped bookmark
-        do {
-            try await MainActor.run { try FolderService.saveBookmark(for: url, key: BookmarkKeys.backupFolder) }
-            #if DEBUG
-            print("✅ BackupService: Bookmark saved successfully")
-            #endif
-            cachedBackupURL = url
-
-            // Immediately test if we can restore it
-            if let restored = try await MainActor.run(body: { try FolderService.restoreBookmark(for: BookmarkKeys.backupFolder) }) {
-                #if DEBUG
-                print("✅ BackupService: Bookmark restoration test PASSED - URL: \(restored.path)")
-                #endif
-            } else {
-                #if DEBUG
-                print("❌ BackupService: Bookmark restoration test FAILED - returned nil")
-                #endif
-            }
-
-            return url
-        } catch {
-            #if DEBUG
-            print("❌ BackupService: Failed to save bookmark - \(error.localizedDescription)")
-            if let nsError = error as NSError? {
-                print("   Error domain: \(nsError.domain), code: \(nsError.code)")
-                print("   User info: \(nsError.userInfo)")
-            }
-            #endif
-            throw error
+            throw BackupServiceError.selectionCancelled
         }
     }
     #endif
 
-    // MARK: - Bookmark Management
-
-    /// Get the currently configured backup folder URL
-    /// Returns nil if no folder is configured or if bookmark resolution fails
-    func getBackupFolder() async -> URL? {
-        if let cached = cachedBackupURL {
-            return cached
-        }
-
-        do {
-            guard let url = try await MainActor.run(body: { try FolderService.restoreBookmark(for: BookmarkKeys.backupFolder) }) else {
-                #if DEBUG
-                print("⚠️ BackupService: No backup folder configured")
-                #endif
-                return nil
-            }
-
-            cachedBackupURL = url
-            return url
-        } catch {
-            #if DEBUG
-            print("❌ BackupService: Failed to restore backup folder bookmark - \(error.localizedDescription)")
-            #endif
-            if let nsError = error as NSError? {
-                #if DEBUG
-                print("   Error domain: \(nsError.domain), code: \(nsError.code)")
-                #endif
-
-                // Handle specific error cases
-                switch nsError.code {
-                case 100002:
-                    #if DEBUG
-                    print("   → Security-scoped bookmark issue. The backup folder may need to be re-selected.")
-                    #endif
-                case 259, 260, 261:
-                    #if DEBUG
-                    print("   → Corrupted or invalid bookmark data. Clearing bookmark - please re-select backup folder.")
-                    #endif
-                    // Clear the corrupted bookmark
-                    await MainActor.run {
-                        FolderService.deleteBookmark(for: BookmarkKeys.backupFolder)
-                    }
-                default:
-                    #if DEBUG
-                    print("   → Bookmark restoration failed. Backup will be skipped.")
-                    #endif
-                }
-            }
-            // Don't throw - just return nil to skip backup gracefully
-            return nil
-        }
-    }
-
-    /// Clear the backup folder setting
-    func clearBackupFolder() async {
-        await MainActor.run { FolderService.deleteBookmark(for: BookmarkKeys.backupFolder) }
-        cachedBackupURL = nil
-    }
-
     // MARK: - Backup Operations
 
-    /// Backup an image from PhotosKit before optimization
-    /// Returns backup URL on success, nil on failure (doesn't throw - failures are logged)
+    /// Backup image data (e.g. from PhotosKit) before optimization.
+    /// Returns the backup URL on success, nil on failure.
     func backupImage(
         data: Data,
         fileName: String,
         creationDate: Date?
     ) async -> URL? {
-        guard let backupFolder = await getBackupFolder() else {
-            #if DEBUG
-            print("⏭️ BackupService: Skipping backup for \(fileName) - no backup folder available")
-            #endif
-            return nil
-        }
-
         do {
             let backupURL = try await performBackup(
                 data: data,
@@ -190,58 +68,36 @@ actor BackupService {
             #if DEBUG
             print("❌ BackupService: Failed to backup \(fileName) - \(error.localizedDescription)")
             #endif
-            // Don't throw - backup failure shouldn't stop optimization
             return nil
         }
     }
 
-    /// Backup a file from disk before optimization
-    /// Throws an error if backup is configured but fails - optimization should NOT proceed without backup
-    /// Note: Assumes the source file's parent folder is already being accessed (via task-level access)
+    /// Backup a file from disk before optimization. Throws on failure — optimization
+    /// should not proceed without a confirmed backup once the user has opted in.
     func backupFile(at url: URL, creationDate: Date?) async throws -> URL? {
-        guard let backupFolder = await getBackupFolder() else {
-            // No backup folder configured - return nil to allow optimization without backup
-            return nil
-        }
-
-        // Sanity-check the source. Previous iterations capped this at 2 GB because the
-        // backup path loaded the whole file into memory; the streaming rewrite removed
-        // that constraint, so the cap just caused spurious failures on long videos.
-        // We still require a positive size (zero-byte files aren't worth backing up).
+        // Sanity-check the source. Streaming removed the memory cap, so we only reject
+        // empty/unreadable files.
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let fileSize = attrs[.size] as? Int64 ?? 0
         guard fileSize > 0 else {
             throw BackupServiceError.backupFailed("Source file is empty or unreadable")
         }
 
-        // Use streaming + throttling so network-mounted backup volumes (NAS / SMB /
-        // iCloud) don't get saturated by back-to-back bulk writes.
         let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
         let destinationURL = generateUniqueURL(in: dateFolder, fileName: url.lastPathComponent)
         try await streamCopy(from: url, to: destinationURL, totalBytes: fileSize)
         return destinationURL
     }
 
-    /// Backup a video file before optimization
-    /// Returns backup URL on success, nil on failure (doesn't throw - failures are logged)
-    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
+    /// Backup a video file before optimization. Never throws — failures return nil so
+    /// video optimization can continue without a backup (matches the prior behavior
+    /// contract for the Photos Library pipeline).
     func backupVideo(at url: URL, creationDate: Date?) async -> URL? {
-        guard let backupFolder = await getBackupFolder() else {
-            #if DEBUG
-            print("⏭️ BackupService: Skipping backup for \(url.lastPathComponent) - no backup folder available")
-            #endif
-            return nil
-        }
-
         do {
             let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
             let destinationURL = generateUniqueURL(in: dateFolder, fileName: url.lastPathComponent)
-
             let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
-            // Stream with back-pressure on bandwidth-sensitive targets. Previously this
-            // was `FileManager.copyItem`, which writes at link speed and killed SMB mounts.
             try await streamCopy(from: url, to: destinationURL, totalBytes: fileSize)
-
             #if DEBUG
             print("✅ BackupService: Backed up \(url.lastPathComponent) to \(destinationURL.path)")
             #endif
@@ -256,8 +112,6 @@ actor BackupService {
 
     // MARK: - Private Helpers
 
-    /// Perform the actual backup operation
-    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
     private func performBackup(
         data: Data,
         fileName: String,
@@ -272,18 +126,12 @@ actor BackupService {
 
     // MARK: - Throttled streaming writes
     //
-    // Writing backups with `Data.write(to:)` or `FileManager.copyItem(at:to:)` issues a
-    // single bulk write at link speed. For local SSDs that's fine; for SMB/NAS or iCloud
-    // it drops the connection or hammers the link hard enough to make everything else
-    // unusable. These helpers chunk writes into ~4 MB pieces and yield between chunks
-    // when the destination volume is network/File Provider-backed.
+    // Single-shot Data.write / FileManager.copyItem saturate network mounts. These
+    // helpers chunk writes into ~4 MB pieces and yield between chunks on
+    // bandwidth-sensitive destinations.
 
-    /// Maximum chunk size (bytes) for streamed writes. 4 MB is small enough to yield
-    /// quickly on slow links, large enough that local SSD writes don't get syscall-bound.
     private static let streamChunkBytes = 4 * 1024 * 1024
 
-    /// Streaming copy from `source` to `destination`. On bandwidth-sensitive destination
-    /// volumes, yields a short amount of time between chunks so the link stays responsive.
     private func streamCopy(from source: URL, to destination: URL, totalBytes: Int64) async throws {
         let destinationKind = VolumeInfo.classify(destination)
         let yieldNanos = Self.yieldNanoseconds(for: destinationKind)
@@ -331,23 +179,18 @@ actor BackupService {
                 await Task.yield()
             }
         }
-        _ = totalBytes  // currently unused; reserved for future per-file progress wiring.
+        _ = totalBytes
     }
 
-    /// In-memory streaming write — used for image/PDF data that's already been produced
-    /// in RAM (no on-disk source).
     private func streamWrite(_ data: Data, to destination: URL) async throws {
         let destinationKind = VolumeInfo.classify(destination)
         let yieldNanos = Self.yieldNanoseconds(for: destinationKind)
 
-        // Fast path: local volumes get a plain atomic write. No yields needed — the
-        // system buffers and flushes on its own.
         if !destinationKind.isBandwidthSensitive {
             try data.write(to: destination, options: .atomic)
             return
         }
 
-        // Slow path: bandwidth-sensitive destination. Write in chunks with yields.
         guard let output = OutputStream(url: destination, append: false) else {
             throw BackupServiceError.writeFailed
         }
@@ -382,13 +225,10 @@ actor BackupService {
         }
     }
 
-    /// How long to sleep between chunks for a given destination volume. Network and
-    /// File Provider volumes get a 100 ms breather per 4 MB chunk (~40 MB/s ceiling —
-    /// plenty for backups, nice to the link). Local volumes get 0.
     private static func yieldNanoseconds(for kind: VolumeKind) -> UInt64 {
         switch kind {
-        case .network: return 100_000_000  // 100 ms
-        case .fileProvider: return 50_000_000  // 50 ms
+        case .network: return 100_000_000
+        case .fileProvider: return 50_000_000
         default: return 0
         }
     }
@@ -415,28 +255,21 @@ actor BackupService {
         return dayFolder
     }
 
-    /// Sanitize a filename by removing path separators and traversal sequences
     private func sanitizeFileName(_ fileName: String) -> String {
-        // Extract just the last path component to strip any directory traversal
         let lastComponent = (fileName as NSString).lastPathComponent
-        // Remove any remaining path separators or null bytes
         let sanitized = lastComponent
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "\\", with: "_")
             .replacingOccurrences(of: "\0", with: "")
-        // Ensure we have a non-empty filename
         return sanitized.isEmpty ? "unnamed_backup" : sanitized
     }
 
-    /// Generate a unique filename if one already exists
     private func generateUniqueURL(in folder: URL, fileName: String) -> URL {
         let safeFileName = sanitizeFileName(fileName)
         var destinationURL = folder.appendingPathComponent(safeFileName)
 
-        // Verify the resolved URL is still within the expected folder using standardized paths
         guard destinationURL.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") ||
               destinationURL.standardizedFileURL.path == folder.standardizedFileURL.path else {
-            // Fallback to a UUID-based name if path escapes the folder
             return folder.appendingPathComponent("\(UUID().uuidString).\((safeFileName as NSString).pathExtension)")
         }
 
@@ -453,7 +286,6 @@ actor BackupService {
             } while FileManager.default.fileExists(atPath: destinationURL.path) && counter <= maxAttempts
 
             if counter > maxAttempts {
-                // Fallback to UUID-based name to avoid infinite loop
                 destinationURL = folder.appendingPathComponent("\(UUID().uuidString).\(ext)")
             }
         }
@@ -463,15 +295,8 @@ actor BackupService {
 
     // MARK: - Statistics
 
-    /// Get backup folder statistics
-    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
+    /// Aggregate stats for this backup folder.
     func getBackupStatistics() async throws -> BackupStatistics? {
-        guard let backupFolder = await getBackupFolder() else {
-            return nil
-        }
-
-        // Backup folder is already being accessed in AppState - don't call start/stop again
-
         var totalSize: Int64 = 0
         var fileCount = 0
 
@@ -484,7 +309,6 @@ actor BackupService {
 
         while let fileURL = enumerator?.nextObject() as? URL {
             let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
-
             if resourceValues?.isDirectory == false {
                 totalSize += Int64(resourceValues?.fileSize ?? 0)
                 fileCount += 1
@@ -498,15 +322,8 @@ actor BackupService {
         )
     }
 
-    /// Delete all backups
-    /// Note: Assumes backupFolder is already being accessed (via AppState.init())
+    /// Delete all backups in this folder.
     func clearAllBackups() async throws {
-        guard let backupFolder = await getBackupFolder() else {
-            return
-        }
-
-        // Backup folder is already being accessed in AppState - don't call start/stop again
-
         let fileManager = FileManager.default
         let contents = try fileManager.contentsOfDirectory(
             at: backupFolder,
