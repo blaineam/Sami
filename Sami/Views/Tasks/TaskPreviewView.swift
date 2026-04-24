@@ -2,16 +2,32 @@ import SwiftUI
 import SwiftData
 import Photos
 
-/// Preview view for a task - shows matching assets in a grid with tap-to-compare
+/// Items that were previewed for a task run. Passed to the executor so it runs on exactly
+/// what the user saw — no silent re-scans that pull in newly-matched media.
+enum TaskPreviewSelection {
+    case photos([MediaAsset])
+    case files([FileAsset])
+
+    var count: Int {
+        switch self {
+        case .photos(let assets): return assets.count
+        case .files(let files): return files.count
+        }
+    }
+}
+
+/// Preview view for a task: shows matching assets in a grid. The user can either run every
+/// previewed item or enter selection mode and run a subset.
 struct TaskPreviewView: View {
     let task: TaskDefinition
-    let onRun: () -> Void
+    let onRun: (TaskPreviewSelection) -> Void
 
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
-    @State private var assets: [MediaAsset] = []
+    @State private var photoAssets: [MediaAsset] = []
+    @State private var fileAssets: [FileAsset] = []
     @State private var isScanning = true
     @State private var scanCount = 0
     @State private var thumbnails: [String: Image] = [:]
@@ -21,9 +37,29 @@ struct TaskPreviewView: View {
     @State private var cursorPosition: CGPoint = .zero
     @State private var isCursorInWindow = false
 
+    // Selection state — lets the user choose which previewed items to optimize.
+    @State private var selectionMode = false
+    @State private var selectedIDs: Set<String> = []
+
     private let columns = [
         GridItem(.adaptive(minimum: 120, maximum: 200), spacing: 4)
     ]
+
+    private var isFolderTask: Bool {
+        if case .localFolder = task.sourceType { return true }
+        return false
+    }
+
+    private var totalCount: Int {
+        isFolderTask ? fileAssets.count : photoAssets.count
+    }
+
+    private var totalSize: Int64 {
+        if isFolderTask {
+            return fileAssets.reduce(Int64(0)) { $0 + $1.fileSize }
+        }
+        return photoAssets.reduce(Int64(0)) { $0 + $1.fileSize }
+    }
 
     var body: some View {
         ZStack {
@@ -48,79 +84,31 @@ struct TaskPreviewView: View {
             .allowsHitTesting(false)
 
             VStack(spacing: 0) {
-            if isScanning {
-                Spacer()
-                VStack(spacing: 16) {
-                    ProgressView()
-                        .controlSize(.large)
-                    Text("Scanning...")
-                        .font(.headline)
-                    Text("\(scanCount) matching assets found")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            } else if assets.isEmpty {
-                Spacer()
-                ContentUnavailableView(
-                    "No Matching Assets",
-                    systemImage: "photo.on.rectangle",
-                    description: Text("No media matches this task's filter rules. Try adjusting the targeting settings.")
-                )
-                Spacer()
-            } else {
-                // Asset count header
-                VStack(spacing: 8) {
-                    HStack {
-                        Label("\(assets.count) assets", systemImage: "photo.stack")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-
-                        Spacer()
-
-                        let totalSize = assets.reduce(Int64(0)) { $0 + $1.fileSize }
-                        Text(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file))
-                            .font(.subheadline.monospacedDigit())
+                if isScanning {
+                    Spacer()
+                    VStack(spacing: 16) {
+                        ProgressView()
+                            .controlSize(.large)
+                        Text("Scanning...")
+                            .font(.headline)
+                        Text("\(scanCount) matching \(isFolderTask ? "files" : "assets") found")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-
-                    if let savings = estimatedSavings {
-                        HStack {
-                            Text("Estimated Savings:")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(Int(savings.percentage))% • \(formattedBytes(savings.bytes))")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.green)
-                        }
-                        .padding(.top, 4)
-                    }
+                    Spacer()
+                } else if totalCount == 0 {
+                    Spacer()
+                    ContentUnavailableView(
+                        "No Matching Assets",
+                        systemImage: "photo.on.rectangle",
+                        description: Text("No media matches this task's filter rules. Try adjusting the targeting settings.")
+                    )
+                    Spacer()
+                } else {
+                    headerRow
+                    assetGrid
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
 
-                // Asset grid
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 3) {
-                        ForEach(assets) { asset in
-                            PreviewAssetCell(
-                                asset: asset,
-                                thumbnail: thumbnails[asset.id]
-                            )
-                            .onTapGesture {
-                                selectedAsset = asset
-                            }
-                            .task {
-                                await loadThumbnail(for: asset)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 3)
-                }
-            }
-
-                // Bottom bar
                 bottomBar
             }
         }
@@ -129,7 +117,24 @@ struct TaskPreviewView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if totalCount > 0 {
+                    Button {
+                        toggleSelectionMode()
+                    } label: {
+                        Label(selectionMode ? "Cancel" : "Select", systemImage: selectionMode ? "xmark.circle" : "checkmark.circle")
+                    }
+
+                    if selectionMode {
+                        Menu {
+                            Button("Select All") { selectAll() }
+                            Button("Deselect All") { selectedIDs.removeAll() }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+
                 Button {
                     editingTask = true
                 } label: {
@@ -165,10 +170,6 @@ struct TaskPreviewView: View {
                     Task { @MainActor in
                         cursorPosition = location
                         isCursorInWindow = true
-                        #if DEBUG
-                        print("🎯 Preview tap at: \(location)")
-                        #endif
-
                         try? await Task.sleep(for: .seconds(2.5))
                         isCursorInWindow = false
                     }
@@ -177,9 +178,117 @@ struct TaskPreviewView: View {
         #endif
     }
 
+    // MARK: - Header
+
+    private var headerRow: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Label("\(totalCount) \(isFolderTask ? "files" : "assets")", systemImage: "photo.stack")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Text(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            if let savings = estimatedSavings {
+                HStack {
+                    Text("Estimated Savings:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Int(savings.percentage))% • \(formattedBytes(savings.bytes))")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.green)
+                }
+                .padding(.top, 4)
+            }
+
+            if selectionMode {
+                HStack {
+                    Text("\(selectedIDs.count) selected")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.blue)
+                    Spacer()
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: - Asset grid
+
+    @ViewBuilder
+    private var assetGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 3) {
+                if isFolderTask {
+                    ForEach(fileAssets) { file in
+                        FilePreviewCell(
+                            asset: file,
+                            isSelected: selectedIDs.contains(file.url.path),
+                            selectionMode: selectionMode
+                        )
+                        .onTapGesture {
+                            handleTap(id: file.url.path, openAction: nil)
+                        }
+                    }
+                } else {
+                    ForEach(photoAssets) { asset in
+                        PreviewAssetCell(
+                            asset: asset,
+                            thumbnail: thumbnails[asset.id],
+                            isSelected: selectedIDs.contains(asset.id),
+                            selectionMode: selectionMode
+                        )
+                        .onTapGesture {
+                            handleTap(id: asset.id, openAction: { selectedAsset = asset })
+                        }
+                        .task {
+                            await loadThumbnail(for: asset)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 3)
+        }
+    }
+
+    private func handleTap(id: String, openAction: (() -> Void)?) {
+        if selectionMode {
+            if selectedIDs.contains(id) {
+                selectedIDs.remove(id)
+            } else {
+                selectedIDs.insert(id)
+            }
+        } else {
+            openAction?()
+        }
+    }
+
+    private func toggleSelectionMode() {
+        selectionMode.toggle()
+        if !selectionMode {
+            selectedIDs.removeAll()
+        }
+    }
+
+    private func selectAll() {
+        if isFolderTask {
+            selectedIDs = Set(fileAssets.map { $0.url.path })
+        } else {
+            selectedIDs = Set(photoAssets.map { $0.id })
+        }
+    }
+
+    // MARK: - Bottom bar
+
     private var bottomBar: some View {
         HStack(spacing: 16) {
-            // Settings summary
             VStack(alignment: .leading, spacing: 2) {
                 let types = [
                     task.mediaTypeFilter.includePhotos ? "Photos" : nil,
@@ -190,8 +299,12 @@ struct TaskPreviewView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if task.mediaTypeFilter.includePhotos {
-                    Text("Quality: \(Int(task.optimizationConfig.imageQuality * 100))%")
+                if task.mediaTypeFilter.olderThan.isImmediate {
+                    Text("No age filter")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                } else {
+                    Text(task.mediaTypeFilter.olderThan.rawValue)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -200,25 +313,62 @@ struct TaskPreviewView: View {
             Spacer()
 
             Button {
-                onRun()
-                dismiss()
+                performRun()
             } label: {
-                Label("Run Task", systemImage: "play.fill")
+                Label(runButtonTitle, systemImage: "play.fill")
             }
             .buttonStyle(.borderedProminent)
-            .disabled(isScanning || assets.isEmpty)
+            .disabled(isScanning || totalCount == 0 || (selectionMode && selectedIDs.isEmpty))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.bar)
     }
 
+    private var runButtonTitle: String {
+        if selectionMode {
+            return "Run \(selectedIDs.count) Selected"
+        }
+        return "Run All (\(totalCount))"
+    }
+
+    private func performRun() {
+        let selection: TaskPreviewSelection
+        if isFolderTask {
+            let toRun: [FileAsset]
+            if selectionMode && !selectedIDs.isEmpty {
+                toRun = fileAssets.filter { selectedIDs.contains($0.url.path) }
+            } else {
+                toRun = fileAssets
+            }
+            selection = .files(toRun)
+        } else {
+            let toRun: [MediaAsset]
+            if selectionMode && !selectedIDs.isEmpty {
+                toRun = photoAssets.filter { selectedIDs.contains($0.id) }
+            } else {
+                toRun = photoAssets
+            }
+            selection = .photos(toRun)
+        }
+        onRun(selection)
+        dismiss()
+    }
+
     // MARK: - Asset Scanning
 
     private func scanForAssets() async {
-        let photosService = PhotosService()
         let store = OptimizedAssetStore(modelContainer: modelContext.container)
 
+        if case .localFolder(let bookmarkKeyData, _) = task.sourceType {
+            await scanFolder(bookmark: bookmarkKeyData, store: store)
+        } else {
+            await scanPhotos(store: store)
+        }
+    }
+
+    private func scanPhotos(store: OptimizedAssetStore) async {
+        let photosService = PhotosService()
         do {
             let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
             let settings = task.optimizationConfig.toOptimizationSettings()
@@ -236,45 +386,121 @@ struct TaskPreviewView: View {
             let filtered = allAssets.filter { task.mediaTypeFilter.matches($0) }
 
             await MainActor.run {
-                assets = filtered
-                estimatedSavings = calculateEstimatedSavings(for: filtered)
+                photoAssets = filtered
+                estimatedSavings = calculatePhotoSavings(for: filtered)
                 isScanning = false
             }
         } catch {
-            await MainActor.run {
-                isScanning = false
-            }
+            await MainActor.run { isScanning = false }
         }
     }
 
-    private func calculateEstimatedSavings(for assets: [MediaAsset]) -> (percentage: Double, bytes: Int64)? {
+    private func scanFolder(bookmark: Data?, store: OptimizedAssetStore) async {
+        guard let bookmarkKeyData = bookmark,
+              let bookmarkKey = String(data: bookmarkKeyData, encoding: .utf8),
+              let bookmarkData = FolderService.loadBookmarkFromKeychain(forKey: bookmarkKey) else {
+            await MainActor.run { isScanning = false }
+            return
+        }
+
+        var isStale = false
+        let url: URL
+        do {
+            #if os(macOS)
+            url = try URL(
+                resolvingBookmarkData: bookmarkData,
+                options: .withSecurityScope,
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            #else
+            url = try URL(
+                resolvingBookmarkData: bookmarkData,
+                options: [],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            )
+            #endif
+        } catch {
+            await MainActor.run { isScanning = false }
+            return
+        }
+
+        guard url.startAccessingSecurityScopedResource() else {
+            await MainActor.run { isScanning = false }
+            return
+        }
+        defer { url.stopAccessingSecurityScopedResource() }
+
+        do {
+            let folderService = FolderService()
+            let settings = task.optimizationConfig.toOptimizationSettings()
+            let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
+            let files = try await folderService.scanFolder(
+                at: url,
+                settings: settings,
+                optimizedPaths: Set(optimizedIdentifiers)
+            )
+
+            // Apply task-level age/size filters (matches executor behavior).
+            let cutoff = task.mediaTypeFilter.olderThan.date
+            let minSize = task.mediaTypeFilter.minFileSize
+            let isImmediate = task.mediaTypeFilter.olderThan.isImmediate
+            let filtered = files.filter { file in
+                if !isImmediate, let creationDate = file.creationDate, creationDate > cutoff {
+                    return false
+                }
+                if file.fileSize < minSize { return false }
+                return true
+            }
+
+            await MainActor.run {
+                fileAssets = filtered
+                estimatedSavings = calculateFileSavings(for: filtered)
+                isScanning = false
+            }
+        } catch {
+            await MainActor.run { isScanning = false }
+        }
+    }
+
+    // MARK: - Savings estimation
+
+    private func calculatePhotoSavings(for assets: [MediaAsset]) -> (percentage: Double, bytes: Int64)? {
         guard !assets.isEmpty else { return nil }
+        let total = assets.reduce(Int64(0)) { $0 + $1.fileSize }
 
-        let totalSize = assets.reduce(Int64(0)) { $0 + $1.fileSize }
-
-        // Estimate compression based on media type and settings
-        var estimatedRatio: Double = 0.0
-        var photoCount = 0
-        var videoCount = 0
-
+        var ratioSum: Double = 0
         for asset in assets {
             if asset.isImage {
-                photoCount += 1
-                // Image compression typically achieves 20-40% size reduction
-                estimatedRatio += 0.30
+                ratioSum += 0.30
             } else if asset.isVideo {
-                videoCount += 1
-                // Video compression varies by codec
-                let codecRatio: Double = task.optimizationConfig.videoCodec == .hevc ? 0.55 : 0.35
-                estimatedRatio += codecRatio
+                ratioSum += task.optimizationConfig.videoCodec == .hevc ? 0.55 : 0.35
             }
         }
 
-        let avgRatio = estimatedRatio / Double(assets.count)
-        let savedBytes = Int64(Double(totalSize) * avgRatio)
-        let percentage = avgRatio * 100
+        let avg = ratioSum / Double(assets.count)
+        return (percentage: avg * 100, bytes: Int64(Double(total) * avg))
+    }
 
-        return (percentage: percentage, bytes: savedBytes)
+    private func calculateFileSavings(for files: [FileAsset]) -> (percentage: Double, bytes: Int64)? {
+        guard !files.isEmpty else { return nil }
+        let total = files.reduce(Int64(0)) { $0 + $1.fileSize }
+
+        var ratioSum: Double = 0
+        for file in files {
+            switch file.resourceType {
+            case .raw: ratioSum += 0.85
+            case .jpeg, .png, .heif: ratioSum += 0.30
+            case .gif: ratioSum += 0.40
+            case .video: ratioSum += task.optimizationConfig.videoCodec == .hevc ? 0.45 : 0.25
+            case .pdf: ratioSum += 0.40
+            default: break
+            }
+        }
+
+        let avg = ratioSum / Double(files.count)
+        return (percentage: avg * 100, bytes: Int64(Double(total) * avg))
     }
 
     private func formattedBytes(_ bytes: Int64) -> String {
@@ -314,18 +540,18 @@ struct TaskPreviewView: View {
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.isReleasedWhenClosed = false
-
-        // Enable native fullscreen
         window.collectionBehavior = [.fullScreenPrimary]
     }
     #endif
 }
 
-// MARK: - Preview Asset Cell
+// MARK: - Preview Asset Cell (photos)
 
 private struct PreviewAssetCell: View {
     let asset: MediaAsset
     let thumbnail: Image?
+    let isSelected: Bool
+    let selectionMode: Bool
 
     var body: some View {
         GeometryReader { geo in
@@ -348,7 +574,6 @@ private struct PreviewAssetCell: View {
                 }
                 .clipped()
 
-                // Info overlay
                 HStack(spacing: 4) {
                     if asset.isVideo {
                         Image(systemName: "video.fill")
@@ -363,21 +588,96 @@ private struct PreviewAssetCell: View {
                 .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 3))
                 .padding(4)
 
-                // Tap indicator
-                VStack {
-                    HStack {
+                if selectionMode {
+                    VStack {
+                        HStack {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(isSelected ? .blue : .white)
+                                .shadow(color: .black.opacity(0.6), radius: 2)
+                                .padding(6)
+                            Spacer()
+                        }
                         Spacer()
-                        Image(systemName: "arrow.left.and.right.square")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white)
-                            .padding(4)
-                            .background(.black.opacity(0.4), in: Circle())
-                            .padding(4)
                     }
-                    Spacer()
+                } else {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Image(systemName: "arrow.left.and.right.square")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .padding(4)
+                                .background(.black.opacity(0.4), in: Circle())
+                                .padding(4)
+                        }
+                        Spacer()
+                    }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(isSelected ? .blue : .clear, lineWidth: 2)
+            )
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+// MARK: - File Preview Cell (folder tasks)
+
+private struct FilePreviewCell: View {
+    let asset: FileAsset
+    let isSelected: Bool
+    let selectionMode: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomLeading) {
+                Rectangle()
+                    .fill(.quaternary)
+                    .frame(width: geo.size.width, height: geo.size.width)
+                    .overlay {
+                        VStack(spacing: 4) {
+                            Image(systemName: asset.resourceType.icon)
+                                .font(.system(size: 28))
+                                .foregroundStyle(.secondary)
+                            Text(asset.fileName)
+                                .font(.caption2)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 4)
+                        }
+                    }
+
+                Text(asset.formattedFileSize)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 3))
+                    .padding(4)
+
+                if selectionMode {
+                    VStack {
+                        HStack {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(isSelected ? .blue : .white)
+                                .shadow(color: .black.opacity(0.6), radius: 2)
+                                .padding(6)
+                            Spacer()
+                        }
+                        Spacer()
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(isSelected ? .blue : .clear, lineWidth: 2)
+            )
         }
         .aspectRatio(1, contentMode: .fit)
     }
@@ -387,7 +687,7 @@ private struct PreviewAssetCell: View {
     NavigationStack {
         TaskPreviewView(
             task: TaskDefinition(name: "Test Task"),
-            onRun: {}
+            onRun: { _ in }
         )
         .environment(AppState())
     }

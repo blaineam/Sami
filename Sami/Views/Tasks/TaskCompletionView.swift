@@ -34,8 +34,12 @@ struct TaskCompletionView: View {
                         GridItem(.flexible()),
                         GridItem(.flexible())
                     ], spacing: 12) {
+                        // Card labels are disambiguated: two cards used to both read
+                        // "Optimized" — one showing an item count and one showing a byte
+                        // size — which read as "optimized count is larger than original
+                        // size" at a glance.
                         StatCard(
-                            label: "Optimized",
+                            label: "Successful",
                             value: "\(summary.successfulOptimizations)",
                             icon: "checkmark.circle.fill",
                             color: .green
@@ -51,14 +55,14 @@ struct TaskCompletionView: View {
                         }
 
                         StatCard(
-                            label: "Original",
+                            label: "Original Size",
                             value: ByteCountFormatter.string(fromByteCount: summary.totalOriginalSize, countStyle: .file),
                             icon: "arrow.up.doc",
                             color: .secondary
                         )
 
                         StatCard(
-                            label: "Optimized",
+                            label: "Optimized Size",
                             value: ByteCountFormatter.string(fromByteCount: summary.totalOptimizedSize, countStyle: .file),
                             icon: "arrow.down.doc",
                             color: .blue

@@ -79,7 +79,7 @@ struct TaskListView: View {
             .navigationDestination(item: $previewingTask) { task in
                 TaskPreviewView(
                     task: task,
-                    onRun: { runTask(task) }
+                    onRun: { selection in runTask(task, preSelection: selection) }
                 )
             }
             .sheet(isPresented: $showingNewTask) {
@@ -138,6 +138,16 @@ struct TaskListView: View {
             }
             .onAppear {
                 checkForQueuedTasks()
+                checkForWatchedFolderTriggers()
+            }
+            .onChange(of: appState.pendingWatchedTaskTriggers.count) { _, _ in
+                checkForWatchedFolderTriggers()
+            }
+            .onChange(of: appState.isOptimizing) { _, isOptimizing in
+                if !isOptimizing {
+                    // A run just finished — flush any triggers that arrived while busy.
+                    checkForWatchedFolderTriggers()
+                }
             }
         }
     }
@@ -165,6 +175,25 @@ struct TaskListView: View {
             // Run the task
             runTask(task)
         }
+    }
+
+    // MARK: - Watched Folder Triggers
+
+    /// Drain the watched-folder trigger queue. Only start a new run if nothing else is
+    /// running — otherwise the trigger stays queued and we try again when the current
+    /// run completes (via `onChange(of: appState.isOptimizing)`).
+    private func checkForWatchedFolderTriggers() {
+        guard !appState.isOptimizing, appState.runningTaskId == nil else { return }
+        guard let taskID = appState.dequeueWatchedTaskTrigger() else { return }
+        guard let task = appState.taskDefinitions.first(where: { $0.id == taskID }) else { return }
+
+        #if DEBUG
+        print("👁️ Watched folder fired — running task '\(task.name)'")
+        #endif
+
+        // Skip the preview for watched runs: the user explicitly asked for automatic
+        // re-optimization. If they want confirmation, they can toggle off watching.
+        runTask(task)
     }
 
     // MARK: - Empty State
@@ -265,10 +294,10 @@ struct TaskListView: View {
         }
     }
 
-    private func runTask(_ task: TaskDefinition) {
+    private func runTask(_ task: TaskDefinition, preSelection: TaskPreviewSelection? = nil) {
         appState.setActiveTask(task)
         Task {
-            await startTaskExecution(task)
+            await startTaskExecution(task, preSelection: preSelection)
         }
     }
 
@@ -280,7 +309,7 @@ struct TaskListView: View {
         appState.cancelOptimization()
     }
 
-    private func startTaskExecution(_ task: TaskDefinition) async {
+    private func startTaskExecution(_ task: TaskDefinition, preSelection: TaskPreviewSelection? = nil) async {
         let photosService = PhotosService()
         let store = OptimizedAssetStore(modelContainer: modelContext.container)
 
@@ -292,12 +321,27 @@ struct TaskListView: View {
 
         do {
             // Check if this is a folder-based task or Photos Library task
-            if case .localFolder(let bookmark) = task.sourceType {
+            if case .localFolder(let bookmark, let options) = task.sourceType {
                 // Folder-based task execution
-                try await executeFolderTask(task, bookmark: bookmark, store: store)
+                let preSelectedFiles: [FileAsset]?
+                if case .files(let files) = preSelection { preSelectedFiles = files } else { preSelectedFiles = nil }
+                try await executeFolderTask(
+                    task,
+                    bookmark: bookmark,
+                    options: options,
+                    store: store,
+                    preSelectedFiles: preSelectedFiles
+                )
             } else {
                 // Photos Library task execution
-                try await executePhotosLibraryTask(task, photosService: photosService, store: store)
+                let preSelectedPhotos: [MediaAsset]?
+                if case .photos(let assets) = preSelection { preSelectedPhotos = assets } else { preSelectedPhotos = nil }
+                try await executePhotosLibraryTask(
+                    task,
+                    photosService: photosService,
+                    store: store,
+                    preSelectedAssets: preSelectedPhotos
+                )
             }
 
             // Send success notification if enabled
@@ -332,9 +376,9 @@ struct TaskListView: View {
     private func executePhotosLibraryTask(
         _ task: TaskDefinition,
         photosService: PhotosService,
-        store: OptimizedAssetStore
+        store: OptimizedAssetStore,
+        preSelectedAssets: [MediaAsset]? = nil
     ) async throws {
-        let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
         let settings = task.optimizationConfig.toOptimizationSettings()
 
         // Check for cancellation before starting scan
@@ -345,28 +389,34 @@ struct TaskListView: View {
             return
         }
 
-        let assets = try await photosService.fetchOptimizableAssetsWithProgress(
-            settings: settings,
-            optimizedIdentifiers: optimizedIdentifiers,
-            progressCallback: { found, _ in
-                Task { @MainActor in
-                    // Only update if still scanning (not cancelled)
-                    if appState.isOptimizing {
-                        appState.setTaskStatus(.scanning(found: found), for: task.id)
+        // Honor the exact set of assets chosen in preview — do not re-scan, which would
+        // silently pull in newly-matching media the user never saw or approved.
+        let filteredAssets: [MediaAsset]
+        if let preSelectedAssets {
+            filteredAssets = preSelectedAssets
+        } else {
+            let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
+            let assets = try await photosService.fetchOptimizableAssetsWithProgress(
+                settings: settings,
+                optimizedIdentifiers: optimizedIdentifiers,
+                progressCallback: { found, _ in
+                    Task { @MainActor in
+                        if appState.isOptimizing {
+                            appState.setTaskStatus(.scanning(found: found), for: task.id)
+                        }
                     }
                 }
-            }
-        )
+            )
 
-        // Check for cancellation after scan completes
-        guard appState.isOptimizing else {
-            await MainActor.run {
-                appState.setTaskStatus(.idle, for: task.id)
+            guard appState.isOptimizing else {
+                await MainActor.run {
+                    appState.setTaskStatus(.idle, for: task.id)
+                }
+                return
             }
-            return
+
+            filteredAssets = assets.filter { task.mediaTypeFilter.matches($0) }
         }
-
-        let filteredAssets = assets.filter { task.mediaTypeFilter.matches($0) }
 
         if filteredAssets.isEmpty {
             await MainActor.run {
@@ -474,7 +524,9 @@ struct TaskListView: View {
     private func executeFolderTask(
         _ task: TaskDefinition,
         bookmark: Data?,
-        store: OptimizedAssetStore
+        options: FolderSourceOptions,
+        store: OptimizedAssetStore,
+        preSelectedFiles: [FileAsset]? = nil
     ) async throws {
         // Get bookmark key from task
         guard let bookmarkKeyData = bookmark,
@@ -568,16 +620,12 @@ struct TaskListView: View {
         }
 
         let folderService = FolderService()
-        var settings = task.optimizationConfig.toOptimizationSettings()
+        let settings = task.optimizationConfig.toOptimizationSettings()
 
-        // For local folder tasks, enable backup if global backup folder is configured
-        if appState.backupFolderURL != nil {
-            settings.createBackup = true
-        }
-
-        // Get optimized file paths
-        let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
-        let optimizedPaths = Set(optimizedIdentifiers.compactMap { $0 })
+        // Backup is per-task: we no longer auto-enable it just because a global backup
+        // folder is configured. Forcing it on caused the "file too large for backup"
+        // failure to take out optimizations on tasks that never asked for backup.
+        // If you want backup for a folder task, tick the box in the task editor.
 
         // Check for cancellation before starting scan
         guard appState.isOptimizing else {
@@ -587,52 +635,54 @@ struct TaskListView: View {
             return
         }
 
-        // Scan folder for files
-        let fileAssets = try await folderService.scanFolder(
-            at: url,
-            settings: settings,
-            optimizedPaths: optimizedPaths
-        )
+        // Determine the file set. When the user chose items in the preview, honor that exact set.
+        // Re-scanning would silently pull in newly-matching files the user never approved.
+        let filteredFiles: [FileAsset]
+        if let preSelectedFiles {
+            filteredFiles = preSelectedFiles
+        } else {
+            let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
+            let optimizedPaths = Set(optimizedIdentifiers.compactMap { $0 })
 
-        #if DEBUG
-        print("📊 Folder scan results:")
-        print("   Total files found: \(fileAssets.count)")
-        print("   Filter settings:")
-        print("     - Older than: \(task.mediaTypeFilter.olderThan.rawValue)")
-        print("     - Min size: \(ByteCountFormatter.string(fromByteCount: task.mediaTypeFilter.minFileSize, countStyle: .file))")
-        #endif
+            let fileAssets = try await folderService.scanFolder(
+                at: url,
+                settings: settings,
+                optimizedPaths: optimizedPaths
+            )
 
-        // Filter by age and size (folder-specific filters)
-        var ageFiltered = 0
-        var sizeFiltered = 0
-        let filteredFiles = fileAssets.filter { file in
-            // Check age
-            if let creationDate = file.creationDate {
-                let cutoffDate = task.mediaTypeFilter.olderThan.date
-                if creationDate > cutoffDate {
+            #if DEBUG
+            print("📊 Folder scan results:")
+            print("   Total files found: \(fileAssets.count)")
+            print("   Filter settings:")
+            print("     - Older than: \(task.mediaTypeFilter.olderThan.rawValue)")
+            print("     - Min size: \(ByteCountFormatter.string(fromByteCount: task.mediaTypeFilter.minFileSize, countStyle: .file))")
+            #endif
+
+            // Filter by age and size (folder-specific filters)
+            let isImmediate = task.mediaTypeFilter.olderThan.isImmediate
+            let cutoffDate = task.mediaTypeFilter.olderThan.date
+            let minSize = task.mediaTypeFilter.minFileSize
+
+            var ageFiltered = 0
+            var sizeFiltered = 0
+            filteredFiles = fileAssets.filter { file in
+                if !isImmediate, let creationDate = file.creationDate, creationDate > cutoffDate {
                     ageFiltered += 1
                     return false
                 }
+                if file.fileSize < minSize {
+                    sizeFiltered += 1
+                    return false
+                }
+                return true
             }
 
-            // Check size
-            if file.fileSize < task.mediaTypeFilter.minFileSize {
-                sizeFiltered += 1
-                return false
-            }
-
-            return true
+            #if DEBUG
+            print("   Files after filtering: \(filteredFiles.count)")
+            if ageFiltered > 0 { print("     ⚠️ Filtered out \(ageFiltered) files (too new)") }
+            if sizeFiltered > 0 { print("     ⚠️ Filtered out \(sizeFiltered) files (too small)") }
+            #endif
         }
-
-        #if DEBUG
-        print("   Files after filtering: \(filteredFiles.count)")
-        if ageFiltered > 0 {
-            print("     ⚠️ Filtered out \(ageFiltered) files (too new)")
-        }
-        if sizeFiltered > 0 {
-            print("     ⚠️ Filtered out \(sizeFiltered) files (too small)")
-        }
-        #endif
 
         await MainActor.run {
             appState.setTaskStatus(.scanning(found: filteredFiles.count), for: task.id)
@@ -668,17 +718,46 @@ struct TaskListView: View {
 
         // For local folder tasks, always create backups if backup folder is configured
         // (since files are modified in place - destructive operation)
-        let shouldBackup = task.optimizationConfig.createBackup || appState.backupFolderURL != nil
+        // Backup is strictly opt-in per task. It requires both the task-level toggle
+        // AND a configured global backup folder; missing either means we skip.
+        let shouldBackup = task.optimizationConfig.createBackup && appState.backupFolderURL != nil
         let backupService = shouldBackup ? BackupService() : nil
 
-        if shouldBackup && appState.backupFolderURL == nil {
+        if task.optimizationConfig.createBackup && appState.backupFolderURL == nil {
             #if DEBUG
-            print("⚠️ Backup requested but no backup folder configured")
+            print("⚠️ Task asked for backup but no global backup folder is configured — proceeding without backup")
             #endif
         }
 
+        // Classify the volume so we can throttle appropriately and enable File Provider
+        // materialization when needed. The current executor runs files serially, but on
+        // bandwidth-sensitive volumes we also insert a short pause between files to keep
+        // the link from being hammered by burst reads of the next file's data.
+        let volumeKind = VolumeInfo.classify(url)
+        let remoteCoordinator = volumeKind.mayRequireMaterialization ? RemoteFileCoordinator() : nil
+        let evictAfter = options.evictAfterOptimization && volumeKind.mayRequireMaterialization
+        // Pause between files on bandwidth-sensitive volumes so we don't hammer the link
+        // with back-to-back reads. User-configurable via FolderSourceOptions.
+        let interFilePauseNanos: UInt64 = {
+            guard volumeKind.isBandwidthSensitive else { return 0 }
+            // 0.5s default, scaled down when the user sets a higher concurrency override.
+            let concurrencyBoost = max(1, options.networkVolumeMaxConcurrency)
+            return UInt64(500_000_000 / concurrencyBoost)
+        }()
+
+        #if DEBUG
+        let limit = volumeKind.recommendedConcurrency(userOverride: options.networkVolumeMaxConcurrency)
+        print("🗄️ Volume classified as \(volumeKind.displayName), concurrency hint=\(limit), evictAfter=\(evictAfter), interFilePauseMs=\(interFilePauseNanos / 1_000_000)")
+        #endif
+
+        var isFirstFile = true
         for fileAsset in filteredFiles {
             guard appState.isOptimizing else { break }
+
+            if !isFirstFile && interFilePauseNanos > 0 {
+                try? await Task.sleep(nanoseconds: interFilePauseNanos)
+            }
+            isFirstFile = false
 
             await MainActor.run {
                 appState.updateCurrentItemProgress(
@@ -693,6 +772,10 @@ struct TaskListView: View {
                 #if DEBUG
                 print("🔄 Starting file optimization: \(fileAsset.fileName) (\(fileAsset.formattedFileSize))")
                 #endif
+                // Capture the display name in a local so the @Sendable closure doesn't
+                // reach into fileAsset (which isn't Sendable) directly.
+                let displayName = fileAsset.fileName
+                let identifier = fileAsset.url.path
                 let result = try await folderService.optimizeFileInPlace(
                     at: fileAsset.url,
                     settings: settings,
@@ -700,7 +783,23 @@ struct TaskListView: View {
                     videoOptimizer: videoOptimizer,
                     pdfOptimizer: pdfOptimizer,
                     backupService: backupService,
-                    parentFolderAccessed: true  // Folder scope already active from executeFolderTask
+                    parentFolderAccessed: true,  // Folder scope already active from executeFolderTask
+                    remoteCoordinator: remoteCoordinator,
+                    evictAfter: evictAfter,
+                    progressCallback: { progress in
+                        // Video encodes can run for minutes; surface incremental progress
+                        // so the user doesn't stare at an unchanging bar. Mirror the
+                        // Photos Library mapping: reserve the first 20% for loading and
+                        // the last 20% for saving, with encoding filling the middle 60%.
+                        Task { @MainActor in
+                            appState.updateCurrentItemProgress(
+                                assetId: identifier,
+                                fileName: displayName,
+                                phase: .encoding,
+                                progress: 0.2 + progress * 0.6
+                            )
+                        }
+                    }
                 )
 
                 await MainActor.run {
@@ -1011,6 +1110,11 @@ struct TaskRowView: View {
             // Inline progress
             if case .running(let progress) = status {
                 DualProgressIndicator(progress: progress)
+                // Live activity feed — lets the user watch successes/failures scroll by
+                // with reasons, which is the only way to understand failure clusters.
+                if !results.isEmpty {
+                    LiveActivityFeed(results: results)
+                }
             }
 
             if case .scanning(let found) = status {
@@ -1164,9 +1268,18 @@ struct TaskRowView: View {
                 }
             }
 
-            Label(task.mediaTypeFilter.olderThan.rawValue, systemImage: "calendar")
+            Label(
+                task.mediaTypeFilter.olderThan.isImmediate ? "Any age" : task.mediaTypeFilter.olderThan.rawValue,
+                systemImage: "calendar"
+            )
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+
+            if case .localFolder(_, let options) = task.sourceType, options.watchForChanges {
+                Label("Watching", systemImage: "eye")
+                    .font(.caption2)
+                    .foregroundStyle(.blue)
+            }
 
             if task.mediaTypeFilter.includeVideos {
                 Label(task.optimizationConfig.videoCodec.rawValue, systemImage: task.optimizationConfig.videoCodec.icon)
@@ -1607,7 +1720,7 @@ struct DeletionQueueReviewView: View {
                         #endif
 
                         if asset.isImage {
-                            let backupData = try Data(contentsOf: backupURL)
+                            let backupData = try Data(contentsOf: backupURL, options: .mappedIfSafe)
                             try await photosService.replaceAsset(asset.phAsset, withImageData: backupData)
                             #if DEBUG
                             print("✅ Restored image: \(asset.fileName)")

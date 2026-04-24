@@ -68,102 +68,104 @@ actor ImageOptimizer {
 
     /// Convert RAW image data to HEIF with HDR preservation
     func convertRAWToHEIF(data: Data, settings: OptimizationSettings) async throws -> Data {
-        // Load RAW image with Core Image
-        guard let ciImage = CIImage(data: data, options: [
-            .applyOrientationProperty: true
-        ]) else {
-            throw ImageOptimizerError.loadFailed
+        // RAW decoding yields a full uncompressed bitmap that easily runs tens of MB
+        // per image. Wrap the entire encode pipeline in an autoreleasepool so the
+        // CIImage/CGImage pair is dropped the instant we return, rather than lingering
+        // until the next async suspension drains the surrounding pool.
+        try autoreleasepool {
+            guard let ciImage = CIImage(data: data, options: [
+                .applyOrientationProperty: true
+            ]) else {
+                throw ImageOptimizerError.loadFailed
+            }
+
+            let source = CGImageSourceCreateWithData(data as CFData, nil)
+            let isHDR = isHDRImage(ciImage)
+            let outputData = NSMutableData()
+
+            guard let destination = CGImageDestinationCreateWithData(
+                outputData as CFMutableData,
+                UTType.heic.identifier as CFString,
+                1,
+                nil
+            ) else {
+                throw ImageOptimizerError.destinationCreationFailed
+            }
+
+            guard let cgImage = context.createCGImage(
+                ciImage,
+                from: ciImage.extent,
+                format: isHDR ? .RGBA16 : .RGBA8,
+                colorSpace: isHDR ? (CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()) : CGColorSpaceCreateDeviceRGB()
+            ) else {
+                throw ImageOptimizerError.renderFailed
+            }
+
+            var options: [CFString: Any] = [
+                kCGImageDestinationLossyCompressionQuality: settings.rawOutputFormat.quality
+            ]
+
+            // CIImage with .applyOrientationProperty already rotates the pixel data to
+            // the correct orientation, so we write orientation = .up (1) to avoid
+            // double-rotation.
+            options[kCGImagePropertyOrientation] = CGImagePropertyOrientation.up.rawValue
+
+            if let source = source {
+                mergeSourceMetadata(from: source, into: &options)
+            }
+
+            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+            guard CGImageDestinationFinalize(destination) else {
+                throw ImageOptimizerError.finalizeFailed
+            }
+
+            return outputData as Data
         }
-
-        // Also load via ImageIO so we can copy the full EXIF/TIFF/GPS metadata
-        let source = CGImageSourceCreateWithData(data as CFData, nil)
-
-        // Check for HDR color space
-        let isHDR = isHDRImage(ciImage)
-
-        // Create output data
-        let outputData = NSMutableData()
-
-        guard let destination = CGImageDestinationCreateWithData(
-            outputData as CFMutableData,
-            UTType.heic.identifier as CFString,
-            1,
-            nil
-        ) else {
-            throw ImageOptimizerError.destinationCreationFailed
-        }
-
-        // Render CI Image to CG Image
-        guard let cgImage = context.createCGImage(
-            ciImage,
-            from: ciImage.extent,
-            format: isHDR ? .RGBA16 : .RGBA8,
-            colorSpace: isHDR ? (CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()) : CGColorSpaceCreateDeviceRGB()
-        ) else {
-            throw ImageOptimizerError.renderFailed
-        }
-
-        // Set compression options
-        var options: [CFString: Any] = [
-            kCGImageDestinationLossyCompressionQuality: settings.rawOutputFormat.quality
-        ]
-
-        // CIImage with .applyOrientationProperty already rotates the pixel data to
-        // the correct orientation, so we write orientation = .up (1) to avoid
-        // double-rotation. We set this *before* merging source metadata so that
-        // the source's original orientation tag doesn't overwrite it.
-        options[kCGImagePropertyOrientation] = CGImagePropertyOrientation.up.rawValue
-
-        // Preserve all other metadata (EXIF, TIFF, GPS, IPTC, etc.) from the source
-        if let source = source {
-            mergeSourceMetadata(from: source, into: &options)
-        }
-
-        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
-
-        guard CGImageDestinationFinalize(destination) else {
-            throw ImageOptimizerError.finalizeFailed
-        }
-
-        return outputData as Data
     }
 
     // MARK: - JPEG Optimization
 
     /// Re-encode JPEG with optimized quality settings
     func optimizeJPEG(data: Data, quality: Double) throws -> Data {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw ImageOptimizerError.loadFailed
+        // CGImageSource, CGImage, and NSMutableData are all ObjC-backed and hold large
+        // uncompressed pixel buffers. Draining an autoreleasepool around the encode
+        // keeps peak memory at ~one image's decoded bitmap instead of letting it
+        // accumulate across files in a batch.
+        try autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw ImageOptimizerError.loadFailed
+            }
+
+            // Determine if we should convert to HEIF for better compression
+            // HEIF provides better quality at same file size
+            let outputData = NSMutableData()
+
+            guard let destination = CGImageDestinationCreateWithData(
+                outputData as CFMutableData,
+                UTType.heic.identifier as CFString,
+                1,
+                nil
+            ) else {
+                throw ImageOptimizerError.destinationCreationFailed
+            }
+
+            var options: [CFString: Any] = [
+                kCGImageDestinationLossyCompressionQuality: quality
+            ]
+
+            // Preserve all metadata (EXIF, TIFF, GPS, IPTC, orientation, etc.)
+            mergeSourceMetadata(from: source, into: &options)
+
+            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+            guard CGImageDestinationFinalize(destination) else {
+                throw ImageOptimizerError.finalizeFailed
+            }
+
+            return outputData as Data
         }
-
-        // Determine if we should convert to HEIF for better compression
-        // HEIF provides better quality at same file size
-        let outputData = NSMutableData()
-
-        guard let destination = CGImageDestinationCreateWithData(
-            outputData as CFMutableData,
-            UTType.heic.identifier as CFString,
-            1,
-            nil
-        ) else {
-            throw ImageOptimizerError.destinationCreationFailed
-        }
-
-        var options: [CFString: Any] = [
-            kCGImageDestinationLossyCompressionQuality: quality
-        ]
-
-        // Preserve all metadata (EXIF, TIFF, GPS, IPTC, orientation, etc.)
-        mergeSourceMetadata(from: source, into: &options)
-
-        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
-
-        guard CGImageDestinationFinalize(destination) else {
-            throw ImageOptimizerError.finalizeFailed
-        }
-
-        return outputData as Data
     }
 
     // MARK: - PNG Optimization
@@ -176,50 +178,45 @@ actor ImageOptimizer {
 
         let frameCount = CGImageSourceGetCount(source)
 
-        // Check if animated PNG
+        // Animated PNG path is async because it may yield between frames — let it
+        // handle its own autoreleasepool granularity.
         if frameCount > 1 {
             return try await optimizeAnimatedPNG(source: source, frameCount: frameCount, quality: settings.imageQuality)
         }
 
-        // Single frame PNG - convert to HEIF
-        guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw ImageOptimizerError.loadFailed
+        // Single-frame path is entirely synchronous CoreImage work — wrap it so the
+        // decoded bitmap and destination buffer drop immediately on return.
+        return try autoreleasepool {
+            guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw ImageOptimizerError.loadFailed
+            }
+
+            let hasAlpha = cgImage.alphaInfo != .none && cgImage.alphaInfo != .noneSkipLast && cgImage.alphaInfo != .noneSkipFirst
+            if hasAlpha {
+                return try optimizePNGWithPalette(source: source, cgImage: cgImage)
+            }
+
+            let outputData = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                outputData as CFMutableData,
+                UTType.heic.identifier as CFString,
+                1,
+                nil
+            ) else {
+                throw ImageOptimizerError.destinationCreationFailed
+            }
+
+            var options: [CFString: Any] = [
+                kCGImageDestinationLossyCompressionQuality: settings.imageQuality
+            ]
+            mergeSourceMetadata(from: source, into: &options)
+            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+            guard CGImageDestinationFinalize(destination) else {
+                throw ImageOptimizerError.finalizeFailed
+            }
+            return outputData as Data
         }
-
-        // Check if image has alpha channel
-        let hasAlpha = cgImage.alphaInfo != .none && cgImage.alphaInfo != .noneSkipLast && cgImage.alphaInfo != .noneSkipFirst
-
-        if hasAlpha {
-            // Keep as PNG but with palette reduction for transparency support
-            return try optimizePNGWithPalette(source: source, cgImage: cgImage)
-        }
-
-        // Convert to HEIF for non-alpha images
-        let outputData = NSMutableData()
-
-        guard let destination = CGImageDestinationCreateWithData(
-            outputData as CFMutableData,
-            UTType.heic.identifier as CFString,
-            1,
-            nil
-        ) else {
-            throw ImageOptimizerError.destinationCreationFailed
-        }
-
-        var options: [CFString: Any] = [
-            kCGImageDestinationLossyCompressionQuality: settings.imageQuality
-        ]
-
-        // Preserve all metadata from the source PNG
-        mergeSourceMetadata(from: source, into: &options)
-
-        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
-
-        guard CGImageDestinationFinalize(destination) else {
-            throw ImageOptimizerError.finalizeFailed
-        }
-
-        return outputData as Data
     }
 
     /// Optimize animated PNG while preserving animation
@@ -240,16 +237,17 @@ actor ImageOptimizer {
             CGImageDestinationSetProperties(destination, globalProps)
         }
 
-        // Process each frame
+        // Process each frame inside its own autoreleasepool — decoded frame bitmaps
+        // are large and cumulative. Without per-frame draining, a 60-frame APNG would
+        // hold 60 uncompressed copies in memory by the time it finalized.
         for i in 0..<frameCount {
-            guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
-                continue
+            autoreleasepool {
+                guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
+                    return
+                }
+                let frameProps = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
+                CGImageDestinationAddImage(destination, cgImage, frameProps as CFDictionary?)
             }
-
-            // Get frame properties (duration, etc.)
-            let frameProps = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
-
-            CGImageDestinationAddImage(destination, cgImage, frameProps as CFDictionary?)
         }
 
         guard CGImageDestinationFinalize(destination) else {
@@ -318,19 +316,20 @@ actor ImageOptimizer {
             CGImageDestinationSetProperties(destination, mutableProps as CFDictionary)
         }
 
-        // Process each frame with compression
+        // Drain the autoreleasepool per frame — GIF frames decode into full bitmaps,
+        // so a 100-frame animation with 10 MB bitmaps would otherwise hold a gigabyte
+        // in flight until the outer function returns.
         for i in 0..<frameCount {
-            guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
-                continue
+            autoreleasepool {
+                guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
+                    return
+                }
+                var frameProps: [String: Any] = [:]
+                if let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [String: Any] {
+                    frameProps = props
+                }
+                CGImageDestinationAddImage(destination, cgImage, frameProps as CFDictionary)
             }
-
-            // Get frame properties and preserve timing
-            var frameProps: [String: Any] = [:]
-            if let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [String: Any] {
-                frameProps = props
-            }
-
-            CGImageDestinationAddImage(destination, cgImage, frameProps as CFDictionary)
         }
 
         guard CGImageDestinationFinalize(destination) else {
@@ -411,6 +410,10 @@ actor ImageOptimizer {
             return try optimizeGIFNative(at: url)
         }
 
+        // The optimized output is about to be returned as a single Data that callers
+        // will write back to disk. Read it eagerly (not mapped) so we can delete the
+        // temp file immediately — mapped reads would keep the file descriptor open and
+        // the temp stays around until GC drops the mapping.
         let optimizedData = try Data(contentsOf: outputURL)
         try? FileManager.default.removeItem(at: outputURL)
 
@@ -420,7 +423,7 @@ actor ImageOptimizer {
 
     /// Native GIF optimization (cross-platform)
     private func optimizeGIFNative(at url: URL) throws -> Data {
-        let data = try Data(contentsOf: url)
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
 
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
             throw ImageOptimizerError.loadFailed
@@ -443,14 +446,15 @@ actor ImageOptimizer {
             CGImageDestinationSetProperties(destination, globalProps)
         }
 
-        // Process each frame
+        // Per-frame autoreleasepool — see the GIF + APNG paths above for rationale.
         for i in 0..<frameCount {
-            guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
-                continue
+            autoreleasepool {
+                guard let cgImage = CGImageSourceCreateImageAtIndex(source, i, nil) else {
+                    return
+                }
+                let frameProps = CGImageSourceCopyPropertiesAtIndex(source, i, nil)
+                CGImageDestinationAddImage(destination, cgImage, frameProps)
             }
-
-            let frameProps = CGImageSourceCopyPropertiesAtIndex(source, i, nil)
-            CGImageDestinationAddImage(destination, cgImage, frameProps)
         }
 
         guard CGImageDestinationFinalize(destination) else {

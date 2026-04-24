@@ -36,6 +36,12 @@ struct SamiApp: App {
         WindowGroup {
             MainTabView()
                 .environment(appState)
+                .task {
+                    // Restore watchers for tasks with watchForChanges enabled.
+                    await MainActor.run {
+                        appState.syncWatchedFolders()
+                    }
+                }
         }
         .modelContainer(sharedModelContainer)
 
