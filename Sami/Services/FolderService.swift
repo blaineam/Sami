@@ -312,7 +312,15 @@ actor FolderService {
     }
 
     /// Optimize a file in place, returning the new file size
-    /// - Parameter parentFolderAccessed: Set to true if the parent folder's security scope is already active
+    /// - Parameters:
+    ///   - parentFolderAccessed: Set to true if the parent folder's security scope is already active
+    ///   - remoteCoordinator: Optional File Provider coordinator. When set, the file is
+    ///     materialized before read and (optionally) evicted after write.
+    ///   - evictAfter: When true and the file lives on a File Provider volume, request
+    ///     eviction of the local cached copy after a successful optimization.
+    ///   - progressCallback: Forwarded to the video optimizer so long encodes report
+    ///     incremental progress instead of sitting at 0% for minutes. Other file types
+    ///     finish quickly enough that we don't bother wiring fine-grained progress.
     func optimizeFileInPlace(
         at url: URL,
         settings: OptimizationSettings,
@@ -320,7 +328,10 @@ actor FolderService {
         videoOptimizer: VideoOptimizer,
         pdfOptimizer: PDFOptimizer,
         backupService: BackupService?,
-        parentFolderAccessed: Bool = false
+        parentFolderAccessed: Bool = false,
+        remoteCoordinator: RemoteFileCoordinator? = nil,
+        evictAfter: Bool = false,
+        progressCallback: (@Sendable (Double) -> Void)? = nil
     ) async throws -> OptimizationResult {
         // Only start accessing if parent folder scope is not already active
         let needsAccess = !parentFolderAccessed
@@ -334,6 +345,13 @@ actor FolderService {
             if needsAccess {
                 url.stopAccessingSecurityScopedResource()
             }
+        }
+
+        // For File Provider-backed files, materialize before we try to read. This
+        // surfaces network errors as errors (instead of silent zero-byte reads) and lets
+        // the user retry without losing their place.
+        if let remoteCoordinator {
+            try await remoteCoordinator.materialize(url)
         }
 
         let fileAsset = try FileAsset(url: url)
@@ -372,24 +390,39 @@ actor FolderService {
         let optimizedURL: URL
         let optimizedType: MediaResourceType
 
-        // Cap file size to prevent memory exhaustion (2GB)
-        let maxFileSize: Int64 = 2_000_000_000
-        guard originalSize < maxFileSize else {
-            return OptimizationResult(
-                assetIdentifier: url.path,
-                fileName: fileAsset.fileName,
-                resourceType: fileAsset.resourceType,
-                originalSize: originalSize,
-                optimizedSize: originalSize,
-                success: false,
-                errorMessage: "File too large to optimize (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)))",
-                backupPath: nil
-            )
+        // Per-type size caps.
+        // - Videos: unbounded. AVFoundation streams — the old 2 GB cap was just
+        //   gratuitously blocking large movies.
+        // - Images / GIFs / PDFs: on iOS, cap at half of physical RAM (no swap, hard
+        //   OOM consequences). On macOS, no cap — the system has swap and the kernel's
+        //   VM can page a file-backed Data mapping; an arbitrary ceiling just gets in
+        //   the user's way.
+        if fileAsset.resourceType != .video {
+            #if os(iOS)
+            let physical = Int64(ProcessInfo.processInfo.physicalMemory)
+            let ceiling = physical / 2
+            guard originalSize < ceiling else {
+                return OptimizationResult(
+                    assetIdentifier: url.path,
+                    fileName: fileAsset.fileName,
+                    resourceType: fileAsset.resourceType,
+                    originalSize: originalSize,
+                    optimizedSize: originalSize,
+                    success: false,
+                    errorMessage: "File too large for this device's memory (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)))",
+                    backupPath: nil
+                )
+            }
+            #endif
+            // macOS intentionally has no cap.
         }
 
         switch fileAsset.resourceType {
         case .raw, .jpeg, .png:
-            let data = try Data(contentsOf: url)
+            // Memory-mapped read: the kernel pages bytes in on demand and evicts under
+            // pressure, so the file's raw payload doesn't count against our dirty
+            // memory footprint — critical on iOS where there's no swap to fall back on.
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
             let optimizedData = try await imageOptimizer.optimizeImage(
                 data: data,
                 sourceType: fileAsset.resourceType,
@@ -412,40 +445,14 @@ actor FolderService {
                 )
             }
 
-            // Write optimized data atomically to avoid TOCTOU race conditions.
-            // Write to a temp file first, then atomically move into place.
             let newURL = url.deletingPathExtension().appendingPathExtension("heic")
-            if newURL == url {
-                // Same file path - write atomically in place
-                try optimizedData.write(to: newURL, options: .atomic)
-            } else {
-                // Different extension - write new file, then remove original atomically
-                let tempURL = newURL.deletingLastPathComponent()
-                    .appendingPathComponent(".\(UUID().uuidString).heic")
-                try optimizedData.write(to: tempURL, options: .atomic)
-                do {
-                    // Use replaceItemAt for atomic swap where possible
-                    if FileManager.default.fileExists(atPath: newURL.path) {
-                        _ = try FileManager.default.replaceItemAt(newURL, withItemAt: tempURL)
-                    } else {
-                        try FileManager.default.moveItem(at: tempURL, to: newURL)
-                    }
-                    // Only remove original after replacement succeeded
-                    try FileManager.default.removeItem(at: url)
-                } catch {
-                    // Clean up temp file on failure to prevent orphans
-                    try? FileManager.default.removeItem(at: tempURL)
-                    throw error
-                }
-            }
-
+            try Self.atomicReplace(at: url, finalURL: newURL, writing: optimizedData)
             optimizedURL = newURL
             optimizedType = .heif
 
         case .gif:
             let optimizedData = try await imageOptimizer.optimizeGIF(at: url, settings: settings)
 
-            // Only proceed if optimized version is smaller
             guard Int64(optimizedData.count) < originalSize else {
                 #if DEBUG
                 print("⚠️ Optimized GIF size >= original, keeping original")
@@ -461,28 +468,29 @@ actor FolderService {
                 )
             }
 
-            try optimizedData.write(to: url)
+            try Self.atomicReplace(at: url, finalURL: url, writing: optimizedData)
             optimizedURL = url
             optimizedType = .gif
 
         case .video:
+            // Encode to a system-managed volume-local temp directory. Writing directly into
+            // the source folder hits sandbox/permission issues on some external SSDs.
+            let tempDir = try Self.makeReplacementDirectory(near: url)
+            defer { try? FileManager.default.removeItem(at: tempDir) }
+
             let tempOptimizedURL = try await videoOptimizer.optimizeVideo(
                 at: url,
                 settings: settings,
-                outputDirectory: url.deletingLastPathComponent()
+                outputDirectory: tempDir,
+                progressCallback: progressCallback
             )
 
             let optimizedSize = try tempOptimizedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
 
-            // Only replace if optimized version is smaller
             guard Int64(optimizedSize) < originalSize else {
                 #if DEBUG
                 print("⚠️ Optimized video size >= original, keeping original")
                 #endif
-                // Clean up temp file if it's different
-                if tempOptimizedURL != url {
-                    try? FileManager.default.removeItem(at: tempOptimizedURL)
-                }
                 return OptimizationResult(
                     assetIdentifier: url.path,
                     fileName: fileAsset.fileName,
@@ -494,19 +502,15 @@ actor FolderService {
                 )
             }
 
-            // Replace original with optimized version atomically
-            if tempOptimizedURL != url {
-                _ = try FileManager.default.replaceItemAt(url, withItemAt: tempOptimizedURL)
-            }
-
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: tempOptimizedURL)
             optimizedURL = url
             optimizedType = .video
 
         case .pdf:
-            let data = try Data(contentsOf: url)
+            // Same rationale as the image case above — mapped read keeps dirty memory low.
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
             let optimizedData = try await pdfOptimizer.optimizePDF(data: data, quality: settings.pdfImageQuality)
 
-            // Only proceed if optimized version is smaller
             guard Int64(optimizedData.count) < originalSize else {
                 #if DEBUG
                 print("⚠️ Optimized PDF size >= original, keeping original")
@@ -522,15 +526,49 @@ actor FolderService {
                 )
             }
 
-            try optimizedData.write(to: url)
+            try Self.atomicReplace(at: url, finalURL: url, writing: optimizedData)
             optimizedURL = url
             optimizedType = .pdf
 
-        default:
-            throw FolderServiceError.unsupportedType
+        case .heif:
+            // HEIF is already optimized. Scan normally filters these out, but a file
+            // can slip through here via mismatched UTIs on some File Provider volumes —
+            // treat it as a no-op success rather than a hard failure.
+            return OptimizationResult(
+                assetIdentifier: url.path,
+                fileName: fileAsset.fileName,
+                resourceType: .heif,
+                originalSize: originalSize,
+                optimizedSize: originalSize,
+                success: true,
+                errorMessage: "Already HEIF — no optimization needed",
+                backupPath: nil
+            )
+
+        case .unknown:
+            // Format the scan accepted but the classifier couldn't pin down. Surface this
+            // as a graceful skip with a clear reason so it doesn't swamp the failure
+            // count in the activity feed; users see one benign line per odd file
+            // instead of a red error.
+            return OptimizationResult(
+                assetIdentifier: url.path,
+                fileName: fileAsset.fileName,
+                resourceType: .unknown,
+                originalSize: originalSize,
+                optimizedSize: originalSize,
+                success: true,
+                errorMessage: "Unrecognized format — skipped",
+                backupPath: nil
+            )
         }
 
         let optimizedSize = try optimizedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+
+        // Optionally evict the File Provider cache now that the optimized result is persisted.
+        // Eviction is best-effort and never fails the optimization.
+        if evictAfter, let remoteCoordinator {
+            await remoteCoordinator.evictIfPossible(optimizedURL)
+        }
 
         return OptimizationResult(
             assetIdentifier: url.path,
@@ -583,6 +621,59 @@ actor FolderService {
             estimatedSize: totalEstimatedSize,
             byType: typeAnalyses
         )
+    }
+
+    // MARK: - Atomic file replacement
+
+    /// Returns a volume-local temporary directory suitable for writing replacement files
+    /// in the same filesystem as `url`. Using a volume-local temp avoids cross-device
+    /// move failures and sandbox issues that plague writes on external SSDs / network
+    /// volumes. The caller is responsible for removing the directory after use.
+    static func makeReplacementDirectory(near url: URL) throws -> URL {
+        let parent = url.deletingLastPathComponent()
+        do {
+            return try FileManager.default.url(
+                for: .itemReplacementDirectory,
+                in: .userDomainMask,
+                appropriateFor: parent,
+                create: true
+            )
+        } catch {
+            // Fall back to a hidden sibling directory if the system can't provision a
+            // replacement dir (some mounted network volumes reject .itemReplacementDirectory).
+            let fallback = parent.appendingPathComponent(".sami-tmp-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+            return fallback
+        }
+    }
+
+    /// Atomically replace the file at `finalURL` with the given data, using a volume-local
+    /// staging directory so the swap survives cross-device and sandbox constraints.
+    ///
+    /// - Parameters:
+    ///   - originalURL: Existing file that will be removed after a successful rename into
+    ///     a new location. Pass the same URL as `finalURL` when rewriting in place.
+    ///   - finalURL: Destination path for the optimized data.
+    ///   - data: The optimized payload to write.
+    static func atomicReplace(at originalURL: URL, finalURL: URL, writing data: Data) throws {
+        let stagingDir = try makeReplacementDirectory(near: finalURL)
+        defer { try? FileManager.default.removeItem(at: stagingDir) }
+
+        let stagingURL = stagingDir.appendingPathComponent(finalURL.lastPathComponent)
+        try data.write(to: stagingURL, options: .atomic)
+
+        let fm = FileManager.default
+        if fm.fileExists(atPath: finalURL.path) {
+            _ = try fm.replaceItemAt(finalURL, withItemAt: stagingURL)
+        } else {
+            try fm.moveItem(at: stagingURL, to: finalURL)
+        }
+
+        // If the optimized output has a different extension than the original, remove the
+        // stale source now that the replacement succeeded.
+        if originalURL != finalURL && fm.fileExists(atPath: originalURL.path) {
+            try fm.removeItem(at: originalURL)
+        }
     }
 
     // MARK: - Private Helpers
@@ -648,6 +739,7 @@ enum FolderServiceError: LocalizedError {
     case scanFailed
     case unsupportedType
     case optimizationFailed
+    case writeBlockedByVolume(path: String, underlying: Error)
 
     var errorDescription: String? {
         switch self {
@@ -659,6 +751,8 @@ enum FolderServiceError: LocalizedError {
             return "File type is not supported for optimization."
         case .optimizationFailed:
             return "Failed to optimize the file."
+        case .writeBlockedByVolume(let path, let underlying):
+            return "The volume hosting \(path) rejected the write (\(underlying.localizedDescription)). Try re-selecting the folder, or granting Full Disk Access in Settings if the SSD requires it."
         }
     }
 }

@@ -65,6 +65,7 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
 
 // MARK: - Time Window
 enum TimeWindow: String, Codable, CaseIterable, Identifiable, Sendable {
+    case immediately = "No Minimum"
     case oneWeek = "1 Week"
     case twoWeeks = "2 Weeks"
     case oneMonth = "1 Month"
@@ -74,8 +75,14 @@ enum TimeWindow: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// True when no age restriction applies — optimize everything regardless of modification date.
+    nonisolated var isImmediate: Bool {
+        self == .immediately
+    }
+
     nonisolated var days: Int {
         switch self {
+        case .immediately: return 0
         case .oneWeek: return 7
         case .twoWeeks: return 14
         case .oneMonth: return 30
@@ -85,8 +92,23 @@ enum TimeWindow: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Cutoff date for "older than" comparison. For `.immediately`, this is the distant future
+    /// so every asset (past or present) is older than the cutoff.
     nonisolated var date: Date {
-        Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+        if isImmediate { return .distantFuture }
+        return Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+    }
+
+    var description: String {
+        switch self {
+        case .immediately: return "Optimize everything, regardless of age"
+        case .oneWeek: return "Files at least one week old"
+        case .twoWeeks: return "Files at least two weeks old"
+        case .oneMonth: return "Files at least one month old"
+        case .threeMonths: return "Files at least three months old"
+        case .sixMonths: return "Files at least six months old"
+        case .oneYear: return "Files at least one year old"
+        }
     }
 }
 
