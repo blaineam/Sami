@@ -172,11 +172,32 @@ final class AppState {
     /// activation policy is the single knob that drives Dock presence: `.regular` keeps
     /// the Dock icon, `.accessory` hides it and turns Sami into a menu-bar / background
     /// app. Windows can still be opened via `NSApp.activate`.
+    ///
+    /// Quirk we have to work around: calling `setActivationPolicy(.accessory)` while
+    /// the app is the frontmost application leaves the Dock icon visible until the
+    /// app next loses and regains focus. That produced the "invisible mode still
+    /// shows the Dock icon" bug. The reliable fix is to force a deactivate/
+    /// reactivate cycle so AppKit re-evaluates Dock presence immediately.
     @MainActor
     func applyActivationPolicy() {
         #if os(macOS)
-        let policy: NSApplication.ActivationPolicy = settings.hideDockIconWhenBackgrounded ? .accessory : .regular
-        NSApp.setActivationPolicy(policy)
+        let desired: NSApplication.ActivationPolicy = settings.hideDockIconWhenBackgrounded ? .accessory : .regular
+        guard NSApp.activationPolicy() != desired else { return }
+        NSApp.setActivationPolicy(desired)
+
+        // Force AppKit to refresh the Dock state. Without the hide-then-unhide
+        // dance, switching to .accessory at runtime leaves a phantom Dock icon
+        // behind until the user clicks away and comes back.
+        if desired == .accessory {
+            NSApp.hide(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                // Bring the main window back without the Dock icon tagging along.
+                NSApp.unhide(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         #endif
     }
 
