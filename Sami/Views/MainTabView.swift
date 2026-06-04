@@ -98,6 +98,9 @@ struct MainTabView: View {
             handleOpenURL(url)
         }
         .onAppear {
+            // Screenshot automation: skip the Photos / notifications permission
+            // prompts and the cloud migration — they'd pollute clean captures.
+            guard !SamiScreenshotMode.isActive else { return }
             Task {
                 await appState.requestPhotoLibraryAccess()
                 // Request notification permissions

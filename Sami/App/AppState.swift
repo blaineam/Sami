@@ -43,6 +43,17 @@ final class AppState {
         self.showingWelcome = !UserDefaults.standard.bool(forKey: "com.sami.hasCompletedWelcome")
         #endif
 
+        // App Store screenshot automation (gated; never set in normal builds):
+        // seed fictional tasks + a completed run so the UI looks populated with
+        // no real photo-library access. -SamiScreenshotScene welcome shows the
+        // onboarding instead.
+        if SamiScreenshotMode.isActive {
+            let defs = SamiScreenshotMode.demoTaskDefinitions()
+            self.taskDefinitions = defs
+            self.taskStatuses = SamiScreenshotMode.demoStatuses(for: defs)
+            self.showingWelcome = (SamiScreenshotMode.scene == "welcome")
+        }
+
         // The global backup folder concept is gone — each task owns its own bookmark,
         // resolved by the executor at run time. No app-lifetime security-scoped
         // access is held here anymore.
@@ -436,5 +447,38 @@ struct TypeAnalysis: Identifiable, Equatable {
 
     var savings: Int64 {
         currentSize - estimatedSize
+    }
+}
+
+// MARK: - Screenshot automation
+
+/// App Store screenshot mode (gated; never set in normal builds). Launch with
+/// `-SamiScreenshotMode 1 [-SamiScreenshotScene welcome|tasks]` to render the
+/// UI with fictional, PII-free demo tasks and no photo-library access.
+enum SamiScreenshotMode {
+    static let isActive = ProcessInfo.processInfo.arguments.contains("-SamiScreenshotMode")
+
+    static var scene: String {
+        let a = ProcessInfo.processInfo.arguments
+        if let i = a.firstIndex(of: "-SamiScreenshotScene"), i + 1 < a.count { return a[i + 1] }
+        return "tasks"
+    }
+
+    static func demoTaskDefinitions() -> [TaskDefinition] {
+        var t1 = TaskDefinition(name: "Photo Library Cleanup", sourceType: .photosLibrary)
+        t1.description = "Recompress large photos older than a month"
+        var t2 = TaskDefinition(name: "Video Compression", sourceType: .photosLibrary)
+        t2.description = "Convert 4K clips to HEVC"
+        var t3 = TaskDefinition(name: "Screenshots & Exports", sourceType: .photosLibrary)
+        t3.description = "Shrink PNG screenshots and shared exports"
+        return [t1, t2, t3]
+    }
+
+    static func demoStatuses(for defs: [TaskDefinition]) -> [UUID: TaskStatus] {
+        guard let first = defs.first else { return [:] }
+        let summary = OptimizationSummary(
+            totalAssets: 248, successfulOptimizations: 246, failedOptimizations: 2,
+            totalOriginalSize: 4_120_000_000, totalOptimizedSize: 1_180_000_000, duration: 92.4)
+        return [first.id: .completed(summary: summary)]
     }
 }
