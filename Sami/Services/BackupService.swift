@@ -293,60 +293,6 @@ actor BackupService {
         return destinationURL
     }
 
-    // MARK: - Statistics
-
-    /// Aggregate stats for this backup folder.
-    func getBackupStatistics() async throws -> BackupStatistics? {
-        var totalSize: Int64 = 0
-        var fileCount = 0
-
-        let fileManager = FileManager.default
-        let enumerator = fileManager.enumerator(
-            at: backupFolder,
-            includingPropertiesForKeys: [.fileSizeKey, .isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )
-
-        while let fileURL = enumerator?.nextObject() as? URL {
-            let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
-            if resourceValues?.isDirectory == false {
-                totalSize += Int64(resourceValues?.fileSize ?? 0)
-                fileCount += 1
-            }
-        }
-
-        return BackupStatistics(
-            folderURL: backupFolder,
-            totalSize: totalSize,
-            fileCount: fileCount
-        )
-    }
-
-    /// Delete all backups in this folder.
-    func clearAllBackups() async throws {
-        let fileManager = FileManager.default
-        let contents = try fileManager.contentsOfDirectory(
-            at: backupFolder,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )
-
-        for item in contents {
-            try fileManager.removeItem(at: item)
-        }
-    }
-}
-
-// MARK: - Statistics
-
-struct BackupStatistics {
-    let folderURL: URL
-    let totalSize: Int64
-    let fileCount: Int
-
-    var formattedSize: String {
-        ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)
-    }
 }
 
 // MARK: - Errors
@@ -355,7 +301,6 @@ enum BackupServiceError: LocalizedError {
     case selectionCancelled
     case accessDenied
     case writeFailed
-    case noBackupFolderConfigured
     case backupFailed(String)
 
     var errorDescription: String? {
@@ -366,8 +311,6 @@ enum BackupServiceError: LocalizedError {
             return "Cannot access the backup folder. Please select the folder again."
         case .writeFailed:
             return "Failed to write backup file"
-        case .noBackupFolderConfigured:
-            return "No backup folder has been configured"
         case .backupFailed(let details):
             return "Backup failed: \(details)"
         }
