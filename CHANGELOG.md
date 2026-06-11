@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Developer
+- **App-logic coverage gate** (`scripts/coverage-check.sh`, wired into `.local-ci.conf` as `PREBUILD_CMD`): runs the hermetic `SamiTests` suite with coverage and fails the release pipeline if app-logic line coverage drops below 50% (ratchet — raise as coverage grows, never lower). App-logic = everything except SwiftUI view bodies, the app shell, Photos/AVFoundation/encoder-bound service internals, and other documented exclusions listed in the script.
+- New `CoreLogicTests` suite (5 tests): `MediaTypeFilter` matching, `MediaResourceType` UTI mapping (including the `public.mpeg-4` regression case), `TaskOptimizationConfig` ↔ `OptimizationSettings` mapping, `TaskDefinition` legacy-payload decoding (notification-flag migration, optionless `.localFolder`), and `OptimizationResult`/`OptimizationSummary` math. Gated app-logic coverage: 25.1% → 52.7%.
+
 ## 1.2.0 (build 32) — 2026-06-11
 
 ### Added
