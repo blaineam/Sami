@@ -17,6 +17,15 @@ struct SamiShortcuts: AppShortcutsProvider {
             shortTitle: "Run Task",
             systemImageName: "play.circle.fill"
         )
+        AppShortcut(
+            intent: OptimizeMediaOnTheFlyIntent(),
+            phrases: [
+                "Optimize media with \(.applicationName)",
+                "Shrink files with \(.applicationName)"
+            ],
+            shortTitle: "Optimize Media",
+            systemImageName: "arrow.down.right.and.arrow.up.left"
+        )
     }
 }
 
@@ -41,7 +50,7 @@ struct TaskEntity: AppEntity {
 struct TaskQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [TaskEntity] {
-        let tasks = TaskDefinition.loadAll()
+        let tasks = SamiIntentServices.jobStore.loadAll()
         return tasks
             .filter { identifiers.contains($0.id.uuidString) }
             .map { TaskEntity(id: $0.id.uuidString, name: $0.name, taskDefinition: $0) }
@@ -49,7 +58,7 @@ struct TaskQuery: EntityQuery {
 
     @MainActor
     func suggestedEntities() async throws -> [TaskEntity] {
-        let tasks = TaskDefinition.loadAll().filter { $0.isEnabled }
+        let tasks = SamiIntentServices.jobStore.loadAll().filter { $0.isEnabled }
         return tasks.map { TaskEntity(id: $0.id.uuidString, name: $0.name, taskDefinition: $0) }
     }
 

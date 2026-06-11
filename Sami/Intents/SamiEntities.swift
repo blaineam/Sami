@@ -1,0 +1,114 @@
+//
+//  SamiEntities.swift
+//  Sami
+//
+//  Preference profiles for App Intents, plus Spotlight indexing of
+//  Sami's user content (jobs and profiles).
+//
+//  A "preference profile" is real model data: the global
+//  OptimizationSettings ("Global Settings") plus each job's
+//  per-task TaskOptimizationConfig.
+//
+
+import AppIntents
+import CoreSpotlight
+import Foundation
+
+// MARK: - Preference Profile Entity
+
+struct PreferenceProfileEntity: AppEntity, IndexedEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(
+        name: "Preference Profile",
+        numericFormat: "\(placeholder: .int) preference profiles"
+    )
+    static let defaultQuery = PreferenceProfileQuery()
+
+    /// "global" for the app-wide settings, or a job's UUID for that job's config.
+    var id: String
+    var name: String
+    var summary: String
+    /// The fully resolved settings this profile represents.
+    var settings: OptimizationSettings
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(summary)")
+    }
+
+    static let globalID = "global"
+
+    @MainActor
+    static func global() -> PreferenceProfileEntity {
+        let settings = SamiIntentServices.loadSettings()
+        return PreferenceProfileEntity(
+            id: globalID,
+            name: "Global Settings",
+            summary: Self.summarize(settings),
+            settings: settings
+        )
+    }
+
+    @MainActor
+    static func forJob(_ job: TaskDefinition) -> PreferenceProfileEntity {
+        let settings = job.optimizationConfig.toOptimizationSettings(baseSettings: SamiIntentServices.loadSettings())
+        return PreferenceProfileEntity(
+            id: job.id.uuidString,
+            name: "\(job.name) Profile",
+            summary: Self.summarize(settings),
+            settings: settings
+        )
+    }
+
+    @MainActor
+    static func all() -> [PreferenceProfileEntity] {
+        [global()] + SamiIntentServices.jobStore.loadAll().map { forJob($0) }
+    }
+
+    static func summarize(_ settings: OptimizationSettings) -> String {
+        let imagePct = Int((settings.imageQuality * 100).rounded())
+        return "Images \(imagePct)% \(settings.rawOutputFormat.rawValue) · Video \(settings.videoCodec.rawValue) ≤\(settings.maxVideoResolution.rawValue)"
+    }
+}
+
+struct PreferenceProfileQuery: EntityQuery, EnumerableEntityQuery {
+    @MainActor
+    func allEntities() async throws -> [PreferenceProfileEntity] {
+        PreferenceProfileEntity.all()
+    }
+
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [PreferenceProfileEntity] {
+        PreferenceProfileEntity.all().filter { identifiers.contains($0.id) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [PreferenceProfileEntity] {
+        PreferenceProfileEntity.all()
+    }
+
+    func defaultResult() async -> PreferenceProfileEntity? {
+        await PreferenceProfileEntity.global()
+    }
+}
+
+// MARK: - Spotlight indexing (jobs + profiles)
+
+extension TaskEntity: IndexedEntity {}
+
+enum SamiIndexer {
+    /// Donates jobs and preference profiles to Spotlight. Call on launch
+    /// and whenever jobs change.
+    @MainActor
+    static func reindex() {
+        let jobs = SamiIntentServices.jobStore.loadAll()
+        let taskEntities = jobs.map { TaskEntity(id: $0.id.uuidString, name: $0.name, taskDefinition: $0) }
+        let profiles = PreferenceProfileEntity.all()
+        Task.detached(priority: .background) {
+            try? await CSSearchableIndex.default().deleteAppEntities(ofType: TaskEntity.self)
+            try? await CSSearchableIndex.default().deleteAppEntities(ofType: PreferenceProfileEntity.self)
+            if !taskEntities.isEmpty {
+                try? await CSSearchableIndex.default().indexAppEntities(taskEntities)
+            }
+            try? await CSSearchableIndex.default().indexAppEntities(profiles)
+        }
+    }
+}

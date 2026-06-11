@@ -57,6 +57,12 @@ final class AppState {
         // The global backup folder concept is gone — each task owns its own bookmark,
         // resolved by the executor at run time. No app-lifetime security-scoped
         // access is held here anymore.
+
+        // Donate jobs + preference profiles to Spotlight (App Intents
+        // IndexedEntity). Skipped in screenshot mode (fictional demo data).
+        if !SamiScreenshotMode.isActive {
+            Task { @MainActor in SamiIndexer.reindex() }
+        }
     }
 
     // MARK: - Optimization State (per-task now, kept for compatibility)
@@ -129,6 +135,7 @@ final class AppState {
         }
         TaskDefinition.saveAll(taskDefinitions)
         syncWatchedFolders()
+        Task { @MainActor in SamiIndexer.reindex() }
     }
 
     func deleteTask(_ task: TaskDefinition) {
@@ -148,6 +155,7 @@ final class AppState {
         taskCompletedResults.removeValue(forKey: task.id)
         TaskDefinition.saveAll(taskDefinitions)
         syncWatchedFolders()
+        Task { @MainActor in SamiIndexer.reindex() }
     }
 
     // MARK: - Watched Folders Lifecycle
