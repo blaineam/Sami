@@ -25,6 +25,10 @@ AUTOMATE EVERYTHING
 
 Set tasks to run automatically on a schedule or trigger them from Apple Shortcuts. Optimize new photos daily, compress videos before backups, or run tasks when you arrive home. Set it and forget it.
 
+FULL SHORTCUTS & SIRI SUPPORT
+
+Sami's whole job system is scriptable from the Shortcuts app: create optimization tasks with real filters (media types, age, minimum size, quality, video codec and resolution caps), list your tasks, check their status, and queue them to run. The Optimize Media action runs photos, videos, and PDFs straight through Sami's optimizers with the preference profile you choose and hands the optimized files to the next action. You can even read or change Sami's settings from a shortcut, and your tasks show up in Spotlight search.
+
 WORKS WITH YOUR MEDIA
 
 - Apple Photos library integration
@@ -47,7 +51,8 @@ FEATURES
 - Apple Photos library access
 - Custom folder optimization
 - Automated task scheduling
-- Apple Shortcuts integration
+- Full Apple Shortcuts & Siri integration
+- Tasks searchable from Spotlight
 - PDF compression support
 - Drag and drop files
 - Storage savings estimation
@@ -78,13 +83,12 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-+ Adds new background running option with watched folders feature for tasks.
-+ Adds optional Menu Bar mode for macOS
-+ Adds per task activity log so you can see which files are working and which don't as it runs a task
-+ Adds settings to limit resource usage and tune concurrency
-+ Adds support for tasks to optimize anything regardless of its creation date.
-* Improved handling of network based folders including the backup folder task option
-* Improved reliability of optimization actually running on various Apple devices.
++ Adds full Apple Shortcuts & Siri support: create optimization tasks with all the real filters (media types, age, minimum size, quality, codec and resolution caps), list tasks, check status, and queue them to run.
++ Adds an Optimize Media shortcut action that runs photos, videos, and PDFs straight through Sami's optimizers with your chosen preference profile and returns the optimized files.
++ Adds Get/Set Setting shortcut actions for Sami's global optimization settings.
++ Adds an "Optimize media with Sami" App Shortcut available from Spotlight and Siri.
++ Adds your tasks and preference profiles to Spotlight search.
+* Improved launch-time settings handling on macOS.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
