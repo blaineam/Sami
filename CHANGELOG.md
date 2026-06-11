@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (build 11) — 2026-06-11
+## 1.2.0 (build 32) — 2026-06-11
 
 ### Added
 - **Full App Intents / Shortcuts support** (iOS 26 wave):
