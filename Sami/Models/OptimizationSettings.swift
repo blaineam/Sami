@@ -111,11 +111,16 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
     /// initializes, so we read the persisted value directly from UserDefaults. Falls
     /// back to `true` (the default) if decoding fails.
     nonisolated static func readShowMenuBarExtraAtLaunch() -> Bool {
-        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
-              let decoded = try? JSONDecoder().decode(OptimizationSettings.self, from: data) else {
+        // Decode just the one flag with JSONSerialization: the Codable
+        // conformance (and userDefaultsKey) are MainActor-isolated under the
+        // project's default actor isolation, and this runs before the actor
+        // context exists. The key string mirrors `userDefaultsKey`.
+        guard let data = UserDefaults.standard.data(forKey: "com.sami.optimizationSettings"),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let flag = object["showMenuBarExtra"] as? Bool else {
             return true
         }
-        return decoded.showMenuBarExtra
+        return flag
     }
 }
 
