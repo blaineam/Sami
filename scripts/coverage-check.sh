@@ -10,7 +10,7 @@
 # deduplicated per source file, MINUS the explicit exclusions below.
 # Exclusions are explicit by design — never silent:
 #   - test bundles (SamiTests.xctest, SamiUITests.xctest)
-#   - Sami/Views/ + ContentView.swift: SwiftUI view bodies. Their only
+#   - Sami/Views/: SwiftUI view bodies. Their only
 #     coverage comes incidentally from the test HOST app launching
 #     (WelcomeView reads 92% just because the host shows the welcome
 #     screen), which is nondeterministic run-to-run — unusable under a
@@ -18,8 +18,6 @@
 #   - Sami/App/ (SamiApp, AppState): app shell — scene graph, Photos
 #     authorization wiring, executor orchestration; same host-launch-only,
 #     nondeterministic coverage problem
-#   - Sami/Item.swift: leftover Xcode SwiftData template scaffolding,
-#     referenced only by the (also excluded) template ContentView
 #   - Sami/Intents/SamiShortcuts.swift: declarative AppShortcuts phrase
 #     list — no branching logic; Siri-exercised, not unit-testable
 #   - Sami/Helpers/AppStoreRatingManager.swift: StoreKit prompt +
@@ -99,9 +97,8 @@ min_cov = float(sys.argv[1])
 d = json.load(open(sys.argv[2]))
 EXCLUDE = [
     "*/SamiTests/*", "*/SamiUITests/*",
-    "*/Sami/Views/*", "*/Sami/ContentView.swift",
+    "*/Sami/Views/*",
     "*/Sami/App/*",
-    "*/Sami/Item.swift",
     "*/Sami/Intents/SamiShortcuts.swift",
     "*/Sami/Helpers/AppStoreRatingManager.swift",
     "*/Sami/Models/OptimizedAssetStore.swift",
