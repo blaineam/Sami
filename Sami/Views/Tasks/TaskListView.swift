@@ -242,6 +242,7 @@ struct TaskListView: View {
                     TaskRowView(
                         task: task,
                         status: appState.taskStatus(for: task.id),
+                        shortcutActivity: appState.shortcutJobActivities[task.id],
                         results: appState.taskCompletedResults[task.id] ?? [],
                         onRun: { runTask(task) },
                         onPause: { pauseTask(task) },
@@ -1238,6 +1239,10 @@ struct TaskListView: View {
 struct TaskRowView: View {
     let task: TaskDefinition
     let status: TaskStatus
+    /// Shortcut-initiated background activity (continued-processing encode
+    /// or staged one-off), if any. Rendered only while the in-app pipeline
+    /// is idle for this task — these jobs run outside AppState's run loop.
+    var shortcutActivity: ShortcutJobActivity? = nil
     let results: [OptimizationResult]
     let onRun: () -> Void
     let onPause: () -> Void
@@ -1293,6 +1298,16 @@ struct TaskRowView: View {
                 }
             }
 
+            // Shortcut-initiated background activity (continued-processing
+            // encode with the system pill, or a staged one-off awaiting its
+            // run). Only while the in-app pipeline is idle for this task, so
+            // the two progress UIs never stack. Completed activities are
+            // omitted: the runner stamps lastRunSummary, so the standard
+            // "Last:" row below already covers them.
+            if status == .idle, let activity = shortcutActivity, activity.state != .completed {
+                shortcutActivityRow(activity)
+            }
+
             if case .completed(let summary) = status {
                 completedSummaryView(summary)
             }
@@ -1346,6 +1361,46 @@ struct TaskRowView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    /// Status line for a job started from Shortcuts. Running encodes show a
+    /// live bar mirroring the system progress pill; queued one-offs explain
+    /// when they run; failures surface the reason.
+    @ViewBuilder
+    private func shortcutActivityRow(_ activity: ShortcutJobActivity) -> some View {
+        switch activity.state {
+        case .running:
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Label("Optimizing in background", systemImage: "bolt.badge.clock")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    Spacer()
+                    Text("\(Int((activity.progressFraction * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                ProgressView(value: activity.progressFraction)
+                    .controlSize(.small)
+                if let detail = activity.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        case .queued:
+            Label(activity.detail ?? "Queued from Shortcuts", systemImage: "clock")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .failed:
+            Label(activity.detail ?? "Background optimization failed", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.red)
+                .lineLimit(2)
+        case .completed:
+            EmptyView()
+        }
     }
 
     @ViewBuilder

@@ -8,14 +8,21 @@
 //  returns the optimized files for chaining.
 //
 //  Long videos are the timeout hazard: Shortcuts kills a foreground app
-//  intent that goes silent for too long. Two defenses here:
+//  intent that goes silent for too long. Three defenses here:
 //  1. Real progress — the encoder's fraction is piped into the intent's
 //     `progress` (100 sub-units per file), so Shortcuts sees steady
 //     forward movement for the entire encode.
-//  2. Safety valve — a conversion *predicted* to exceed
-//     `SamiIntentServices.longConversionThreshold` (150 s) is not run
-//     inline at all; the request is staged into a one-off job on the
-//     Shortcuts task queue and the intent returns immediately.
+//  2. Continued processing (iOS 26) — a conversion *predicted* to exceed
+//     `SamiIntentServices.longConversionThreshold` (150 s) is run inside
+//     a BGContinuedProcessingTask: the system shows its progress pill,
+//     the intent returns immediately, and a notification fires when the
+//     encode finishes. If the intent is running backgrounded it first
+//     hops to the foreground (`continueInForeground`) because continued-
+//     processing requests are submitted on behalf of the foreground app.
+//  3. Safety valve — when continued processing is unavailable (macOS, the
+//     system refuses the submission, or the foreground hop is declined),
+//     the request is staged into a one-off job on the Shortcuts task
+//     queue (build-34 behavior) and the intent returns immediately.
 //
 
 import AppIntents
@@ -31,10 +38,15 @@ private struct UncheckedProgress: @unchecked Sendable {
 struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
     static let title: LocalizedStringResource = "Optimize Media"
     static let description = IntentDescription(
-        "Optimizes images (JPEG, PNG, GIF, RAW), videos, and PDFs with a Sami preference profile and returns the optimized files. HEIF files are skipped — they're already optimized. Very long video conversions are queued as a Sami job instead.",
+        "Optimizes images (JPEG, PNG, GIF, RAW), videos, and PDFs with a Sami preference profile and returns the optimized files. HEIF files are skipped — they're already optimized. Very long video conversions continue in the background as a Sami job (watch the progress pill in the status bar; you'll get a notification when they finish).",
         categoryName: "Optimization",
         resultValueName: "Optimized Files"
     )
+
+    /// Runs in the background like before, but may dynamically continue in
+    /// the foreground: submitting a BGContinuedProcessingTask (the long-
+    /// video path) must happen on behalf of the foregrounded app.
+    static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
 
     /// Progress sub-units per file: lets a single video report fractional,
     /// mid-encode progress (whole percent granularity).
@@ -65,21 +77,29 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
         let optimizer = SamiIntentServices.makeOptimizer()
 
         // Safety valve: a conversion predicted to outlive Shortcuts' time
-        // budget is handed to the job queue instead of risking a SIGKILL
-        // mid-encode. The whole batch goes together so the user gets one
-        // job with all their files.
+        // budget is never run inline (SIGKILL mid-encode). Preferred path is
+        // an iOS 26 continued-processing task (system progress pill +
+        // completion notification); fallback is the build-34 queued job. The
+        // whole batch goes together so the user gets one job with all files.
         for file in media {
             if let predicted = await optimizer.predictedConversionSeconds(
                 data: file.data, filename: file.filename, settings: settings
             ), predicted > SamiIntentServices.longConversionThreshold {
-                let job = try SamiIntentServices.enqueueLongConversionJob(
-                    media.map { (data: $0.data, filename: $0.filename) },
-                    settings
+                let mode = systemContext.currentMode
+                let dialog = try await Self.handleLongConversion(
+                    files: media.map { (data: $0.data, filename: $0.filename) },
+                    settings: settings,
+                    predictedSeconds: predicted,
+                    isForeground: mode == .foreground,
+                    canContinueInForeground: mode.canContinueInForeground,
+                    requestForegroundHop: {
+                        try await continueInForeground(
+                            IntentDialog(stringLiteral: "Sami needs to open to continue optimizing in the background."),
+                            alwaysConfirm: false
+                        )
+                    }
                 )
-                return .result(
-                    value: [],
-                    dialog: IntentDialog(stringLiteral: "Optimizing in Sami — check Job Status for “\(job.name)”.")
-                )
+                return .result(value: [], dialog: dialog)
             }
         }
 
@@ -91,6 +111,60 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
         )
         let summary = results.count == 1 ? "Optimized 1 file." : "Optimized \(results.count) files."
         return .result(value: results, dialog: IntentDialog(stringLiteral: summary))
+    }
+
+    /// Long-conversion dispatch. Static with the execution-mode flags and
+    /// the foreground hop injected so tests can exercise the full decision
+    /// matrix hermetically (`systemContext`/`continueInForeground` can't be
+    /// mocked). Side effects go through the SamiIntentServices seams.
+    ///
+    /// Order of preference:
+    /// 1. Continued processing (after a foreground hop if needed) — system
+    ///    progress pill, completion notification.
+    /// 2. Queued one-off job (build-34 path) whenever the hop is declined,
+    ///    the submission is rejected, or the platform has no continued
+    ///    processing. Only this path's errors propagate: there is no
+    ///    further fallback behind it.
+    @MainActor
+    static func handleLongConversion(
+        files: [(data: Data, filename: String)],
+        settings: OptimizationSettings,
+        predictedSeconds: TimeInterval,
+        isForeground: Bool,
+        canContinueInForeground: Bool,
+        requestForegroundHop: () async throws -> Void
+    ) async throws -> IntentDialog {
+        let decision = LongEncodePolicy.decision(
+            predictedSeconds: predictedSeconds,
+            threshold: SamiIntentServices.longConversionThreshold,
+            continuedProcessingSupported: SamiIntentServices.continuedProcessingSupported(),
+            isForeground: isForeground,
+            canContinueInForeground: canContinueInForeground
+        )
+
+        if case .continuedProcessing(let needsForegroundHop) = decision {
+            var hopSucceeded = true
+            if needsForegroundHop {
+                do { try await requestForegroundHop() } catch { hopSucceeded = false }
+            }
+            if hopSucceeded {
+                do {
+                    let job = try SamiIntentServices.startContinuedOptimization(files, settings)
+                    let what = files.count == 1 ? "“\(files[0].filename)”" : "\(files.count) files"
+                    return IntentDialog(stringLiteral:
+                        "Optimizing \(what) in the background — progress shows in the status bar, and you'll get a notification when it's done. The job is listed in Sami as “\(job.name)”."
+                    )
+                } catch {
+                    // System refused the task (load, rate limit, …) — degrade
+                    // to the queued job below.
+                }
+            }
+        }
+
+        let job = try SamiIntentServices.enqueueLongConversionJob(files, settings)
+        return IntentDialog(stringLiteral:
+            "This is a long conversion, so it was saved in Sami as “\(job.name)”. It runs the next time you open Sami — you can check it there or with the Get Job Status action."
+        )
     }
 
     /// Drives the optimizer over every file, mapping each file's encoder

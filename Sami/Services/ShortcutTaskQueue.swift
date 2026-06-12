@@ -111,10 +111,41 @@ enum OneOffShortcutJobFactory {
     static let stagingDirectoryName = "ShortcutsOneOffJobs"
     static let bookmarkKeyPrefix = "com.sami.oneOffShortcutJob."
 
+    /// Build-34 path: stage + register the job, then queue it for the next
+    /// time the app is active (plus a BGProcessing request on iOS).
     static func makeAndEnqueue(
         files: [(data: Data, filename: String)],
         settings: OptimizationSettings
     ) throws -> TaskDefinition {
+        let staged = try makeStagedJob(files: files, settings: settings)
+
+        ShortcutJobActivityBoard.shared.update(
+            jobID: staged.job.id,
+            name: staged.job.name,
+            state: .queued,
+            fileCount: staged.filenames.count,
+            detail: "Runs the next time Sami opens"
+        )
+        ShortcutTaskQueue.shared.enqueueTask(
+            taskId: staged.job.id,
+            taskName: staged.job.name,
+            estimatedItemCount: staged.filenames.count
+        )
+        #if os(iOS)
+        BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+        #endif
+        return staged.job
+    }
+
+    /// Stages the files into the app container, wraps them in a one-off
+    /// folder job, and registers it on the job store (so List Jobs / Get Job
+    /// Status / the in-app job list all see it) — but does NOT queue it.
+    /// The continued-processing path runs the staged job itself; the queued
+    /// path layers ShortcutTaskQueue on top (see `makeAndEnqueue`).
+    static func makeStagedJob(
+        files: [(data: Data, filename: String)],
+        settings: OptimizationSettings
+    ) throws -> (job: TaskDefinition, folder: URL, filenames: [String]) {
         var job = TaskDefinition(name: jobName(), sourceType: .photosLibrary)
 
         // Stage the input bytes in Application Support, keyed by the job id.
@@ -128,9 +159,12 @@ enum OneOffShortcutJobFactory {
             .appendingPathComponent(stagingDirectoryName, isDirectory: true)
             .appendingPathComponent(job.id.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var stagedNames: [String] = []
         for file in files {
             let name = (file.filename as NSString).lastPathComponent
-            try file.data.write(to: folder.appendingPathComponent(name.isEmpty ? "Media" : name))
+            let staged = name.isEmpty ? "Media" : name
+            try file.data.write(to: folder.appendingPathComponent(staged))
+            stagedNames.append(staged)
         }
 
         // Folder tasks store a Keychain bookmark *key* in the source type.
@@ -158,15 +192,19 @@ enum OneOffShortcutJobFactory {
         store.saveAll(store.loadAll() + [job])
         SamiIndexer.reindex()
 
-        ShortcutTaskQueue.shared.enqueueTask(
-            taskId: job.id,
-            taskName: job.name,
-            estimatedItemCount: files.count
-        )
-        #if os(iOS)
-        BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
-        #endif
-        return job
+        return (job, folder, stagedNames)
+    }
+
+    /// Rolls back a staged job that never started (e.g. the continued-
+    /// processing submission was rejected and the caller re-stages via the
+    /// queued path): removes the store entry, bookmark, and staged bytes.
+    static func discardStagedJob(_ job: TaskDefinition, folder: URL) {
+        let store = SamiIntentServices.jobStore
+        store.saveAll(store.loadAll().filter { $0.id != job.id })
+        SamiIndexer.reindex()
+        FolderService.deleteBookmark(for: bookmarkKeyPrefix + job.id.uuidString)
+        try? FileManager.default.removeItem(at: folder)
+        ShortcutJobActivityBoard.shared.remove(jobID: job.id)
     }
 
     private static func jobName() -> String {

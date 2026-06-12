@@ -6,6 +6,7 @@
 	<array>
 		<string>com.blainemiller.sami.optimize</string>
 		<string>com.blainemiller.sami.refresh</string>
+		<string>com.blainemiller.Sami.continued.*</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

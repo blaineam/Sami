@@ -158,8 +158,30 @@ struct GetJobStatusIntent: AppIntent {
         }
 
         let status: String
-        if let jobUUID = UUID(uuidString: job.id), SamiIntentServices.queuedJobIDs().contains(jobUUID) {
+        let jobUUID = UUID(uuidString: job.id)
+        // Shortcut-initiated jobs (continued-processing or staged one-offs)
+        // report from the activity board first: it's the only place that
+        // knows about a live background encode's progress.
+        if let jobUUID, let activity = SamiIntentServices.jobActivity(jobUUID),
+           activity.state == .running {
+            let percent = Int((activity.progressFraction * 100).rounded())
+            if let detail = activity.detail, !detail.isEmpty {
+                status = "Optimizing — \(percent)% (\(detail))"
+            } else {
+                status = "Optimizing — \(percent)%"
+            }
+        } else if let jobUUID, SamiIntentServices.queuedJobIDs().contains(jobUUID) {
             status = "Queued"
+        } else if let jobUUID, let activity = SamiIntentServices.jobActivity(jobUUID),
+                  activity.state == .failed,
+                  (stored.lastRunDate ?? .distantPast) < activity.updatedAt {
+            // A background (continued-processing) run failed and the job
+            // hasn't run since — report that, not "Never run"/"Idle".
+            if let detail = activity.detail, !detail.isEmpty {
+                status = "Failed — \(detail)"
+            } else {
+                status = "Failed"
+            }
         } else if !stored.isEnabled {
             status = "Disabled"
         } else if let lastRun = stored.lastRunDate {

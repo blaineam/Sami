@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased (build 35)
+
+### Changed
+- **Optimize Media long conversions now continue in the background (iOS 26 `BGContinuedProcessingTask`).** Build 34 staged a predicted-long encode (>150 s) into a silent queued job that only ran the next time Sami opened. The intent now submits a continued-processing task instead: the system shows its progress pill driven by the **real encoder progress** (AVAssetWriter/SVT-AV1 fraction, 100 units per file, monotonic), the shortcut returns immediately, and a local notification fires when the encode finishes or fails. A backgrounded intent first hops to the foreground (`supportedModes = [.background, .foreground(.dynamic)]` + `continueInForeground`) because continued-processing submissions are made on behalf of the foregrounded app. The request uses the `.fail` strategy and asks for **no GPU resource** (Sami's encodes are media-engine work): if the system declines the submission, the foreground hop is denied, or the platform has no continued processing (macOS), the build-34 queued-job path is used unchanged.
+
+### Added
+- `BGTaskSchedulerPermittedIdentifiers` wildcard `com.blainemiller.Sami.continued.*` (Info.plist); every encode runs under a one-shot `com.blainemiller.Sami.continued.<job UUID>` instance identifier (continued tasks register at submit time and an identifier can only ever be registered once).
+- **Shortcut job visibility.** New `ShortcutJobActivityBoard` persists queued/running/completed/failed state (+ live progress and detail) for jobs started from Shortcuts. The in-app task list shows a live progress row that mirrors the system pill while a background encode runs, "Runs the next time Sami opens" for queued one-offs, and the failure reason for failed ones; **Get Job Status** now reports "Optimizing — N% (file)" for running background encodes and "Failed — reason" for failed ones (until a newer run supersedes the record). Completed continued runs stamp the job's normal last-run summary.
+- Completion/failure local notifications for background optimizations (`NotificationService: ShortcutOptimizationNotifying`; permission is requested when the task is submitted, while the app is foregrounded).
+- **Expiration safety:** if the system expires the continued task mid-batch the encode cancels cleanly — outputs are written atomically and originals deleted only after a file fully succeeds — and the remaining files are re-queued on the build-34 queued path, so the work is never lost.
+
+### Fixed
+- Stale shortcut-job rows: starting an in-app run for a job now clears its shortcut-activity record, so a drained queued one-off (or a re-run after a background failure) no longer shows an outdated "queued"/"failed" line in the task list.
+
+### Developer
+- Everything is testable without BGTaskScheduler: `LongEncodePolicy` (pure decision function), `ContinuedProcessingScheduling`/`ContinuedProcessingTaskHandle` seams (production wraps `BGTaskScheduler`/`BGContinuedProcessingTask`, iOS-only), `ContinuedOptimizationRunner` with injected optimizer/board/notifier/store/requeue, new `SamiIntentServices` hooks (`continuedProcessingSupported`, `startContinuedOptimization`, `jobActivity`), and `OneOffShortcutJobFactory.makeStagedJob`/`discardStagedJob` (staging split from queueing; rejected submissions roll the staged job back). New `ContinuedProcessingTests` suite — 22 tests covering the policy matrix, the activity board (ordering, clamping, bounding, change notifications), the intent's long-conversion dispatch (foreground hop, declined hop, rejected submission, unsupported platform), the runner (success with real-progress mapping, multi-file titles, encoder failure, expiration requeue, rejected submission), and Get Job Status activity reporting. SamiTests: 34 → 56 tests, all hermetic.
+
 ## Unreleased (build 34)
 
 ### Fixed

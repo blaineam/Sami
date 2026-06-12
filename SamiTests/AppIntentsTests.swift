@@ -69,6 +69,19 @@ final class IntentTestHarness {
     private(set) var enqueuedLongJobs: [(filenames: [String], settings: OptimizationSettings)] = []
     var longJobName = "Shortcuts Optimize (Test)"
 
+    /// Continued-processing seam recordings. Defaults: unsupported (so the
+    /// pre-iOS-26 safety-valve tests stay deterministic on any host) and an
+    /// empty activity board.
+    var continuedProcessingAvailable = false
+    var startContinuedError: Error?
+    var continuedJobName = "Shortcuts Optimize (Continued)"
+    private(set) var startedContinuedJobs: [(filenames: [String], settings: OptimizationSettings)] = []
+    var activities: [UUID: ShortcutJobActivity] = [:]
+
+    private let originalContinuedSupported = SamiIntentServices.continuedProcessingSupported
+    private let originalStartContinued = SamiIntentServices.startContinuedOptimization
+    private let originalJobActivity = SamiIntentServices.jobActivity
+
     init() {
         SamiIntentServices.jobStore = store
         SamiIntentServices.makeOptimizer = { [unowned self] in self.optimizer }
@@ -82,6 +95,15 @@ final class IntentTestHarness {
             self.enqueuedLongJobs.append((files.map(\.filename), settings))
             return TaskDefinition(name: self.longJobName)
         }
+        SamiIntentServices.continuedProcessingSupported = { [unowned self] in
+            self.continuedProcessingAvailable
+        }
+        SamiIntentServices.startContinuedOptimization = { [unowned self] files, settings in
+            if let error = self.startContinuedError { throw error }
+            self.startedContinuedJobs.append((files.map(\.filename), settings))
+            return TaskDefinition(name: self.continuedJobName)
+        }
+        SamiIntentServices.jobActivity = { [unowned self] in self.activities[$0] }
     }
 
     func restore() {
@@ -93,6 +115,9 @@ final class IntentTestHarness {
         SamiIntentServices.enqueueLongConversionJob = { files, settings in
             try OneOffShortcutJobFactory.makeAndEnqueue(files: files, settings: settings)
         }
+        SamiIntentServices.continuedProcessingSupported = originalContinuedSupported
+        SamiIntentServices.startContinuedOptimization = originalStartContinued
+        SamiIntentServices.jobActivity = originalJobActivity
     }
 }
 

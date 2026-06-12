@@ -206,6 +206,57 @@ enum SamiIntentServices {
     @MainActor static var queuedJobIDs: () -> Set<UUID> = {
         Set(ShortcutTaskQueue.shared.getQueue().map(\.taskId))
     }
+
+    // MARK: Continued processing (iOS 26 BGContinuedProcessingTask)
+
+    /// Whether the platform can run the long-conversion path as a continued-
+    /// processing task (system progress pill). True on iOS — the actual
+    /// submission still uses `.fail` strategy, so a loaded system degrades to
+    /// the queued-job path at submit time. BGContinuedProcessingTask is
+    /// API_UNAVAILABLE on macOS.
+    @MainActor static var continuedProcessingSupported: () -> Bool = {
+        #if os(iOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// Stages the files as a one-off job and starts it inside a continued-
+    /// processing task. Throws when the system rejects the submission — the
+    /// staged job is rolled back first, so the caller can fall back to
+    /// `enqueueLongConversionJob` without leaving a duplicate.
+    @MainActor static var startContinuedOptimization: (
+        _ files: [(data: Data, filename: String)],
+        _ settings: OptimizationSettings
+    ) throws -> TaskDefinition = { files, settings in
+        #if os(iOS)
+        let staged = try OneOffShortcutJobFactory.makeStagedJob(files: files, settings: settings)
+        do {
+            // Ask for notification permission while we're foregrounded —
+            // the completion notification is the user's "it's done" signal.
+            Task { _ = await NotificationService.shared.requestPermission() }
+            try ContinuedOptimizationRunner.shared.start(
+                job: staged.job,
+                folder: staged.folder,
+                files: staged.filenames,
+                settings: settings
+            )
+            return staged.job
+        } catch {
+            OneOffShortcutJobFactory.discardStagedJob(staged.job, folder: staged.folder)
+            throw error
+        }
+        #else
+        throw ContinuedProcessingError.unsupported
+        #endif
+    }
+
+    /// Ad-hoc (shortcut-initiated) job activity for Get Job Status and the
+    /// in-app job list. Tests inject recorded activities.
+    @MainActor static var jobActivity: (UUID) -> ShortcutJobActivity? = {
+        ShortcutJobActivityBoard.shared.activity(for: $0)
+    }
 }
 
 // MARK: - AppEnum conformances for Sami's real model enums

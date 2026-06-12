@@ -54,6 +54,9 @@ struct SamiApp: App {
                         // when the user immediately closes the window.
                         appState.syncWatchedFolders()
                         appState.applyActivationPolicy()
+                        // Mirror shortcut-initiated job activity (continued-
+                        // processing encodes, staged one-offs) into the task list.
+                        appState.startObservingShortcutJobActivity()
                         #if os(macOS)
                         SamiAppDelegate.shared?.appState = appState
                         #endif

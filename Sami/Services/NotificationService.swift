@@ -162,3 +162,43 @@ final class NotificationService {
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
 }
+
+// MARK: - Shortcut continued-processing notifications
+
+/// Completion/failure notifications for shortcut-initiated continued-
+/// processing optimizations (the long-video Optimize Media path). Tapping
+/// the notification opens Sami, where the job is listed with its result.
+extension NotificationService: ShortcutOptimizationNotifying {
+    func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Optimization Complete"
+        if let primaryFilename {
+            content.body = "\(primaryFilename) optimized — tap to view."
+        } else {
+            content.body = "\(fileCount) files optimized — tap to view."
+        }
+        content.sound = .default
+        content.badge = 0
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil // Deliver immediately
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    func notifyFailed(jobName: String, reason: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = "⚠️ Optimization Failed"
+        content.body = "\(jobName): \(reason)"
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+}

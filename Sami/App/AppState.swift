@@ -82,6 +82,48 @@ final class AppState {
     var pendingWatchedTaskTriggers: [UUID] = []
     private var watchedFoldersManager: WatchedFoldersManager?
 
+    // MARK: - Shortcut Job Activity
+    /// Last known state of shortcut-initiated jobs (continued-processing
+    /// encodes and staged one-offs), keyed by job ID. Mirrored from
+    /// `ShortcutJobActivityBoard` so the task list can show a live status for
+    /// jobs that run outside the in-app pipeline.
+    var shortcutJobActivities: [UUID: ShortcutJobActivity] = [:]
+    @ObservationIgnored private var shortcutActivityObserver: (any NSObjectProtocol)?
+
+    /// Mirror the activity board into observable state and keep it current.
+    /// Idempotent; call once at launch (intents run in-process, so the
+    /// change notification fires while a continued-processing encode runs).
+    @MainActor
+    func startObservingShortcutJobActivity() {
+        refreshShortcutJobActivities()
+        guard shortcutActivityObserver == nil else { return }
+        shortcutActivityObserver = NotificationCenter.default.addObserver(
+            forName: .shortcutJobActivityChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshShortcutJobActivities() }
+        }
+    }
+
+    @MainActor
+    func refreshShortcutJobActivities() {
+        shortcutJobActivities = Dictionary(
+            ShortcutJobActivityBoard.shared.all().map { ($0.jobID, $0) },
+            uniquingKeysWith: { newest, _ in newest }
+        )
+        // A shortcut may have staged a brand-new one-off job — reload the
+        // definitions so it appears in the list. Only live (queued/running)
+        // activities force a reload: stale records for user-deleted jobs
+        // must not re-trigger it. Safe to reload: every mutation path
+        // persists via TaskDefinition.saveAll immediately.
+        let knownIDs = Set(taskDefinitions.map(\.id))
+        let hasUnknownLiveJob = shortcutJobActivities.values.contains {
+            ($0.state == .queued || $0.state == .running) && !knownIDs.contains($0.jobID)
+        }
+        if hasUnknownLiveJob {
+            taskDefinitions = TaskDefinition.loadAll()
+        }
+    }
+
     // MARK: - UI State
     var showingError = false
     var errorMessage: String?
@@ -292,9 +334,16 @@ final class AppState {
     }
 
     // MARK: - Progress Updates
+    @MainActor
     func startOptimization(taskId: UUID, totalItems: Int, totalBytes: Int64) {
         isOptimizing = true
         runningTaskId = taskId
+        // An in-app run supersedes any shortcut-initiated activity record for
+        // this job (queued one-off now being drained, or an old failure being
+        // re-run) — drop it so the row doesn't show a stale status afterwards.
+        if shortcutJobActivities[taskId] != nil {
+            ShortcutJobActivityBoard.shared.remove(jobID: taskId)
+        }
         let progress = OptimizationProgress(totalItems: totalItems, totalBytes: totalBytes)
         optimizationProgress = progress
         taskStatuses[taskId] = .running(progress: progress)
