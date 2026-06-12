@@ -9,6 +9,7 @@
 //
 
 import AppIntents
+import AVFoundation
 import Foundation
 
 // MARK: - Errors
@@ -57,7 +58,27 @@ struct KeychainJobStore: JobStoring {
 protocol OnTheFlyOptimizing {
     /// Optimizes a single media file's bytes with the given settings and
     /// returns the optimized bytes plus a suggested output filename.
-    func optimize(data: Data, filename: String, settings: OptimizationSettings) async throws -> (data: Data, filename: String)
+    /// `onProgress` receives the in-file conversion fraction (0...1):
+    /// videos report the real encoder progress; single-step images and
+    /// PDFs may never call it (the caller advances per file instead).
+    func optimize(
+        data: Data,
+        filename: String,
+        settings: OptimizationSettings,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> (data: Data, filename: String)
+
+    /// Predicted wall-clock conversion time for this file, or nil when the
+    /// file isn't a video (or its duration can't be probed). Drives the
+    /// Optimize Media safety valve (`SamiIntentServices.longConversionThreshold`).
+    func predictedConversionSeconds(data: Data, filename: String, settings: OptimizationSettings) async -> TimeInterval?
+}
+
+extension OnTheFlyOptimizing {
+    /// Convenience for callers that don't track in-file progress.
+    func optimize(data: Data, filename: String, settings: OptimizationSettings) async throws -> (data: Data, filename: String) {
+        try await optimize(data: data, filename: filename, settings: settings, onProgress: { _ in })
+    }
 }
 
 /// Production implementation — dispatches to the real ImageOptimizer /
@@ -66,7 +87,42 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
     private static let rawExtensions: Set<String> = ["dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"]
     private static let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
 
-    func optimize(data: Data, filename: String, settings: OptimizationSettings) async throws -> (data: Data, filename: String) {
+    // MARK: Conversion-time prediction (safety valve)
+
+    /// Conservative wall-clock encode models (encode seconds per second of
+    /// video). H.264/HEVC use the hardware encoder — roughly real time on
+    /// the slowest supported devices, faster on anything recent. SVT-AV1 is
+    /// a software encoder and runs far slower than real time.
+    private static let hardwareEncodeFactor = 1.0
+    private static let av1EncodeFactor = 8.0
+
+    func predictedConversionSeconds(data: Data, filename: String, settings: OptimizationSettings) async -> TimeInterval? {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        guard Self.videoExtensions.contains(ext) else { return nil }
+
+        // Probe the container for its duration — a metadata read, not a decode.
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SamiIntentProbe-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        } catch { return nil }
+        defer { try? FileManager.default.removeItem(at: workDir) }
+
+        let probeURL = workDir.appendingPathComponent("probe.\(ext)")
+        guard (try? data.write(to: probeURL)) != nil else { return nil }
+        guard let duration = try? await AVURLAsset(url: probeURL).load(.duration),
+              duration.isNumeric else { return nil }
+
+        let factor = settings.videoCodec == .av1 ? Self.av1EncodeFactor : Self.hardwareEncodeFactor
+        return duration.seconds * factor
+    }
+
+    func optimize(
+        data: Data,
+        filename: String,
+        settings: OptimizationSettings,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> (data: Data, filename: String) {
         let ext = (filename as NSString).pathExtension.lowercased()
         let base = (filename as NSString).deletingPathExtension
         let outBase = base.isEmpty ? "Media" : base
@@ -88,7 +144,7 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
             let out = try await PDFOptimizer().optimizePDF(data: data, quality: settings.pdfImageQuality)
             return (out, "\(outBase) (optimized).pdf")
         case _ where Self.videoExtensions.contains(ext):
-            return try await optimizeVideo(data: data, ext: ext, outBase: outBase, settings: settings)
+            return try await optimizeVideo(data: data, ext: ext, outBase: outBase, settings: settings, onProgress: onProgress)
         case "heic", "heif":
             throw SamiIntentError.alreadyOptimized(filename)
         default:
@@ -96,7 +152,13 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
         }
     }
 
-    private func optimizeVideo(data: Data, ext: String, outBase: String, settings: OptimizationSettings) async throws -> (data: Data, filename: String) {
+    private func optimizeVideo(
+        data: Data,
+        ext: String,
+        outBase: String,
+        settings: OptimizationSettings,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> (data: Data, filename: String) {
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("SamiIntent-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
@@ -108,7 +170,8 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
         let outputURL = try await VideoOptimizer().optimizeVideo(
             at: inputURL,
             settings: settings,
-            outputDirectory: workDir
+            outputDirectory: workDir,
+            progressCallback: onProgress
         )
         let outData = try Data(contentsOf: outputURL)
         let outExt = settings.videoCodec == .h264 ? "mp4" : "mov"
@@ -119,8 +182,25 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
 // MARK: - Service locator (tests swap these)
 
 enum SamiIntentServices {
+    /// Safety-valve threshold for Optimize Media on the fly: when a single
+    /// conversion is *predicted* to take longer than this, the whole request
+    /// is handed to the job queue (a one-off folder job over staged copies)
+    /// instead of converting inline. Shortcuts kills foreground app intents
+    /// after roughly 3 minutes without completion; 2.5 minutes leaves margin
+    /// for file I/O and the rest of the batch. Strictly greater-than: a
+    /// prediction of exactly 150 s still runs inline.
+    static let longConversionThreshold: TimeInterval = 150
+
     static var jobStore: JobStoring = KeychainJobStore()
     static var makeOptimizer: () -> OnTheFlyOptimizing = { SamiOnTheFlyOptimizer() }
+    /// Safety-valve seam — stages the files, creates a one-off folder job,
+    /// saves it, and enqueues it for the app. Tests record instead.
+    @MainActor static var enqueueLongConversionJob: (
+        _ files: [(data: Data, filename: String)],
+        _ settings: OptimizationSettings
+    ) throws -> TaskDefinition = { files, settings in
+        try OneOffShortcutJobFactory.makeAndEnqueue(files: files, settings: settings)
+    }
     @MainActor static var loadSettings: () -> OptimizationSettings = { OptimizationSettings.load() }
     @MainActor static var saveSettings: (OptimizationSettings) -> Void = { $0.save() }
     @MainActor static var queuedJobIDs: () -> Set<UUID> = {

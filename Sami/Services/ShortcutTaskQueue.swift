@@ -97,3 +97,79 @@ final class ShortcutTaskQueue {
 extension Notification.Name {
     static let shortcutTaskQueued = Notification.Name("ShortcutTaskQueued")
 }
+
+// MARK: - One-off Shortcuts job (Optimize Media safety valve)
+
+/// Builds and enqueues a one-off folder job for media that the Optimize
+/// Media intent predicts would outlive Shortcuts' foreground time budget
+/// (see `SamiIntentServices.longConversionThreshold`). The files are staged
+/// into the app's own container — no user-granted security scope needed —
+/// and the job runs through the normal queued-task path the next time the
+/// app is active (or via background processing on iOS).
+@MainActor
+enum OneOffShortcutJobFactory {
+    static let stagingDirectoryName = "ShortcutsOneOffJobs"
+    static let bookmarkKeyPrefix = "com.sami.oneOffShortcutJob."
+
+    static func makeAndEnqueue(
+        files: [(data: Data, filename: String)],
+        settings: OptimizationSettings
+    ) throws -> TaskDefinition {
+        var job = TaskDefinition(name: jobName(), sourceType: .photosLibrary)
+
+        // Stage the input bytes in Application Support, keyed by the job id.
+        let root = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let folder = root
+            .appendingPathComponent(stagingDirectoryName, isDirectory: true)
+            .appendingPathComponent(job.id.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for file in files {
+            let name = (file.filename as NSString).lastPathComponent
+            try file.data.write(to: folder.appendingPathComponent(name.isEmpty ? "Media" : name))
+        }
+
+        // Folder tasks store a Keychain bookmark *key* in the source type.
+        let bookmarkKey = bookmarkKeyPrefix + job.id.uuidString
+        try FolderService.saveBookmark(for: folder, key: bookmarkKey)
+        job.sourceType = .localFolder(bookmark: Data(bookmarkKey.utf8))
+
+        job.description = "One-off job created by the Optimize Media shortcut (long video conversion)."
+        job.requirePreviewBeforeOptimization = false
+        job.optimizationConfig = .from(settings)
+
+        // The staged copies were written milliseconds ago — every filter
+        // must pass them, so the job's filter is fully permissive.
+        var filter = MediaTypeFilter()
+        filter.includeHEIF = true
+        filter.minFileSize = 0
+        filter.olderThan = .immediately
+        filter.favoriteFilter = .all
+        filter.albumMembershipFilter = .all
+        filter.excludeLivePhotos = false
+        filter.includeScreenshots = true
+        job.mediaTypeFilter = filter
+
+        let store = SamiIntentServices.jobStore
+        store.saveAll(store.loadAll() + [job])
+        SamiIndexer.reindex()
+
+        ShortcutTaskQueue.shared.enqueueTask(
+            taskId: job.id,
+            taskName: job.name,
+            estimatedItemCount: files.count
+        )
+        #if os(iOS)
+        BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+        #endif
+        return job
+    }
+
+    private static func jobName() -> String {
+        "Shortcuts Optimize \(Date.now.formatted(date: .abbreviated, time: .shortened))"
+    }
+}

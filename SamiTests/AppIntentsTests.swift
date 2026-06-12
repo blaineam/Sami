@@ -29,12 +29,28 @@ final class MockJobStore: JobStoring {
 final class MockOptimizer: OnTheFlyOptimizing {
     var error: Error?
     var outputData = Data([0xAA, 0xBB])
+    /// Predicted conversion seconds per filename (safety-valve tests);
+    /// missing entry → nil, i.e. "not a video / fast".
+    var predictedSeconds: [String: TimeInterval] = [:]
+    /// Invoked with the caller's live progress callback before each file
+    /// returns, so tests can script mid-conversion emissions.
+    var progressScript: (@Sendable (Double) -> Void) -> Void = { _ in }
     private(set) var calls: [(filename: String, settings: OptimizationSettings)] = []
 
-    func optimize(data: Data, filename: String, settings: OptimizationSettings) async throws -> (data: Data, filename: String) {
+    func optimize(
+        data: Data,
+        filename: String,
+        settings: OptimizationSettings,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> (data: Data, filename: String) {
         calls.append((filename, settings))
         if let error { throw error }
+        progressScript(onProgress)
         return (outputData, "\((filename as NSString).deletingPathExtension) (optimized).jpg")
+    }
+
+    func predictedConversionSeconds(data: Data, filename: String, settings: OptimizationSettings) async -> TimeInterval? {
+        predictedSeconds[filename]
     }
 }
 
@@ -48,6 +64,11 @@ final class IntentTestHarness {
     var queuedIDs: Set<UUID> = []
     private(set) var savedSettings: [OptimizationSettings] = []
 
+    /// Safety-valve fallback recordings: the filenames + settings handed to
+    /// the one-off job seam, in call order.
+    private(set) var enqueuedLongJobs: [(filenames: [String], settings: OptimizationSettings)] = []
+    var longJobName = "Shortcuts Optimize (Test)"
+
     init() {
         SamiIntentServices.jobStore = store
         SamiIntentServices.makeOptimizer = { [unowned self] in self.optimizer }
@@ -57,6 +78,10 @@ final class IntentTestHarness {
             self.savedSettings.append(newValue)
         }
         SamiIntentServices.queuedJobIDs = { [unowned self] in self.queuedIDs }
+        SamiIntentServices.enqueueLongConversionJob = { [unowned self] files, settings in
+            self.enqueuedLongJobs.append((files.map(\.filename), settings))
+            return TaskDefinition(name: self.longJobName)
+        }
     }
 
     func restore() {
@@ -65,6 +90,9 @@ final class IntentTestHarness {
         SamiIntentServices.loadSettings = { OptimizationSettings.load() }
         SamiIntentServices.saveSettings = { $0.save() }
         SamiIntentServices.queuedJobIDs = { Set(ShortcutTaskQueue.shared.getQueue().map(\.taskId)) }
+        SamiIntentServices.enqueueLongConversionJob = { files, settings in
+            try OneOffShortcutJobFactory.makeAndEnqueue(files: files, settings: settings)
+        }
     }
 }
 
@@ -258,6 +286,119 @@ struct OptimizeMediaIntentTests {
         }
     }
 
+    // MARK: Progress reporting (timeout fix)
+
+    @Test func videoEncoderProgressFlowsIntoIntentProgress() async throws {
+        let harness = IntentTestHarness()
+        defer { harness.restore() }
+
+        let progress = Progress()
+        var snapshots: [Int64] = []
+        harness.optimizer.progressScript = { report in
+            report(0.42); snapshots.append(progress.completedUnitCount)
+            report(0.90); snapshots.append(progress.completedUnitCount)
+            report(0.50); snapshots.append(progress.completedUnitCount) // must never move backwards
+        }
+
+        let media = [
+            IntentFile(data: Data([0x01]), filename: "a.mp4", type: .mpeg4Movie),
+            IntentFile(data: Data([0x02]), filename: "b.mov", type: .quickTimeMovie),
+        ]
+        let results = try await OptimizeMediaOnTheFlyIntent.optimizeAll(
+            media: media,
+            settings: OptimizationSettings(),
+            optimizer: harness.optimizer,
+            progress: progress
+        )
+
+        #expect(progress.totalUnitCount == 200)
+        // File 1 (base 0): 42, 90, monotonic hold at 90.
+        // File 2 (base 100, completed snapped to 100 between files): 142, 190, hold.
+        #expect(snapshots == [42, 90, 90, 142, 190, 190])
+        #expect(progress.completedUnitCount == 200)
+        #expect(results.count == 2)
+    }
+
+    @Test func imagesAndPDFsReportPerFileSteps() async throws {
+        let harness = IntentTestHarness()
+        defer { harness.restore() }
+
+        let progress = Progress()
+        var unitsAtFileStart: [Int64] = []
+        // Images/PDFs never call onProgress — only the per-file step advances.
+        harness.optimizer.progressScript = { _ in
+            unitsAtFileStart.append(progress.completedUnitCount)
+        }
+
+        let media = [
+            IntentFile(data: Data([0x01]), filename: "a.jpg", type: .jpeg),
+            IntentFile(data: Data([0x02]), filename: "b.png", type: .png),
+            IntentFile(data: Data([0x03]), filename: "c.pdf", type: .pdf),
+        ]
+        _ = try await OptimizeMediaOnTheFlyIntent.optimizeAll(
+            media: media,
+            settings: OptimizationSettings(),
+            optimizer: harness.optimizer,
+            progress: progress
+        )
+
+        #expect(progress.totalUnitCount == 300)
+        #expect(unitsAtFileStart == [0, 100, 200])
+        #expect(progress.completedUnitCount == 300)
+    }
+
+    // MARK: Safety valve (long conversions → job queue)
+
+    @Test func predictedLongVideoFallsBackToQueuedJob() async throws {
+        let harness = IntentTestHarness()
+        defer { harness.restore() }
+        harness.optimizer.predictedSeconds["movie.mp4"] = SamiIntentServices.longConversionThreshold + 1
+
+        let intent = OptimizeMediaOnTheFlyIntent()
+        intent.media = [
+            IntentFile(data: Data([0x01]), filename: "photo.jpg", type: .jpeg),
+            IntentFile(data: Data([0x02]), filename: "movie.mp4", type: .mpeg4Movie),
+        ]
+        let result = try await intent.perform()
+
+        #expect(harness.enqueuedLongJobs.count == 1)
+        #expect(harness.enqueuedLongJobs.first?.filenames == ["photo.jpg", "movie.mp4"])
+        #expect(harness.optimizer.calls.isEmpty) // nothing converted inline
+        #expect(result.value?.isEmpty == true)
+    }
+
+    @Test func predictionAtThresholdStaysInline() async throws {
+        let harness = IntentTestHarness()
+        defer { harness.restore() }
+        harness.optimizer.predictedSeconds["movie.mp4"] = SamiIntentServices.longConversionThreshold
+
+        let intent = OptimizeMediaOnTheFlyIntent()
+        intent.media = [IntentFile(data: Data([0x01]), filename: "movie.mp4", type: .mpeg4Movie)]
+        let result = try await intent.perform()
+
+        #expect(harness.enqueuedLongJobs.isEmpty)
+        #expect(harness.optimizer.calls.map(\.filename) == ["movie.mp4"])
+        #expect(result.value?.count == 1)
+    }
+
+    @Test func imagePathNeverTriggersSafetyValve() async throws {
+        let harness = IntentTestHarness()
+        defer { harness.restore() }
+        // No predictions registered: every file predicts nil, exactly like
+        // images/PDFs in production.
+
+        let intent = OptimizeMediaOnTheFlyIntent()
+        intent.media = [
+            IntentFile(data: Data([0x01]), filename: "a.jpg", type: .jpeg),
+            IntentFile(data: Data([0x02]), filename: "b.pdf", type: .pdf),
+        ]
+        let result = try await intent.perform()
+
+        #expect(harness.enqueuedLongJobs.isEmpty)
+        #expect(harness.optimizer.calls.map(\.filename) == ["a.jpg", "b.pdf"])
+        #expect(result.value?.count == 2)
+    }
+
     @Test func profileEntitiesIncludeGlobalAndPerJobProfiles() async throws {
         let harness = IntentTestHarness()
         defer { harness.restore() }
@@ -367,5 +508,21 @@ struct OnTheFlyOptimizerRoutingTests {
                 return
             }
         }
+    }
+
+    @Test func conversionPredictionIsNilForNonVideos() async throws {
+        let optimizer = SamiOnTheFlyOptimizer()
+        let settings = OptimizationSettings()
+        #expect(await optimizer.predictedConversionSeconds(data: Data([0x01]), filename: "a.jpg", settings: settings) == nil)
+        #expect(await optimizer.predictedConversionSeconds(data: Data([0x01]), filename: "doc.pdf", settings: settings) == nil)
+        #expect(await optimizer.predictedConversionSeconds(data: Data([0x01]), filename: "img.heic", settings: settings) == nil)
+    }
+
+    @Test func conversionPredictionIsNilForUnreadableVideoBytes() async throws {
+        // Garbage bytes with a video extension: the duration probe fails and
+        // the prediction degrades to nil (run inline) rather than throwing.
+        let optimizer = SamiOnTheFlyOptimizer()
+        let garbage = Data(repeating: 0x42, count: 256)
+        #expect(await optimizer.predictedConversionSeconds(data: garbage, filename: "clip.mp4", settings: OptimizationSettings()) == nil)
     }
 }
