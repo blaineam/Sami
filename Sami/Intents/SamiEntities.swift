@@ -94,21 +94,47 @@ struct PreferenceProfileQuery: EntityQuery, EnumerableEntityQuery {
 
 extension TaskEntity: IndexedEntity {}
 
+/// Seam over Core Spotlight's App Entity index so tests can donate to a
+/// mock instead of the real on-device index.
+nonisolated protocol AppEntityIndexing: Sendable {
+    func deleteAppEntities<Entity: IndexedEntity>(ofType type: Entity.Type) async throws
+    func indexAppEntities<Entity: IndexedEntity>(_ entities: [Entity]) async throws
+}
+
+/// Production index — forwards to `CSSearchableIndex.default()`.
+nonisolated struct CoreSpotlightAppEntityIndex: AppEntityIndexing {
+    func deleteAppEntities<Entity: IndexedEntity>(ofType type: Entity.Type) async throws {
+        try await CSSearchableIndex.default().deleteAppEntities(ofType: type)
+    }
+    func indexAppEntities<Entity: IndexedEntity>(_ entities: [Entity]) async throws {
+        try await CSSearchableIndex.default().indexAppEntities(entities)
+    }
+}
+
 enum SamiIndexer {
+    /// Test seam — production donates to the real Core Spotlight index.
+    @MainActor static var makeIndex: () -> any AppEntityIndexing = { CoreSpotlightAppEntityIndex() }
+
     /// Donates jobs and preference profiles to Spotlight. Call on launch
-    /// and whenever jobs change.
+    /// and whenever jobs change. Returns the donation task so tests can
+    /// await completion; production call sites fire-and-forget. Tests may
+    /// pass `into:` to target a private mock without touching the seam.
     @MainActor
-    static func reindex() {
+    @discardableResult
+    static func reindex(into override: (any AppEntityIndexing)? = nil) -> Task<Void, Never> {
         let jobs = SamiIntentServices.jobStore.loadAll()
         let taskEntities = jobs.map { TaskEntity(id: $0.id.uuidString, name: $0.name, taskDefinition: $0) }
         let profiles = PreferenceProfileEntity.all()
-        Task.detached(priority: .background) {
-            try? await CSSearchableIndex.default().deleteAppEntities(ofType: TaskEntity.self)
-            try? await CSSearchableIndex.default().deleteAppEntities(ofType: PreferenceProfileEntity.self)
+        let index = override ?? makeIndex()
+        // .utility, not .background: background QoS can be throttled for tens
+        // of seconds (sim + low-power), delaying donations and stalling tests.
+        return Task.detached(priority: .utility) {
+            try? await index.deleteAppEntities(ofType: TaskEntity.self)
+            try? await index.deleteAppEntities(ofType: PreferenceProfileEntity.self)
             if !taskEntities.isEmpty {
-                try? await CSSearchableIndex.default().indexAppEntities(taskEntities)
+                try? await index.indexAppEntities(taskEntities)
             }
-            try? await CSSearchableIndex.default().indexAppEntities(profiles)
+            try? await index.indexAppEntities(profiles)
         }
     }
 }
