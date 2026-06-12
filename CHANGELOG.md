@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (build 35)
+## v1.2.1 (build 35)
 
 ### Changed
 - **Optimize Media long conversions now continue in the background (iOS 26 `BGContinuedProcessingTask`).** Build 34 staged a predicted-long encode (>150 s) into a silent queued job that only ran the next time Sami opened. The intent now submits a continued-processing task instead: the system shows its progress pill driven by the **real encoder progress** (AVAssetWriter/SVT-AV1 fraction, 100 units per file, monotonic), the shortcut returns immediately, and a local notification fires when the encode finishes or fails. A backgrounded intent first hops to the foreground (`supportedModes = [.background, .foreground(.dynamic)]` + `continueInForeground`) because continued-processing submissions are made on behalf of the foregrounded app. The request uses the `.fail` strategy and asks for **no GPU resource** (Sami's encodes are media-engine work): if the system declines the submission, the foreground hop is denied, or the platform has no continued processing (macOS), the build-34 queued-job path is used unchanged.
