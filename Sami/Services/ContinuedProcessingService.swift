@@ -43,7 +43,10 @@ let shortcutJobLog = Logger(subsystem: "com.blainemiller.Sami", category: "Short
 /// has been predicted. Mirrors the AppIntents execution-mode semantics
 /// without importing AppIntents (same pattern as Pano Owl's
 /// IntentForegroundGate) so the policy is testable on any host.
-enum LongEncodePolicy {
+// Pure decision logic with no main-actor state — keep nonisolated so the
+// Decision's synthesized Equatable conformance is usable from nonisolated
+// contexts (tests), despite the module's default MainActor isolation.
+nonisolated enum LongEncodePolicy {
     enum Decision: Equatable, Sendable {
         /// Fast enough — convert inline and return the files.
         case inline
@@ -409,7 +412,7 @@ final class ContinuedOptimizationRunner {
         }
         activeWork[job.id] = work
 
-        handle.expirationHandler = { [weak self] in
+        handle.expirationHandler = {
             // Expiration: stop the encode now. Outputs are written atomically
             // and originals deleted only after a file fully succeeds, so
             // cancellation never leaves a corrupt file — at worst the current
@@ -449,13 +452,16 @@ final class ContinuedOptimizationRunner {
             do {
                 let data = try Data(contentsOf: inputURL)
                 let progressBox = UncheckedProgressBox(progress: handle.progress)
+                // Capture the constant locally so the @Sendable progress closure
+                // doesn't reference the main-actor-isolated static property.
+                let unitsPerFile = Self.progressUnitsPerFile
                 let result = try await optimizer.optimize(
                     data: data,
                     filename: filename,
                     settings: settings,
                     onProgress: { fraction in
                         let clamped = min(max(fraction, 0), 1)
-                        let units = base + Int64(clamped * Double(Self.progressUnitsPerFile))
+                        let units = base + Int64(clamped * Double(unitsPerFile))
                         // Monotonic + at most one update per whole unit — the
                         // pill (like Shortcuts) only needs steady movement.
                         if units > progressBox.progress.completedUnitCount {

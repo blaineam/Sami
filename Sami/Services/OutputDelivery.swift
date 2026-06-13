@@ -83,7 +83,10 @@ enum OutputDestinationPolicy {
 /// Persisted next to the staged inputs (hidden dot-file, so folder scans
 /// skip it) and read back at delivery time — by whichever path actually
 /// ran the job.
-struct StagedJobManifest: Codable, Equatable, Sendable {
+// Pure Sendable value type — keep it nonisolated so its synthesized
+// Equatable conformance can be used from nonisolated contexts (e.g. tests),
+// even though the module defaults to MainActor isolation.
+nonisolated struct StagedJobManifest: Codable, Equatable, Sendable {
     struct Entry: Codable, Equatable, Sendable {
         var filename: String
         var destination: OutputDestination
