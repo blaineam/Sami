@@ -47,6 +47,40 @@ enum SamiQAHooks {
         } catch {
             shortcutJobLog.error("QA hook: handleLongConversion threw \(error, privacy: .public)")
         }
+
+        // Bug 2 evidence: a board record exists the instant the app is
+        // foregrounded, so the task list renders a live row without the user
+        // tapping Run.
+        for activity in ShortcutJobActivityBoard.shared.all() {
+            shortcutJobLog.info("QA hook: board has job \(activity.jobID, privacy: .public) state=\(activity.state.rawValue, privacy: .public) frac=\(activity.progressFraction) detail=\(activity.detail ?? "-", privacy: .public)")
+        }
+
+        await runResumeProbeIfRequested()
+    }
+
+    /// Bug 1 evidence (sim): continued-processing is denied in the simulator,
+    /// so the real expiration→resume path can't run end-to-end there. This
+    /// proves the RESUMABLE CHECKPOINT survives expiration on disk (the part
+    /// that replaces the "operation interrupted" death): write the manifest a
+    /// real expiration would write, read it back, then clear it like a resume
+    /// does. Driven by `-SamiQAResumeProbe`.
+    static func runResumeProbeIfRequested() async {
+        #if os(iOS)
+        guard ProcessInfo.processInfo.arguments.contains("-SamiQAResumeProbe") else { return }
+        guard let folder = OneOffShortcutJobFactory.stagingFolder(for: UUID()) else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let id = UUID()
+        ResumeCheckpoint(jobID: id, jobName: "QA Resume", files: ["b.mov", "c.mov"]).save(to: folder)
+        if let loaded = ResumeCheckpoint.load(from: folder) {
+            shortcutJobLog.info("QA resume probe: checkpoint round-trip OK — \(loaded.files.count) file(s) survive expiration: \(loaded.files.joined(separator: ", "), privacy: .public)")
+        } else {
+            shortcutJobLog.error("QA resume probe: checkpoint did NOT persist")
+        }
+        ResumeCheckpoint.remove(from: folder)
+        shortcutJobLog.info("QA resume probe: checkpoint cleared after resume — present=\(ResumeCheckpoint.load(from: folder) != nil)")
+        #endif
     }
 }
 

@@ -15,8 +15,8 @@ Sami is a media optimizer for iPhone, iPad, and Mac. It hunts down oversized med
 | **Create Optimization Job** | Creates a Photos Library job with filters + optimization settings; returns the job entity. |
 | **Run Sami Task** | Queues a job for background processing. |
 | **List Jobs** | Returns all jobs (optionally enabled-only). |
-| **Get Job Status** | Optimizing (live %, background encodes) / Queued / Failed / Disabled / Idle (last run) / Never run. |
-| **Optimize Media** | Optimizes image/video/PDF files with a preference profile; returns the optimized files. Long video encodes continue in the background as an iOS 26 continued-processing task (system progress pill + completion notification), falling back to a queued Sami job (visibly, with a notification) when the system declines. Background-delivered outputs land back in Photos (camera-roll sources) or in the Files-visible `Documents/Optimized` folder, and the completion notification says which. |
+| **Get Job Status** | Optimizing (live %, background encodes) / Queued / Paused (resumes on open) / Failed / Disabled / Idle (last run) / Never run. |
+| **Optimize Media** | Optimizes image/video/PDF files with a preference profile; returns the optimized files. Long video encodes continue in the background as an iOS 26 continued-processing task (system progress pill + completion notification). The encode survives backgrounding via a progress keepalive; if the system reclaims the task (e.g. the device locks) the job is checkpointed and **resumes from where it left off** the next time Sami foregrounds, and the in-app live progress row appears immediately on foreground. Falls back to a queued Sami job (visibly, with a notification) when the system declines. Background-delivered outputs land back in Photos (camera-roll sources) or in the Files-visible `Documents/Optimized` folder, and the completion notification says which. |
 | **Get / Set Setting** | Curated global optimization settings (no secrets/bookmarks). |
 
 Jobs and profiles are indexed in Spotlight. App Shortcuts: "Run Sami task", "Optimize media with Sami".

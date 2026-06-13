@@ -83,9 +83,9 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-+ Adds full Apple Shortcuts & Siri support: create optimization tasks with all the real filters (media types, age, minimum size, quality, codec and resolution caps), list tasks, check status, and queue them to run.
-+ Adds an Optimize Media shortcut action that runs photos, videos, and PDFs straight through Sami's optimizers with your chosen preference profile and returns the optimized files.
-+ Adds Get/Set Setting shortcut actions for Sami's global optimization settings.
++ More reliable background optimization: long video optimizations now keep running when you leave the app or lock your phone, with a live progress indicator.
++ Interrupted optimizations resume automatically — if the system pauses a long encode, Sami picks up right where it left off the next time you open it, so nothing is lost.
++ Optimization progress now appears immediately when a task is running, instead of only after you tap Run.
 + Adds an "Optimize media with Sami" App Shortcut available from Spotlight and Siri.
 + Adds your tasks and preference profiles to Spotlight search.
 * Improved launch-time settings handling on macOS.

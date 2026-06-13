@@ -170,6 +170,11 @@ struct GetJobStatusIntent: AppIntent {
             } else {
                 status = "Optimizing — \(percent)%"
             }
+        } else if let jobUUID, let activity = SamiIntentServices.jobActivity(jobUUID),
+                  activity.state == .resumable {
+            // The continued task expired mid-encode (backgrounding/locking);
+            // it resumes the next time Sami is opened.
+            status = "Paused — resumes when you open Sami"
         } else if let jobUUID, SamiIntentServices.queuedJobIDs().contains(jobUUID) {
             status = "Queued"
         } else if let jobUUID, let activity = SamiIntentServices.jobActivity(jobUUID),

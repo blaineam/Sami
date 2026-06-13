@@ -335,6 +335,15 @@ struct ContinuedOptimizationRunnerTests {
         private let requeueRecorder = RequeueRecorder()
         var requeued: [(job: TaskDefinition, remaining: Int)] { requeueRecorder.calls }
 
+        /// Records the runner's resumable checkpoints (Pano-Owl-style
+        /// expiration survival).
+        @MainActor
+        final class CheckpointRecorder {
+            var calls: [(job: TaskDefinition, folder: URL, files: [String], remaining: Int)] = []
+        }
+        private let checkpointRecorder = CheckpointRecorder()
+        var checkpoints: [(job: TaskDefinition, folder: URL, files: [String], remaining: Int)] { checkpointRecorder.calls }
+
         /// Output-delivery recordings (bug 3): folders handed to the deliver
         /// seam after a successful batch.
         @MainActor
@@ -354,6 +363,7 @@ struct ContinuedOptimizationRunnerTests {
             store.jobs = [job]
 
             let recorder = requeueRecorder
+            let checkpointRec = checkpointRecorder
             let delivery = delivery
             runner = ContinuedOptimizationRunner(
                 scheduler: scheduler,
@@ -362,6 +372,9 @@ struct ContinuedOptimizationRunnerTests {
                 notifier: notifier,
                 jobStore: { [store] in store },
                 requeue: { j, n in recorder.calls.append((j, n)) },
+                checkpointResumable: { j, folder, files, remaining in
+                    checkpointRec.calls.append((j, folder, files, remaining))
+                },
                 deliver: { folder in
                     delivery.folders.append(folder)
                     return delivery.report
@@ -473,7 +486,12 @@ struct ContinuedOptimizationRunnerTests {
         #expect(FileManager.default.fileExists(atPath: harness.folder.appendingPathComponent("a.mp4").path))
     }
 
-    @Test func expirationCancelsAndRequeuesRemainingWork() async throws {
+    /// QA round 3, bug 1: backgrounding mid-encode used to die with
+    /// "operation interrupted". The system expiring the task now CHECKPOINTS
+    /// the job as resumable (Pano-Owl pattern) over its surviving staged
+    /// inputs — it does NOT fall back to the silent queued path, and it never
+    /// reports failure.
+    @Test func expirationCheckpointsRemainingWorkAsResumable() async throws {
         let harness = try RunnerHarness()
         defer { harness.cleanUp() }
         let files = try harness.stage(["a.mp4", "b.mov"])
@@ -484,16 +502,41 @@ struct ContinuedOptimizationRunnerTests {
         harness.scheduler.handles.first?.expire()
         await harness.runner.activeWork[harness.job.id]?.value
 
-        let activity = try #require(harness.board.activity(for: harness.job.id))
-        #expect(activity.state == .queued)
-        #expect(harness.requeued.count == 1)
-        #expect(harness.requeued.first?.0.id == harness.job.id)
-        #expect(harness.requeued.first?.1 == 2) // nothing finished, both files requeued
+        // Resumable checkpoint, NOT a silent requeue, NOT a failure. (The
+        // board flip to .resumable is the production default's job; this
+        // harness injects a recorder, so we assert the checkpoint seam fired.)
+        #expect(harness.checkpoints.count == 1)
+        #expect(harness.checkpoints.first?.job.id == harness.job.id)
+        #expect(harness.checkpoints.first?.remaining == 2) // nothing finished
+        #expect(harness.checkpoints.first?.files == ["a.mp4", "b.mov"]) // both survive
+        #expect(harness.requeued.isEmpty) // resumable path took over
         #expect(harness.scheduler.handles.first?.completions == [false])
         #expect(harness.notifier.completed.isEmpty)
-        // Inputs still staged for the queued path.
+        #expect(harness.notifier.failed.isEmpty) // NOT "interrupted"/"failed"
+        // Inputs still staged for the resume.
         #expect(FileManager.default.fileExists(atPath: harness.folder.appendingPathComponent("a.mp4").path))
         #expect(FileManager.default.fileExists(atPath: harness.folder.appendingPathComponent("b.mov").path))
+    }
+
+    /// Only the UNFINISHED files are checkpointed: a partial batch resumes
+    /// from where it left off, not from the start.
+    @Test func partialBatchCheckpointsOnlyRemainingFiles() async throws {
+        let harness = try RunnerHarness()
+        defer { harness.cleanUp() }
+        let files = try harness.stage(["a.mp4", "b.mov", "c.mov"])
+
+        // Let the first file finish, then expire mid-batch.
+        var encoded = 0
+        harness.optimizer.progressScript = { _ in
+            encoded += 1
+            if encoded == 2 { harness.scheduler.handles.first?.expire() }
+        }
+        try await harness.startAndAwait(files: files)
+
+        let checkpoint = try #require(harness.checkpoints.first)
+        #expect(checkpoint.remaining == 2)             // a.mp4 finished
+        #expect(checkpoint.files == ["b.mov", "c.mov"]) // resume from b
+        #expect(harness.notifier.failed.isEmpty)
     }
 
     @Test func rejectedSubmissionThrowsAndLeavesNoActivity() async throws {
@@ -509,6 +552,85 @@ struct ContinuedOptimizationRunnerTests {
         #expect(harness.runner.activeWork.isEmpty)
     }
 }
+
+// MARK: - Resumable-encode policy (QA round 3, bug 1)
+
+@Suite("Resumable encode policy")
+struct ResumableEncodePolicyTests {
+
+    @Test func keepaliveNudgesOneUnitButNeverPastCeiling() {
+        // Below the ceiling: advances by one (fills a quiet encoder gap).
+        #expect(ResumableEncodePolicy.keepaliveNudge(current: 10, ceiling: 99) == 11)
+        // At the ceiling: holds — never reports a file finished early.
+        #expect(ResumableEncodePolicy.keepaliveNudge(current: 99, ceiling: 99) == 99)
+        // Already past (real encoder overtook it): never rewinds.
+        #expect(ResumableEncodePolicy.keepaliveNudge(current: 120, ceiling: 99) == 120)
+    }
+
+    @Test func keepaliveCeilingStaysOneUnitShyOfDone() {
+        // Single file: ceiling is 99 of 100 — success is the only thing that
+        // reports 100.
+        #expect(ResumableEncodePolicy.keepaliveCeiling(forFileIndex: 0, fileCount: 1) == 99)
+        // Three files: ceiling is 299 of 300, regardless of current file.
+        #expect(ResumableEncodePolicy.keepaliveCeiling(forFileIndex: 0, fileCount: 3) == 299)
+        #expect(ResumableEncodePolicy.keepaliveCeiling(forFileIndex: 2, fileCount: 3) == 299)
+    }
+
+    @Test func keepaliveIntervalIsWellInsideTheStallWindow() {
+        // dasd marks a task stalled at ~30 s; the keepalive must fire sooner.
+        #expect(ResumableEncodePolicy.keepaliveInterval < 30)
+    }
+
+    @Test func resumesOnlyWhenWorkRemains() {
+        #expect(ResumableEncodePolicy.shouldResume(filesRemaining: 2))
+        #expect(ResumableEncodePolicy.shouldResume(filesRemaining: 1))
+        #expect(!ResumableEncodePolicy.shouldResume(filesRemaining: 0))
+    }
+
+    // QA round 3, bug 2: the in-app live progress row must appear the instant
+    // the intent foregrounds the app for an actively-working job — not only
+    // after the user taps Run.
+    @Test func liveProgressRowShowsForRunningOrResumingJobWhilePipelineIdle() {
+        // Running encode (the foreground-from-intent case): show it now.
+        #expect(ResumableEncodePolicy.showsLiveProgressRow(inAppPipelineIdle: true, activityState: .running))
+        // Resuming after expiration: also show it.
+        #expect(ResumableEncodePolicy.showsLiveProgressRow(inAppPipelineIdle: true, activityState: .resumable))
+    }
+
+    @Test func liveProgressRowHiddenWhenPipelineBusyOrJobNotWorking() {
+        // In-app run already drives its own progress UI — never stack them.
+        #expect(!ResumableEncodePolicy.showsLiveProgressRow(inAppPipelineIdle: false, activityState: .running))
+        // Non-working states don't get a progress bar.
+        #expect(!ResumableEncodePolicy.showsLiveProgressRow(inAppPipelineIdle: true, activityState: .queued))
+        #expect(!ResumableEncodePolicy.showsLiveProgressRow(inAppPipelineIdle: true, activityState: .failed))
+        #expect(!ResumableEncodePolicy.showsLiveProgressRow(inAppPipelineIdle: true, activityState: .completed))
+        #expect(!ResumableEncodePolicy.showsLiveProgressRow(inAppPipelineIdle: true, activityState: nil))
+    }
+}
+
+#if os(iOS)
+@Suite("Resume checkpoint persistence")
+struct ResumeCheckpointTests {
+
+    @Test func roundTripsThroughTheStagingFolder() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ResumeCheckpointTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let id = UUID()
+        let checkpoint = ResumeCheckpoint(jobID: id, jobName: "Shortcuts Optimize", files: ["b.mov", "c.mov"])
+        checkpoint.save(to: folder)
+
+        let loaded = try #require(ResumeCheckpoint.load(from: folder))
+        #expect(loaded == checkpoint)
+        #expect(loaded.files == ["b.mov", "c.mov"])
+
+        ResumeCheckpoint.remove(from: folder)
+        #expect(ResumeCheckpoint.load(from: folder) == nil)
+    }
+}
+#endif
 
 // MARK: - Get Job Status with background activity
 

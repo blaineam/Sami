@@ -75,6 +75,94 @@ nonisolated enum LongEncodePolicy {
     }
 }
 
+// MARK: - Resumable-encode policy (pure, hermetic)
+
+/// Decisions for keeping a long encode alive in a `BGContinuedProcessingTask`
+/// and resuming it across an expiration — the Sami sibling of Pano Owl's
+/// `ContinuedStitchPolicy`. Free of BackgroundTasks/AppIntents imports so the
+/// rules are testable on any host.
+///
+/// Why this exists — device QA round 3 (build 36): the continued task ran,
+/// but the moment the user backgrounded the app mid-encode it died with
+/// AVFoundation's "operation interrupted" (-11847). Two Pano-Owl lessons fix
+/// it:
+///
+///   (a) **Keepalive.** `dasd` force-expires a continued task that doesn't
+///       move its `progress` for ~30 s (Apple forums 805554), and a long
+///       single-file encode legitimately goes quiet between percent ticks. A
+///       tiny periodic bump keeps the task visibly alive so the system never
+///       reclaims it (which is what surfaced as "operation interrupted").
+///
+///   (b) **Resumable checkpoint.** Locking the device / a long encode that
+///       genuinely outlives one continued-processing window WILL expire the
+///       task — nothing in the API prevents it. So the job is made resumable:
+///       its staged inputs already live in Application Support and each
+///       original is deleted only after its optimized output is written, so
+///       the staging folder is itself the checkpoint. On expiration the job
+///       is marked *paused/resumable* (not silently dropped), and the next
+///       time Sami foregrounds it resumes from the remaining files instead of
+///       failing.
+enum ResumableEncodePolicy {
+
+    /// `dasd` marks a continued task stalled after ~30 s without progress
+    /// movement; bump well inside that so a quiet encode never looks dead.
+    static let keepaliveInterval: TimeInterval = 20
+
+    /// Total progress units per file. 100 (not 1) gives the keepalive room to
+    /// nudge the bar forward by a single unit without ever overtaking the real
+    /// encoder fraction — fine-grained units read as steady forward motion.
+    static let progressUnitsPerFile: Int64 = 100
+
+    /// The largest a keepalive nudge may push `completed` toward `total` so it
+    /// never reports a file as finished before the encoder actually does
+    /// (which would let the pill hit 100% early). One unit shy of the next
+    /// file boundary.
+    static func keepaliveCeiling(forFileIndex index: Int, fileCount: Int) -> Int64 {
+        let total = progressUnitsPerFile * Int64(max(fileCount, 1))
+        // Stop one unit before the very end so success is the only thing that
+        // reports completion.
+        return max(0, total - 1)
+    }
+
+    /// One keepalive tick: nudge `current` forward by a unit, clamped so it
+    /// never passes `ceiling` and never rewinds. Returns the new value (==
+    /// current when already at/over the ceiling). Pure so the cadence logic is
+    /// testable without a timer.
+    static func keepaliveNudge(current: Int64, ceiling: Int64) -> Int64 {
+        guard current < ceiling else { return current }
+        return current + 1
+    }
+
+    /// When a continued task expires (system/user/lock), should the remaining
+    /// work be made resumable? Yes whenever any file is still unencoded —
+    /// the staging folder holds them, so a resume finishes the job. (If every
+    /// file finished there is nothing to resume and the run already
+    /// completed.)
+    static func shouldResume(filesRemaining: Int) -> Bool {
+        filesRemaining > 0
+    }
+
+    /// Bug 2 (QA round 3): whether a task row should show a LIVE in-app
+    /// progress row for a shortcut-initiated job the instant the app
+    /// foregrounds — so the user sees the encode processing immediately,
+    /// without tapping Run. True when the in-app pipeline is idle for this
+    /// task (so the two progress UIs never stack) and the shortcut job is
+    /// actively working (running) or about to resume (resumable). A
+    /// `.completed` activity is covered by the normal "Last:" row; `.queued`
+    /// and `.failed` get their own (non-progress) lines. Pure so the
+    /// foreground-immediacy contract is testable without SwiftUI.
+    static func showsLiveProgressRow(
+        inAppPipelineIdle: Bool,
+        activityState: ShortcutJobActivity.State?
+    ) -> Bool {
+        guard inAppPipelineIdle else { return false }
+        switch activityState {
+        case .running, .resumable: return true
+        case .queued, .failed, .completed, .none: return false
+        }
+    }
+}
+
 // MARK: - Ad-hoc job activity board
 
 /// One ad-hoc (shortcut-initiated) job's last known state. Persisted so the
@@ -83,6 +171,11 @@ nonisolated enum LongEncodePolicy {
 struct ShortcutJobActivity: Codable, Equatable, Sendable {
     enum State: String, Codable, Sendable {
         case queued, running, completed, failed
+        /// The continued task expired mid-encode (the system reclaimed it —
+        /// backgrounding/locking the device does this). The staged inputs
+        /// survive, so the job RESUMES (a fresh continued-processing
+        /// submission) the next time Sami foregrounds — Pano-Owl-style.
+        case resumable
     }
 
     var jobID: UUID
@@ -339,8 +432,16 @@ final class ContinuedOptimizationRunner {
     private let notifier: any ShortcutOptimizationNotifying
     private let jobStore: () -> any JobStoring
     /// Expiration fallback: hand the job to the queued path (ShortcutTaskQueue
-    /// + BGProcessing reschedule in production).
+    /// + BGProcessing reschedule in production). Used only when the job is NOT
+    /// resumable (defensive — every expiration with work remaining now
+    /// checkpoints as `.resumable` instead).
     private let requeue: @MainActor (TaskDefinition, Int) -> Void
+    /// Resumable checkpoint (Pano-Owl pattern): records that an expired job's
+    /// staging folder still holds `filesRemaining` un-encoded files so the
+    /// foreground can resume it. Production marks the activity board
+    /// `.resumable`; tests record. Distinct from `requeue` so the resume path
+    /// is observable.
+    private let checkpointResumable: @MainActor (TaskDefinition, _ folder: URL, _ files: [String], _ remaining: Int) -> Void
     /// Output delivery (QA round 2, bug 3): moves the optimized files out of
     /// the hidden staging folder to Photos / Documents/Optimized once the
     /// whole batch succeeds. Production uses OutputDeliveryService.
@@ -357,6 +458,13 @@ final class ContinuedOptimizationRunner {
         notifier: any ShortcutOptimizationNotifying,
         jobStore: @escaping () -> any JobStoring,
         requeue: @escaping @MainActor (TaskDefinition, Int) -> Void,
+        checkpointResumable: @escaping @MainActor (TaskDefinition, URL, [String], Int) -> Void = { job, folder, files, remaining in
+            ShortcutJobActivityBoard.shared.update(
+                jobID: job.id, name: job.name, state: .resumable,
+                progressFraction: 0, fileCount: remaining,
+                detail: "Paused by the system — resumes when you open Sami"
+            )
+        },
         deliver: @escaping @MainActor (URL) async -> DeliveryReport = { folder in
             await OutputDeliveryService().deliverOutputs(
                 from: folder,
@@ -370,6 +478,7 @@ final class ContinuedOptimizationRunner {
         self.notifier = notifier
         self.jobStore = jobStore
         self.requeue = requeue
+        self.checkpointResumable = checkpointResumable
         self.deliver = deliver
     }
 
@@ -396,6 +505,16 @@ final class ContinuedOptimizationRunner {
         )
     }
 
+    /// Index of the file currently being encoded — shared between the encode
+    /// task and the keepalive so the keepalive never nudges the pill past the
+    /// current file's boundary. `Progress` is thread-safe; this Int is only
+    /// read/written on the main actor (the runner is `@MainActor`), but the
+    /// keepalive timer hops the main actor each tick.
+    @MainActor
+    private final class FileCursor {
+        var index = 0
+    }
+
     private func run(
         job: TaskDefinition,
         folder: URL,
@@ -403,21 +522,56 @@ final class ContinuedOptimizationRunner {
         settings: OptimizationSettings,
         handle: any ContinuedProcessingTaskHandle
     ) {
-        handle.progress.totalUnitCount = Self.progressUnitsPerFile * Int64(files.count)
+        handle.progress.totalUnitCount = ResumableEncodePolicy.progressUnitsPerFile * Int64(files.count)
         handle.progress.completedUnitCount = 0
 
+        let cursor = FileCursor()
+        let progressBox = UncheckedProgressBox(progress: handle.progress)
+
+        // Keepalive (Pano-Owl lesson a): dasd force-expires a continued task
+        // that doesn't move its progress for ~30 s, and a long single-file
+        // encode legitimately goes quiet between percent ticks — that silent
+        // expiration is exactly what surfaced on-device as AVFoundation's
+        // "operation interrupted". Nudge one unit every 20 s, clamped below the
+        // current file's boundary so it can never overtake the real encoder
+        // fraction or report completion early. Real updates always move it
+        // further forward; this only ever fills quiet gaps.
+        let keepalive = Task { @MainActor [weak self] in
+            guard self != nil else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(ResumableEncodePolicy.keepaliveInterval))
+                if Task.isCancelled { break }
+                let ceiling = ResumableEncodePolicy.keepaliveCeiling(
+                    forFileIndex: cursor.index, fileCount: files.count
+                )
+                let next = ResumableEncodePolicy.keepaliveNudge(
+                    current: progressBox.progress.completedUnitCount, ceiling: ceiling
+                )
+                progressBox.progress.completedUnitCount = next
+            }
+        }
+
         let work = Task { [weak self] in
+            defer { keepalive.cancel() }
             guard let self else { return }
-            await self.optimizeAll(job: job, folder: folder, files: files, settings: settings, handle: handle)
+            await self.optimizeAll(
+                job: job, folder: folder, files: files, settings: settings,
+                handle: handle, cursor: cursor
+            )
         }
         activeWork[job.id] = work
 
-        handle.expirationHandler = {
-            // Expiration: stop the encode now. Outputs are written atomically
+        handle.expirationHandler = { [weak self] in
+            // Expiration: the SYSTEM (or the user / a device lock) reclaimed
+            // the task. Stop the encode now — outputs are written atomically
             // and originals deleted only after a file fully succeeds, so
-            // cancellation never leaves a corrupt file — at worst the current
-            // file's work is discarded. The job goes back to the queued path
-            // so nothing is lost.
+            // cancellation never leaves a corrupt file; at worst the current
+            // file's partial work is discarded. The staging folder keeps the
+            // remaining inputs, so `optimizeAll` checkpoints the job as
+            // RESUMABLE (Pano-Owl lesson b) — the next foreground resumes it
+            // instead of failing with "operation interrupted".
+            keepalive.cancel()
+            _ = self
             work.cancel()
         }
     }
@@ -427,7 +581,8 @@ final class ContinuedOptimizationRunner {
         folder: URL,
         files: [String],
         settings: OptimizationSettings,
-        handle: any ContinuedProcessingTaskHandle
+        handle: any ContinuedProcessingTaskHandle,
+        cursor: FileCursor
     ) async {
         defer { activeWork[job.id] = nil }
 
@@ -439,8 +594,9 @@ final class ContinuedOptimizationRunner {
 
         for (index, filename) in files.enumerated() {
             if Task.isCancelled { break }
+            cursor.index = index
 
-            let base = Int64(index) * Self.progressUnitsPerFile
+            let base = Int64(index) * ResumableEncodePolicy.progressUnitsPerFile
             handle.updateTitle("Optimizing \(filename)", subtitle: files.count == 1 ? "Sami" : "File \(index + 1) of \(files.count) — Sami")
             board.update(
                 jobID: job.id, name: job.name, state: .running,
@@ -482,7 +638,7 @@ final class ContinuedOptimizationRunner {
                 originalBytes += Int64(data.count)
                 optimizedBytes += Int64(result.data.count)
                 completedFiles += 1
-                handle.progress.completedUnitCount = base + Self.progressUnitsPerFile
+                handle.progress.completedUnitCount = base + ResumableEncodePolicy.progressUnitsPerFile
                 board.update(
                     jobID: job.id, name: job.name, state: .running,
                     progressFraction: Double(handle.progress.completedUnitCount) / Double(handle.progress.totalUnitCount),
@@ -504,14 +660,22 @@ final class ContinuedOptimizationRunner {
         }
 
         if Task.isCancelled {
-            // Expired: mark queued and hand the remaining work to the
-            // build-34 queued path (next app open / BGProcessing).
-            board.update(
-                jobID: job.id, name: job.name, state: .queued,
-                progressFraction: 0, fileCount: files.count - completedFiles,
-                detail: "Paused by the system — resumes next time Sami opens"
-            )
-            requeue(job, files.count - completedFiles)
+            // Expired (Pano-Owl lesson b): the system reclaimed the task —
+            // backgrounding or locking the device does this, and on-device it
+            // used to surface as AVFoundation's "operation interrupted". The
+            // staged inputs survive (each original is deleted only after its
+            // optimized output is written), so the remaining files are a
+            // CHECKPOINT: mark the job RESUMABLE and the next foreground
+            // re-submits a fresh continued task that finishes the rest —
+            // never a lost or "interrupted" job. `requeue` stays as a
+            // defensive last resort only when nothing remains to resume.
+            let remaining = files.count - completedFiles
+            let remainingFiles = Array(files.suffix(remaining))
+            if ResumableEncodePolicy.shouldResume(filesRemaining: remaining) {
+                checkpointResumable(job, folder, remainingFiles, remaining)
+            } else {
+                requeue(job, remaining)
+            }
             handle.setTaskCompleted(success: false)
             return
         }
@@ -581,8 +745,93 @@ extension ContinuedOptimizationRunner {
                 estimatedItemCount: remaining
             )
             BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+        },
+        checkpointResumable: { job, folder, files, remaining in
+            // Persist the resume checkpoint: the remaining filenames live in
+            // the staging folder, recorded in a manifest so a cold foreground
+            // can resume even after the in-memory activity board is gone.
+            ResumeCheckpoint(jobID: job.id, jobName: job.name, files: files).save(to: folder)
+            ShortcutJobActivityBoard.shared.update(
+                jobID: job.id, name: job.name, state: .resumable,
+                progressFraction: 0, fileCount: remaining,
+                detail: "Paused by the system — resumes when you open Sami"
+            )
+            // The build-34 queued path is ALSO scheduled as a belt-and-braces
+            // fallback (BGProcessing) in case the user never reopens Sami —
+            // but the foreground resume below is the primary, visible path.
+            ShortcutTaskQueue.shared.enqueueTask(
+                taskId: job.id, taskName: job.name, estimatedItemCount: remaining
+            )
+            BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
         }
     )
+
+    /// Foreground resume (Pano-Owl pattern): the app just came forward, so a
+    /// fresh continued-processing submission is legal. Scan the staging root
+    /// for any `.resumable` checkpoint and re-submit it. Called on scene-phase
+    /// `.active`. Best-effort: a refused submission stays `.resumable` and the
+    /// queued BGProcessing fallback still covers the work, so nothing is lost.
+    static func resumePausedJobs() {
+        let board = ShortcutJobActivityBoard.shared
+        let paused = board.all().filter { $0.state == .resumable }
+        guard !paused.isEmpty else { return }
+        for activity in paused {
+            guard let folder = OneOffShortcutJobFactory.stagingFolder(for: activity.jobID),
+                  let checkpoint = ResumeCheckpoint.load(from: folder) else { continue }
+            // Only resume files still present on disk (a delivered file is gone).
+            let remaining = checkpoint.files.filter {
+                FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+            }
+            guard !remaining.isEmpty else {
+                board.remove(jobID: activity.jobID)
+                continue
+            }
+            let store = SamiIntentServices.jobStore
+            guard let job = store.loadAll().first(where: { $0.id == activity.jobID }) else { continue }
+            let settings = job.optimizationConfig.toOptimizationSettings()
+            do {
+                ResumeCheckpoint.remove(from: folder)
+                try shared.start(job: job, folder: folder, files: remaining, settings: settings)
+                shortcutJobLog.info("Resumed paused continued job \(activity.jobID, privacy: .public) — \(remaining.count) file(s) left")
+            } catch {
+                // Submission refused (e.g. still in the sim) — restore the
+                // checkpoint so a later foreground (or BGProcessing) retries.
+                ResumeCheckpoint(jobID: job.id, jobName: job.name, files: remaining).save(to: folder)
+                shortcutJobLog.error("Resume submission refused for \(activity.jobID, privacy: .public): \(error, privacy: .public) — staying resumable; queued fallback covers it")
+            }
+        }
+    }
+}
+
+/// On-disk resume manifest (Pano-Owl's `job.json` analogue). Written into the
+/// staging folder when a continued task expires mid-encode so the job's
+/// remaining files survive process death and a cold foreground can resume.
+struct ResumeCheckpoint: Codable, Equatable, Sendable {
+    let jobID: UUID
+    let jobName: String
+    /// Filenames (within the staging folder) still needing encode, in order.
+    let files: [String]
+
+    static let filename = ".sami-resume.json"
+
+    func save(to folder: URL) {
+        let url = folder.appendingPathComponent(Self.filename)
+        if let data = try? JSONEncoder().encode(self) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func load(from folder: URL) -> ResumeCheckpoint? {
+        let url = folder.appendingPathComponent(filename)
+        guard let data = try? Data(contentsOf: url),
+              let checkpoint = try? JSONDecoder().decode(ResumeCheckpoint.self, from: data)
+        else { return nil }
+        return checkpoint
+    }
+
+    static func remove(from folder: URL) {
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(filename))
+    }
 }
 
 #endif
