@@ -117,7 +117,7 @@ final class AppState {
         // persists via TaskDefinition.saveAll immediately.
         let knownIDs = Set(taskDefinitions.map(\.id))
         let hasUnknownLiveJob = shortcutJobActivities.values.contains {
-            ($0.state == .queued || $0.state == .running) && !knownIDs.contains($0.jobID)
+            ($0.state == .queued || $0.state == .running || $0.state == .resumable) && !knownIDs.contains($0.jobID)
         }
         if hasUnknownLiveJob {
             taskDefinitions = TaskDefinition.loadAll()

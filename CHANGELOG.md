@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.2.1 (build 37)
+
+Device-QA round 3 of the `BGContinuedProcessingTask` Optimize Media path. Build 36's background encode still died on a real device: backgrounding mid-encode showed "operation interrupted" and the job got stuck, and the foregrounded app didn't show the encode's progress until the user manually tapped Run. Both are fixed by adopting Pano Owl's now-working background-processing pattern.
+
+### Fixed
+- **Background encode now survives backgrounding (no more "operation interrupted").** The continued-processing task had no progress keepalive, so a long single-file encode that legitimately went quiet between percent ticks looked stalled and `dasd` force-expired it — surfacing as AVFoundation's "operation interrupted" the moment the app was backgrounded or the phone locked. Following Pano Owl's lesson, the runner now bumps `progress` one unit every 20 s (well inside dasd's ~30 s stall window, clamped below the current file's boundary so it never overtakes the real encoder fraction or reports a file done early), so a quiet encode never looks dead and the system keeps it alive under the progress pill.
+- **Expired encodes are now RESUMABLE instead of failing.** If the system genuinely reclaims the task (locking the device does this — nothing in the API prevents it), the job is checkpointed rather than dropped: its staged inputs already survive in Application Support (each original is deleted only after its optimized output is written atomically), so a `.sami-resume.json` manifest of the remaining files is written, the job is marked **resumable**, and the next time Sami foregrounds it **resumes a fresh continued task from where it left off** (Pano-Owl pattern — a foregrounded submission is legal) — finishing the rest instead of dying with "operation interrupted". A queued BGProcessing fallback still covers the work if the user never reopens Sami. Only the unfinished files are resumed; nothing is lost or redone.
+- **Foreground shows the live progress row immediately — no manual Run.** When the intent foregrounds Sami, the task list now mirrors the activity board on scene-phase `.active` *right away* (`refreshShortcutJobActivities()`), so the in-progress encode's live progress row appears the instant the app comes forward instead of only after the user taps Run. The same `.active` pass auto-resumes any paused (resumable) job.
+
+### Added
+- `ResumableEncodePolicy` (pure, hermetic) — keepalive cadence/ceiling/nudge math, the resume-when-work-remains rule, and the foreground live-progress-row visibility contract; the Sami sibling of Pano Owl's `ContinuedStitchPolicy`.
+- `ShortcutJobActivity.State.resumable` — surfaced in the task list ("Paused — resuming…"), Get Job Status ("Paused — resumes when you open Sami"), and never pruned (it's live work).
+- `ResumeCheckpoint` — the on-disk resume manifest (`.sami-resume.json`) written into the staging folder on expiration; `ContinuedOptimizationRunner.resumePausedJobs()` reads it back on foreground. DEBUG `-SamiQAResumeProbe` launch hook proves the checkpoint survives expiration and clears on resume in the simulator.
+
+### Developer
+- `ContinuedOptimizationRunner` gained an injected `checkpointResumable` seam (expiration now checkpoints instead of silently requeueing) and a keepalive task wired to the encode task's lifetime. SamiTests: 71 → 79 — new `ResumableEncodePolicyTests` (keepalive math, resume rule, live-row visibility), `ResumeCheckpointTests` (manifest round-trip), and the runner's expiration tests rewritten to assert the resumable checkpoint (only remaining files, never a failure/"interrupted"). All hermetic; verified in the iOS simulator (continued processing is denied there — the exact failure that used to be silent).
+
 ## v1.2.1 (build 36)
 
 Device-QA round 2 of the build-35 `BGContinuedProcessingTask` integration — three on-device bugs fixed and verified by driving the exact intent code path in the simulator (continued processing is denied there, which is precisely the failure that used to be silent).

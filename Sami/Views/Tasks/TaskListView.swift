@@ -187,6 +187,24 @@ struct TaskListView: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
+                    // Bug 2 (QA round 3): when the Optimize Media intent
+                    // foregrounds Sami, the in-progress encode's live row must
+                    // appear IMMEDIATELY — not after the user taps Run. The
+                    // board already holds the running job's record (the runner
+                    // set it on submit); mirror it into AppState right now so
+                    // the TaskRowView progress bar renders on this foreground
+                    // pass instead of waiting for the next change notification.
+                    appState.refreshShortcutJobActivities()
+                    // Bug 1 (QA round 3): a continued task that the system
+                    // expired mid-encode (backgrounding/locking) left a
+                    // RESUMABLE checkpoint. We're foregrounded now, so a fresh
+                    // continued-processing submission is legal — resume it
+                    // (Pano-Owl pattern) so it finishes instead of dying.
+                    #if os(iOS)
+                    if !isHostingUnitTests {
+                        ContinuedOptimizationRunner.resumePausedJobs()
+                    }
+                    #endif
                     pruneFinishedShortcutJobs()
                     checkForQueuedTasks()
                 }
@@ -302,7 +320,9 @@ struct TaskListView: View {
             switch appState.shortcutJobActivities[task.id]?.state {
             case .completed, .failed:
                 return true
-            case .queued, .running:
+            case .queued, .running, .resumable:
+                // A resumable job is still live work (it resumes on the next
+                // foreground) — keep it in the main list, not history.
                 return false
             case nil:
                 // No activity record (board bounded out): a finished run
@@ -1624,6 +1644,13 @@ struct TaskRowView: View {
             Label(activity.detail ?? "Queued from Shortcuts", systemImage: "clock")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        case .resumable:
+            // Continued task expired mid-encode (backgrounding/locking the
+            // device). Resumes automatically on this foreground pass.
+            Label(activity.detail ?? "Paused — resuming…", systemImage: "pause.circle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .lineLimit(2)
         case .failed:
             Label(activity.detail ?? "Background optimization failed", systemImage: "exclamationmark.triangle.fill")
                 .font(.caption)
