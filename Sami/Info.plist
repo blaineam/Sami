@@ -12,5 +12,16 @@
 	<array>
 		<string>processing</string>
 	</array>
+	<!-- Make Documents (where Optimize Media delivers non-Photos outputs to
+	     the "Optimized" folder) visible in the Files app and iTunes/Finder
+	     file sharing. QA round 2, bug 3: outputs were invisible before. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<!-- Add-only Photos access: saving optimized Photos-sourced media from
+	     the Optimize Media shortcut back into the Photos library. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Sami saves your optimized photos and videos back to your Photos library.</string>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>

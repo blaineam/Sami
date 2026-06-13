@@ -1,11 +1,19 @@
 import SwiftUI
 import SwiftData
 import Photos
+import os
+
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Primary view: task list with inline progress, status badges, and run controls
 struct TaskListView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showingNewTask = false
     @State private var editingTask: TaskDefinition?
@@ -154,6 +162,7 @@ struct TaskListView: View {
                 }
             }
             .onAppear {
+                pruneFinishedShortcutJobs()
                 checkForQueuedTasks()
                 checkForWatchedFolderTriggers()
             }
@@ -164,6 +173,22 @@ struct TaskListView: View {
                 if !isOptimizing {
                     // A run just finished — flush any triggers that arrived while busy.
                     checkForWatchedFolderTriggers()
+                    checkForQueuedTasks()
+                }
+            }
+            // QA round 2, bug 1: the Optimize Media intent can queue a job
+            // while the app is ALREADY open (continued-processing submission
+            // refused after the intent foreground-hopped Sami). onAppear has
+            // long passed by then, so without these two hooks the job sat
+            // queued invisibly until the next cold open — the "chimed,
+            // foregrounded, then nothing" failure.
+            .onReceive(NotificationCenter.default.publisher(for: .shortcutTaskQueued)) { _ in
+                checkForQueuedTasks()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    pruneFinishedShortcutJobs()
+                    checkForQueuedTasks()
                 }
             }
         }
@@ -171,27 +196,62 @@ struct TaskListView: View {
 
     // MARK: - Queued Tasks from Shortcuts
 
+    /// True while a unit-test process is hosted in this app. The hosted
+    /// tests exercise the real ShortcutTaskQueue; the live UI must not
+    /// race them by draining (or pruning) underneath.
+    private var isHostingUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || ProcessInfo.processInfo.environment["XCTestSessionIdentifier"] != nil
+    }
+
     private func checkForQueuedTasks() {
+        guard !isHostingUnitTests else { return }
         Task { @MainActor in
+            // Never start on top of an in-progress run; the queue is drained
+            // again when `isOptimizing` flips back to false.
+            guard !appState.isOptimizing, appState.runningTaskId == nil else { return }
             guard let queuedTask = ShortcutTaskQueue.shared.dequeueNextTask() else {
                 return
             }
 
-            // Find the task definition
+            // Find the task definition. A job staged by an in-process intent
+            // moments ago may not be mirrored into AppState yet — reload from
+            // the store before giving up.
+            if appState.taskDefinitions.first(where: { $0.id == queuedTask.taskId }) == nil {
+                appState.taskDefinitions = TaskDefinition.loadAll()
+            }
             guard let task = appState.taskDefinitions.first(where: { $0.id == queuedTask.taskId }) else {
-                #if DEBUG
-                print("⚠️ Queued task not found: \(queuedTask.taskName)")
-                #endif
+                shortcutJobLog.error("Queued task not found in store: \(queuedTask.taskId, privacy: .public)")
                 return
             }
 
-            #if DEBUG
-            print("🚀 Running queued task from Shortcut: \(task.name)")
-            #endif
+            shortcutJobLog.info("Draining shortcut queue — running \(task.name, privacy: .public) now")
 
             // Run the task
             runTask(task)
         }
+    }
+
+    /// QA round 2, bug 2: finished one-off shortcut jobs used to stay in the
+    /// task list forever. Remove the ones the user has had time to see
+    /// (completed > 1 h, failed > 24 h) and sweep stranded staging/temp
+    /// bytes. Runs at appear and on every return to the foreground.
+    private func pruneFinishedShortcutJobs() {
+        guard !isHostingUnitTests else { return }
+        let ids = ShortcutJobPruner.jobIDsToPrune(
+            jobs: appState.taskDefinitions,
+            activities: appState.shortcutJobActivities,
+            queuedIDs: Set(ShortcutTaskQueue.shared.getQueue().map(\.taskId)),
+            runningID: appState.runningTaskId
+        )
+        for id in ids {
+            if let task = appState.taskDefinitions.first(where: { $0.id == id }) {
+                shortcutJobLog.info("Pruning finished one-off shortcut job \(id, privacy: .public)")
+                appState.deleteTask(task)
+            }
+            ShortcutJobActivityBoard.shared.remove(jobID: id)
+        }
+        StagedJobJanitor.sweep(knownJobIDs: Set(appState.taskDefinitions.map(\.id)))
     }
 
     // MARK: - Watched Folder Triggers
@@ -233,12 +293,35 @@ struct TaskListView: View {
 
     // MARK: - Task List
 
+    /// Finished one-off shortcut jobs (QA round 2, bug 2): grouped under a
+    /// "Shortcut History" section with a Clear button instead of cluttering
+    /// the main task list as dead, never-runnable-again rows.
+    private var shortcutHistoryJobs: [TaskDefinition] {
+        appState.taskDefinitions.filter { task in
+            guard task.isOneOffShortcutJob, !appState.isTaskRunning(task.id) else { return false }
+            switch appState.shortcutJobActivities[task.id]?.state {
+            case .completed, .failed:
+                return true
+            case .queued, .running:
+                return false
+            case nil:
+                // No activity record (board bounded out): a finished run
+                // means it's history; a never-run job stays in the main list
+                // (it's still queued or awaiting its run).
+                return task.lastRunDate != nil
+            }
+        }
+    }
+
     private var taskListContent: some View {
-        GeometryReader { geometry in
+        let historyJobs = shortcutHistoryJobs
+        let historyIDs = Set(historyJobs.map(\.id))
+        let activeTasks = appState.taskDefinitions.filter { !historyIDs.contains($0.id) }
+        return GeometryReader { geometry in
             ScrollView {
                 LazyVStack(spacing: 12) {
                     // Task rows - tappable to open preview
-                    ForEach(appState.taskDefinitions) { task in
+                    ForEach(activeTasks) { task in
                     TaskRowView(
                         task: task,
                         status: appState.taskStatus(for: task.id),
@@ -273,6 +356,36 @@ struct TaskListView: View {
                         }
                     }
                 }
+
+                    // Shortcut history: finished one-off Optimize Media jobs.
+                    if !historyJobs.isEmpty {
+                        HStack {
+                            Text("Shortcut History")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Clear") {
+                                clearShortcutHistory(historyJobs)
+                            }
+                            .font(.subheadline)
+                        }
+                        .padding(.top, 8)
+
+                        ForEach(historyJobs) { job in
+                            ShortcutHistoryRowView(
+                                job: job,
+                                activity: appState.shortcutJobActivities[job.id]
+                            )
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    clearShortcutHistory([job])
+                                } label: {
+                                    Label("Remove", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
@@ -308,6 +421,19 @@ struct TaskListView: View {
                 #if DEBUG
                 print("❌ Failed to clear optimization history: \(error)")
                 #endif
+            }
+        }
+    }
+
+    /// Remove finished one-off shortcut jobs (history rows). Their staged
+    /// bytes — already delivered or failed — go with them via deleteTask's
+    /// bookmark cleanup + the janitor sweep.
+    private func clearShortcutHistory(_ jobs: [TaskDefinition]) {
+        for job in jobs {
+            appState.deleteTask(job)
+            ShortcutJobActivityBoard.shared.remove(jobID: job.id)
+            if let folder = OneOffShortcutJobFactory.stagingFolder(for: job.id) {
+                try? FileManager.default.removeItem(at: folder)
             }
         }
     }
@@ -384,6 +510,34 @@ struct TaskListView: View {
                 )
             }
 
+            // One-off shortcut job (queued Optimize Media fallback): the run
+            // optimized the staged copies in place, in a hidden Application
+            // Support folder. Deliver the outputs somewhere user-visible —
+            // Photos for Photos-sourced media, Documents/Optimized for the
+            // rest (QA round 2, bug 3) — and record where they went.
+            if task.isOneOffShortcutJob,
+               case .completed(let summary) = appState.taskStatus(for: task.id),
+               let folder = OneOffShortcutJobFactory.stagingFolder(for: task.id) {
+                let report = await OutputDeliveryService().deliverOutputs(
+                    from: folder,
+                    manifest: StagedJobManifest.load(from: folder)
+                )
+                shortcutJobLog.info("Queued-path job \(task.id, privacy: .public) delivered: \(report.locationSummary, privacy: .public)")
+                ShortcutJobActivityBoard.shared.update(
+                    jobID: task.id, name: task.name, state: .completed,
+                    progressFraction: 1, fileCount: summary.totalAssets,
+                    detail: summary.formattedSavings + " saved — " + report.locationSummary,
+                    deliveredToPhotos: report.photosCount,
+                    deliveredToFiles: report.filesCount
+                )
+                await NotificationService.shared.notifyCompleted(
+                    jobName: task.name,
+                    fileCount: summary.totalAssets,
+                    primaryFilename: nil,
+                    destination: report.locationSummary
+                )
+            }
+
             // Send success notification if enabled
             if task.notifyOnSuccess {
                 if case .completed(let summary) = appState.taskStatus(for: task.id) {
@@ -399,6 +553,15 @@ struct TaskListView: View {
             await MainActor.run {
                 appState.setTaskStatus(.failed(error: error.localizedDescription), for: task.id)
                 appState.isOptimizing = false
+            }
+
+            // One-off shortcut job: record the failure on the activity board
+            // so the row moves to Shortcut History with its reason visible.
+            if task.isOneOffShortcutJob {
+                ShortcutJobActivityBoard.shared.update(
+                    jobID: task.id, name: task.name, state: .failed,
+                    detail: error.localizedDescription
+                )
             }
 
             // Send failure notification if enabled
@@ -1231,6 +1394,74 @@ struct TaskListView: View {
             print("Failed to persist run record: \(error)")
             #endif
         }
+    }
+}
+
+// MARK: - Shortcut History Row
+
+/// Compact row for a finished one-off Optimize Media job (QA round 2,
+/// bug 2): result, where the outputs went, and a jump to them in Files.
+struct ShortcutHistoryRowView: View {
+    let job: TaskDefinition
+    let activity: ShortcutJobActivity?
+
+    private var failed: Bool { activity?.state == .failed }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(failed ? .red : .green)
+                Text(job.name)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Spacer()
+                if let when = activity?.updatedAt ?? job.lastRunDate {
+                    Text(when, style: .relative)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            // Output destination / failure reason (bug 3d: the job detail
+            // must say where the files went).
+            if let detail = activity?.detail ?? job.lastRunSummary.map({ $0.formattedSavings + " saved" }) {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(failed ? .red : .secondary)
+                    .lineLimit(3)
+            }
+
+            if (activity?.deliveredToFiles ?? 0) > 0 {
+                Button {
+                    Self.openOptimizedFolder()
+                } label: {
+                    Label("Show in Files", systemImage: "folder")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    /// Jump to Documents/Optimized — visible in the Files app thanks to
+    /// UIFileSharingEnabled + LSSupportsOpeningDocumentsInPlace.
+    @MainActor
+    static func openOptimizedFolder() {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let folder = documents.appendingPathComponent(OutputDeliveryService.optimizedFolderName, isDirectory: true)
+        #if os(iOS)
+        var components = URLComponents(url: folder, resolvingAgainstBaseURL: false)
+        components?.scheme = "shareddocuments"
+        if let url = components?.url {
+            UIApplication.shared.open(url)
+        }
+        #elseif os(macOS)
+        NSWorkspace.shared.open(folder)
+        #endif
     }
 }
 

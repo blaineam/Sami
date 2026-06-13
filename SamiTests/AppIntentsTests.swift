@@ -64,9 +64,11 @@ final class IntentTestHarness {
     var queuedIDs: Set<UUID> = []
     private(set) var savedSettings: [OptimizationSettings] = []
 
-    /// Safety-valve fallback recordings: the filenames + settings handed to
-    /// the one-off job seam, in call order.
-    private(set) var enqueuedLongJobs: [(filenames: [String], settings: OptimizationSettings)] = []
+    /// Safety-valve fallback recordings: filenames + settings + fallback
+    /// reason handed to the one-off job seam, in call order. A non-nil
+    /// `fallbackReason` means the queueing fell back from a refused
+    /// continued-processing submission (QA round 2, bug 1).
+    private(set) var enqueuedLongJobs: [(filenames: [String], settings: OptimizationSettings, fallbackReason: String?)] = []
     var longJobName = "Shortcuts Optimize (Test)"
 
     /// Continued-processing seam recordings. Defaults: unsupported (so the
@@ -91,8 +93,8 @@ final class IntentTestHarness {
             self.savedSettings.append(newValue)
         }
         SamiIntentServices.queuedJobIDs = { [unowned self] in self.queuedIDs }
-        SamiIntentServices.enqueueLongConversionJob = { [unowned self] files, settings in
-            self.enqueuedLongJobs.append((files.map(\.filename), settings))
+        SamiIntentServices.enqueueLongConversionJob = { [unowned self] files, settings, fallbackReason in
+            self.enqueuedLongJobs.append((files.map(\.filename), settings, fallbackReason))
             return TaskDefinition(name: self.longJobName)
         }
         SamiIntentServices.continuedProcessingSupported = { [unowned self] in
@@ -112,8 +114,8 @@ final class IntentTestHarness {
         SamiIntentServices.loadSettings = { OptimizationSettings.load() }
         SamiIntentServices.saveSettings = { $0.save() }
         SamiIntentServices.queuedJobIDs = { Set(ShortcutTaskQueue.shared.getQueue().map(\.taskId)) }
-        SamiIntentServices.enqueueLongConversionJob = { files, settings in
-            try OneOffShortcutJobFactory.makeAndEnqueue(files: files, settings: settings)
+        SamiIntentServices.enqueueLongConversionJob = { files, settings, fallbackReason in
+            try OneOffShortcutJobFactory.makeAndEnqueue(files: files, settings: settings, fallbackReason: fallbackReason)
         }
         SamiIntentServices.continuedProcessingSupported = originalContinuedSupported
         SamiIntentServices.startContinuedOptimization = originalStartContinued

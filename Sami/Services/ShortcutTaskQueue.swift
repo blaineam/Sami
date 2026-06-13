@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Manages tasks queued from Shortcuts to be processed by the app
 @MainActor
@@ -111,20 +112,57 @@ enum OneOffShortcutJobFactory {
     static let stagingDirectoryName = "ShortcutsOneOffJobs"
     static let bookmarkKeyPrefix = "com.sami.oneOffShortcutJob."
 
+    /// Root of all staged one-off jobs (Application Support, hidden from
+    /// the user — outputs are *delivered* out of here on completion).
+    static func stagingRoot() -> URL? {
+        guard let root = try? FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        ) else { return nil }
+        return root.appendingPathComponent(stagingDirectoryName, isDirectory: true)
+    }
+
+    /// The staging folder for one job (may or may not still exist).
+    static func stagingFolder(for jobID: UUID) -> URL? {
+        stagingRoot()?.appendingPathComponent(jobID.uuidString, isDirectory: true)
+    }
+
+    /// Seam for the queued-fallback notification (QA round 2, bug 1): when
+    /// a continued-processing submission is refused, the user must hear
+    /// about the fallback. Tests record; production posts a notification.
+    @MainActor static var postFallbackNotification: (_ jobName: String, _ reason: String) -> Void = { jobName, reason in
+        Task { await NotificationService.shared.notifyQueuedFallback(jobName: jobName, reason: reason) }
+    }
+
     /// Build-34 path: stage + register the job, then queue it for the next
-    /// time the app is active (plus a BGProcessing request on iOS).
+    /// time the app is active (plus a BGProcessing request on iOS). When
+    /// the queueing is a *fallback* from a failed continued-processing
+    /// submission, `fallbackReason` is recorded on the activity board so
+    /// the failure is never silent (QA round 2, bug 1).
     static func makeAndEnqueue(
-        files: [(data: Data, filename: String)],
-        settings: OptimizationSettings
+        files: [(data: Data, filename: String, sourceURL: URL?)],
+        settings: OptimizationSettings,
+        fallbackReason: String? = nil
     ) throws -> TaskDefinition {
         let staged = try makeStagedJob(files: files, settings: settings)
 
+        let detail: String
+        if let fallbackReason {
+            detail = "Background start failed (\(fallbackReason)) — runs in Sami instead"
+            shortcutJobLog.error("Queued-job FALLBACK for \(staged.job.id, privacy: .public): \(fallbackReason, privacy: .public)")
+            postFallbackNotification(staged.job.name, fallbackReason)
+        } else {
+            detail = "Runs the next time Sami opens"
+            shortcutJobLog.info("Staged queued one-off job \(staged.job.id, privacy: .public) (\(staged.filenames.count) files)")
+        }
         ShortcutJobActivityBoard.shared.update(
             jobID: staged.job.id,
             name: staged.job.name,
             state: .queued,
             fileCount: staged.filenames.count,
-            detail: "Runs the next time Sami opens"
+            detail: detail
         )
         ShortcutTaskQueue.shared.enqueueTask(
             taskId: staged.job.id,
@@ -143,29 +181,32 @@ enum OneOffShortcutJobFactory {
     /// The continued-processing path runs the staged job itself; the queued
     /// path layers ShortcutTaskQueue on top (see `makeAndEnqueue`).
     static func makeStagedJob(
-        files: [(data: Data, filename: String)],
+        files: [(data: Data, filename: String, sourceURL: URL?)],
         settings: OptimizationSettings
     ) throws -> (job: TaskDefinition, folder: URL, filenames: [String]) {
         var job = TaskDefinition(name: jobName(), sourceType: .photosLibrary)
 
         // Stage the input bytes in Application Support, keyed by the job id.
-        let root = try FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        let folder = root
-            .appendingPathComponent(stagingDirectoryName, isDirectory: true)
-            .appendingPathComponent(job.id.uuidString, isDirectory: true)
+        guard let folder = stagingFolder(for: job.id) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var stagedNames: [String] = []
+        var manifestEntries: [StagedJobManifest.Entry] = []
         for file in files {
             let name = (file.filename as NSString).lastPathComponent
             let staged = name.isEmpty ? "Media" : name
             try file.data.write(to: folder.appendingPathComponent(staged))
             stagedNames.append(staged)
+            manifestEntries.append(StagedJobManifest.Entry(
+                filename: staged,
+                destination: OutputDestinationPolicy.destination(filename: staged, sourceURL: file.sourceURL)
+            ))
         }
+        // Provenance manifest: read back at delivery time so outputs go
+        // somewhere user-visible (Photos or Documents/Optimized) instead
+        // of dying in this hidden staging folder.
+        StagedJobManifest(entries: manifestEntries).save(to: folder)
 
         // Folder tasks store a Keychain bookmark *key* in the source type.
         let bookmarkKey = bookmarkKeyPrefix + job.id.uuidString

@@ -11,6 +11,7 @@
 import AppIntents
 import AVFoundation
 import Foundation
+import os
 
 // MARK: - Errors
 
@@ -194,12 +195,17 @@ enum SamiIntentServices {
     static var jobStore: JobStoring = KeychainJobStore()
     static var makeOptimizer: () -> OnTheFlyOptimizing = { SamiOnTheFlyOptimizer() }
     /// Safety-valve seam — stages the files, creates a one-off folder job,
-    /// saves it, and enqueues it for the app. Tests record instead.
+    /// saves it, and enqueues it for the app. `fallbackReason` is non-nil
+    /// when this queueing is the fallback from a refused continued-
+    /// processing submission; it's recorded on the activity board and
+    /// surfaced in a notification so the failure is never silent (QA
+    /// round 2, bug 1). Tests record instead.
     @MainActor static var enqueueLongConversionJob: (
-        _ files: [(data: Data, filename: String)],
-        _ settings: OptimizationSettings
-    ) throws -> TaskDefinition = { files, settings in
-        try OneOffShortcutJobFactory.makeAndEnqueue(files: files, settings: settings)
+        _ files: [(data: Data, filename: String, sourceURL: URL?)],
+        _ settings: OptimizationSettings,
+        _ fallbackReason: String?
+    ) throws -> TaskDefinition = { files, settings, fallbackReason in
+        try OneOffShortcutJobFactory.makeAndEnqueue(files: files, settings: settings, fallbackReason: fallbackReason)
     }
     @MainActor static var loadSettings: () -> OptimizationSettings = { OptimizationSettings.load() }
     @MainActor static var saveSettings: (OptimizationSettings) -> Void = { $0.save() }
@@ -227,7 +233,7 @@ enum SamiIntentServices {
     /// staged job is rolled back first, so the caller can fall back to
     /// `enqueueLongConversionJob` without leaving a duplicate.
     @MainActor static var startContinuedOptimization: (
-        _ files: [(data: Data, filename: String)],
+        _ files: [(data: Data, filename: String, sourceURL: URL?)],
         _ settings: OptimizationSettings
     ) throws -> TaskDefinition = { files, settings in
         #if os(iOS)
@@ -244,6 +250,7 @@ enum SamiIntentServices {
             )
             return staged.job
         } catch {
+            shortcutJobLog.error("Continued-processing start failed for staged job \(staged.job.id, privacy: .public): \(error, privacy: .public) — rolling back the staged job")
             OneOffShortcutJobFactory.discardStagedJob(staged.job, folder: staged.folder)
             throw error
         }

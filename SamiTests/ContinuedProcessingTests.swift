@@ -64,15 +64,20 @@ final class FakeContinuedScheduler: ContinuedProcessingScheduling {
 
 @MainActor
 final class MockShortcutNotifier: ShortcutOptimizationNotifying {
-    private(set) var completed: [(jobName: String, fileCount: Int, primaryFilename: String?)] = []
+    private(set) var completed: [(jobName: String, fileCount: Int, primaryFilename: String?, destination: String?)] = []
     private(set) var failed: [(jobName: String, reason: String)] = []
+    private(set) var queuedFallbacks: [(jobName: String, reason: String)] = []
 
-    func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?) async {
-        completed.append((jobName, fileCount, primaryFilename))
+    func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?, destination: String?) async {
+        completed.append((jobName, fileCount, primaryFilename, destination))
     }
 
     func notifyFailed(jobName: String, reason: String) async {
         failed.append((jobName, reason))
+    }
+
+    func notifyQueuedFallback(jobName: String, reason: String) async {
+        queuedFallbacks.append((jobName, reason))
     }
 }
 
@@ -196,7 +201,7 @@ struct ShortcutJobActivityBoardTests {
 @Suite("Optimize media long-conversion dispatch", .serialized)
 struct LongConversionDispatchTests {
 
-    private let files: [(data: Data, filename: String)] = [(Data([0x01]), "movie.mp4")]
+    private let files: [(data: Data, filename: String, sourceURL: URL?)] = [(Data([0x01]), "movie.mp4", nil)]
 
     private func dispatch(
         harness: IntentTestHarness,
@@ -245,7 +250,7 @@ struct LongConversionDispatchTests {
         #expect(harness.enqueuedLongJobs.isEmpty)
     }
 
-    @Test func declinedForegroundHopFallsBackToQueuedJob() async throws {
+    @Test func declinedForegroundHopFallsBackToQueuedJobWithReason() async throws {
         let harness = IntentTestHarness()
         defer { harness.restore() }
         harness.continuedProcessingAvailable = true
@@ -256,21 +261,29 @@ struct LongConversionDispatchTests {
 
         #expect(harness.startedContinuedJobs.isEmpty)
         #expect(harness.enqueuedLongJobs.count == 1)
+        // The hop failure is a fallback, not policy — it must carry a reason.
+        #expect(harness.enqueuedLongJobs.first?.fallbackReason != nil)
     }
 
-    @Test func rejectedSubmissionFallsBackToQueuedJob() async throws {
+    @Test func rejectedSubmissionFallsBackToQueuedJobWithReason() async throws {
         let harness = IntentTestHarness()
         defer { harness.restore() }
         harness.continuedProcessingAvailable = true
         harness.startContinuedError = StubError() // BGTaskScheduler.submit refused
 
-        _ = try await dispatch(harness: harness, isForeground: true, canContinueInForeground: false)
+        let dialog = try await dispatch(harness: harness, isForeground: true, canContinueInForeground: false)
 
         #expect(harness.enqueuedLongJobs.count == 1)
         #expect(harness.enqueuedLongJobs.first?.filenames == ["movie.mp4"])
+        // QA round 2, bug 1: a refused submission must NEVER be silent — the
+        // queueing records why, and the dialog says the background start failed.
+        let reason = try #require(harness.enqueuedLongJobs.first?.fallbackReason)
+        #expect(!reason.isEmpty)
+        // (String(describing:) escapes apostrophes, so match around them.)
+        #expect(String(describing: dialog).contains("start this in the background"))
     }
 
-    @Test func unsupportedPlatformGoesStraightToQueuedJob() async throws {
+    @Test func unsupportedPlatformGoesStraightToQueuedJobWithoutFallbackReason() async throws {
         let harness = IntentTestHarness()
         defer { harness.restore() }
         harness.continuedProcessingAvailable = false
@@ -283,6 +296,16 @@ struct LongConversionDispatchTests {
         #expect(hops == 0)
         #expect(harness.startedContinuedJobs.isEmpty)
         #expect(harness.enqueuedLongJobs.count == 1)
+        // Queued by policy (no continued processing on this platform), not a
+        // failure — no scary fallback messaging.
+        #expect(harness.enqueuedLongJobs.first?.fallbackReason == nil)
+    }
+
+    @Test func fallbackReasonsAreShortAndUserFacing() {
+        #expect(OptimizeMediaOnTheFlyIntent.fallbackReason(for: ContinuedProcessingError.registrationFailed) == "task registration was refused")
+        #expect(OptimizeMediaOnTheFlyIntent.fallbackReason(for: ContinuedProcessingError.unsupported) == "not supported on this device")
+        let nsError = NSError(domain: "BGTaskSchedulerErrorDomain", code: 1)
+        #expect(OptimizeMediaOnTheFlyIntent.fallbackReason(for: nsError) == "BGTaskSchedulerErrorDomain 1")
     }
 }
 
@@ -312,6 +335,15 @@ struct ContinuedOptimizationRunnerTests {
         private let requeueRecorder = RequeueRecorder()
         var requeued: [(job: TaskDefinition, remaining: Int)] { requeueRecorder.calls }
 
+        /// Output-delivery recordings (bug 3): folders handed to the deliver
+        /// seam after a successful batch.
+        @MainActor
+        final class DeliveryRecorder {
+            var folders: [URL] = []
+            var report = DeliveryReport(photosCount: 0, filesCount: 1)
+        }
+        let delivery = DeliveryRecorder()
+
         init() throws {
             let suiteName = "RunnerTests-\(UUID().uuidString)"
             board = ShortcutJobActivityBoard(defaults: UserDefaults(suiteName: suiteName)!)
@@ -322,13 +354,18 @@ struct ContinuedOptimizationRunnerTests {
             store.jobs = [job]
 
             let recorder = requeueRecorder
+            let delivery = delivery
             runner = ContinuedOptimizationRunner(
                 scheduler: scheduler,
                 makeOptimizer: { [optimizer] in optimizer },
                 board: board,
                 notifier: notifier,
                 jobStore: { [store] in store },
-                requeue: { j, n in recorder.calls.append((j, n)) }
+                requeue: { j, n in recorder.calls.append((j, n)) },
+                deliver: { folder in
+                    delivery.folders.append(folder)
+                    return delivery.report
+                }
             )
         }
 
@@ -387,10 +424,16 @@ struct ContinuedOptimizationRunnerTests {
         #expect(stamped.lastRunSummary?.totalAssets == 1)
         #expect(stamped.lastRunSummary?.successfulOptimizations == 1)
 
-        // Board completed + completion notification.
-        #expect(harness.board.activity(for: harness.job.id)?.state == .completed)
+        // Outputs delivered out of the hidden staging folder (bug 3) and the
+        // destination recorded on the board + in the notification.
+        #expect(harness.delivery.folders == [harness.folder])
+        let activity = try #require(harness.board.activity(for: harness.job.id))
+        #expect(activity.state == .completed)
+        #expect(activity.detail?.contains(DeliveryReport.filesLocationDescription) == true)
+        #expect(activity.deliveredToFiles == 1)
         #expect(harness.notifier.completed.count == 1)
         #expect(harness.notifier.completed.first?.primaryFilename == "a.mp4")
+        #expect(harness.notifier.completed.first?.destination?.contains(DeliveryReport.filesLocationDescription) == true)
         #expect(harness.notifier.failed.isEmpty)
         #expect(harness.requeued.isEmpty)
     }

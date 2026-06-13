@@ -57,10 +57,17 @@ struct SamiApp: App {
                         // Mirror shortcut-initiated job activity (continued-
                         // processing encodes, staged one-offs) into the task list.
                         appState.startObservingShortcutJobActivity()
+                        // Launch audit (QA round 2, bug 3c): remove staging
+                        // folders whose job no longer exists and intent temp
+                        // dirs stranded by a killed Shortcuts run.
+                        StagedJobJanitor.sweep(knownJobIDs: Set(appState.taskDefinitions.map(\.id)))
                         #if os(macOS)
                         SamiAppDelegate.shared?.appState = appState
                         #endif
                     }
+                    #if DEBUG
+                    await SamiQAHooks.runIfRequested()
+                    #endif
                 }
         }
         .modelContainer(sharedModelContainer)

@@ -27,6 +27,7 @@
 
 import AppIntents
 import Foundation
+import os
 import UniformTypeIdentifiers
 
 /// Foundation.Progress is documented thread-safe but isn't
@@ -86,8 +87,11 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
                 data: file.data, filename: file.filename, settings: settings
             ), predicted > SamiIntentServices.longConversionThreshold {
                 let mode = systemContext.currentMode
+                shortcutJobLog.info("Long conversion predicted (\(Int(predicted))s) for \(file.filename, privacy: .public); mode=\(String(describing: mode), privacy: .public)")
                 let dialog = try await Self.handleLongConversion(
-                    files: media.map { (data: $0.data, filename: $0.filename) },
+                    // Source URL captured for output delivery (bug 3): a
+                    // Photos-sourced file goes back to Photos when done.
+                    files: media.map { (data: $0.data, filename: $0.filename, sourceURL: $0.fileURL) },
                     settings: settings,
                     predictedSeconds: predicted,
                     isForeground: mode == .foreground,
@@ -127,7 +131,7 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
     ///    further fallback behind it.
     @MainActor
     static func handleLongConversion(
-        files: [(data: Data, filename: String)],
+        files: [(data: Data, filename: String, sourceURL: URL?)],
         settings: OptimizationSettings,
         predictedSeconds: TimeInterval,
         isForeground: Bool,
@@ -141,11 +145,23 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
             isForeground: isForeground,
             canContinueInForeground: canContinueInForeground
         )
+        shortcutJobLog.info("Long-conversion decision: \(String(describing: decision), privacy: .public)")
+
+        // Why the queued path was taken, in user-facing words. nil = queued
+        // by policy (not a failure) — no fallback notification then.
+        var fallbackReason: String?
 
         if case .continuedProcessing(let needsForegroundHop) = decision {
             var hopSucceeded = true
             if needsForegroundHop {
-                do { try await requestForegroundHop() } catch { hopSucceeded = false }
+                do {
+                    try await requestForegroundHop()
+                    shortcutJobLog.info("Foreground hop succeeded")
+                } catch {
+                    hopSucceeded = false
+                    fallbackReason = "Sami couldn't open"
+                    shortcutJobLog.error("Foreground hop declined/failed: \(error, privacy: .public)")
+                }
             }
             if hopSucceeded {
                 do {
@@ -155,16 +171,37 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
                         "Optimizing \(what) in the background — progress shows in the status bar, and you'll get a notification when it's done. The job is listed in Sami as “\(job.name)”."
                     )
                 } catch {
-                    // System refused the task (load, rate limit, …) — degrade
-                    // to the queued job below.
+                    // System refused the task (simulator/unsupported device,
+                    // load, rate limit, registration race, …) — degrade to
+                    // the queued job below, VISIBLY: the reason lands on the
+                    // activity board and in a notification.
+                    fallbackReason = Self.fallbackReason(for: error)
                 }
             }
         }
 
-        let job = try SamiIntentServices.enqueueLongConversionJob(files, settings)
+        let job = try SamiIntentServices.enqueueLongConversionJob(files, settings, fallbackReason)
+        if fallbackReason != nil {
+            return IntentDialog(stringLiteral:
+                "Sami couldn't start this in the background, so it was queued as “\(job.name)” and will run in Sami — open Sami to watch its progress."
+            )
+        }
         return IntentDialog(stringLiteral:
             "This is a long conversion, so it was saved in Sami as “\(job.name)”. It runs the next time you open Sami — you can check it there or with the Get Job Status action."
         )
+    }
+
+    /// Short, user-facing reason a continued-processing submission failed.
+    static func fallbackReason(for error: Error) -> String {
+        switch error {
+        case ContinuedProcessingError.registrationFailed:
+            return "task registration was refused"
+        case ContinuedProcessingError.unsupported:
+            return "not supported on this device"
+        default:
+            let ns = error as NSError
+            return "\(ns.domain) \(ns.code)"
+        }
     }
 
     /// Drives the optimizer over every file, mapping each file's encoder

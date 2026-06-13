@@ -25,10 +25,17 @@
 //
 
 import Foundation
+import os
 
 #if os(iOS)
 import BackgroundTasks
 #endif
+
+/// Runtime trace for the Optimize Media long-conversion pipeline. Every
+/// decision point logs here (QA round 2, bug 1: the chime-and-die failure
+/// was invisible) — watch with:
+/// `log stream --predicate 'subsystem == "com.blainemiller.Sami"'`
+let shortcutJobLog = Logger(subsystem: "com.blainemiller.Sami", category: "ShortcutJobs")
 
 // MARK: - Policy (pure, hermetic)
 
@@ -84,6 +91,11 @@ struct ShortcutJobActivity: Codable, Equatable, Sendable {
     /// Human-readable context: current filename, failure reason, summary.
     var detail: String?
     var updatedAt: Date
+    /// Output delivery (QA round 2, bug 3): how many optimized files landed
+    /// in Photos / the visible Documents/Optimized folder. Optional so
+    /// records persisted by older builds keep decoding.
+    var deliveredToPhotos: Int? = nil
+    var deliveredToFiles: Int? = nil
 }
 
 extension Notification.Name {
@@ -113,7 +125,9 @@ final class ShortcutJobActivityBoard {
         state: ShortcutJobActivity.State,
         progressFraction: Double = 0,
         fileCount: Int = 0,
-        detail: String? = nil
+        detail: String? = nil,
+        deliveredToPhotos: Int? = nil,
+        deliveredToFiles: Int? = nil
     ) {
         var records = all()
         records.removeAll { $0.jobID == jobID }
@@ -125,7 +139,9 @@ final class ShortcutJobActivityBoard {
                 progressFraction: min(max(progressFraction, 0), 1),
                 fileCount: fileCount,
                 detail: detail,
-                updatedAt: Date()
+                updatedAt: Date(),
+                deliveredToPhotos: deliveredToPhotos,
+                deliveredToFiles: deliveredToFiles
             ),
             at: 0
         )
@@ -243,15 +259,21 @@ struct BGContinuedProcessingScheduler: ContinuedProcessingScheduling {
             using: .main
         ) { task in
             guard let continued = task as? BGContinuedProcessingTask else {
+                shortcutJobLog.error("Continued task launched with unexpected type for \(identifier, privacy: .public)")
                 task.setTaskCompleted(success: false)
                 return
             }
+            shortcutJobLog.info("Continued task launch handler fired for \(identifier, privacy: .public)")
             // Registered with the main queue, so we're on the main actor.
             MainActor.assumeIsolated {
                 launchHandler(BGContinuedProcessingHandle(task: continued))
             }
         }
-        guard registered else { throw ContinuedProcessingError.registrationFailed }
+        guard registered else {
+            shortcutJobLog.error("BGTaskScheduler.register REFUSED identifier \(identifier, privacy: .public) — not covered by the Info.plist wildcard?")
+            throw ContinuedProcessingError.registrationFailed
+        }
+        shortcutJobLog.info("Registered continued-processing identifier \(identifier, privacy: .public)")
 
         let request = BGContinuedProcessingTaskRequest(
             identifier: identifier,
@@ -264,7 +286,13 @@ struct BGContinuedProcessingScheduler: ContinuedProcessingScheduling {
         request.strategy = .fail
         // CPU-only (SVT-AV1 / AVAssetWriter) — the GPU resource (and its
         // entitlement) is deliberately NOT requested.
-        try BGTaskScheduler.shared.submit(request)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+            shortcutJobLog.info("Submitted continued-processing request \(identifier, privacy: .public)")
+        } catch {
+            shortcutJobLog.error("BGTaskScheduler.submit REJECTED \(identifier, privacy: .public): \(error, privacy: .public) — falling back to the queued path")
+            throw error
+        }
     }
 }
 
@@ -274,8 +302,14 @@ struct BGContinuedProcessingScheduler: ContinuedProcessingScheduling {
 
 @MainActor
 protocol ShortcutOptimizationNotifying {
-    func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?) async
+    /// `destination` is the user-facing "where did my files go" summary
+    /// ("2 saved to Photos", "1 in Files ▸ Sami ▸ Optimized", …).
+    func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?, destination: String?) async
     func notifyFailed(jobName: String, reason: String) async
+    /// The continued-processing submission was refused and the work was
+    /// queued for later instead — tell the user so the failure is never
+    /// silent (QA round 2, bug 1).
+    func notifyQueuedFallback(jobName: String, reason: String) async
 }
 
 // MARK: - Runner
@@ -304,6 +338,10 @@ final class ContinuedOptimizationRunner {
     /// Expiration fallback: hand the job to the queued path (ShortcutTaskQueue
     /// + BGProcessing reschedule in production).
     private let requeue: @MainActor (TaskDefinition, Int) -> Void
+    /// Output delivery (QA round 2, bug 3): moves the optimized files out of
+    /// the hidden staging folder to Photos / Documents/Optimized once the
+    /// whole batch succeeds. Production uses OutputDeliveryService.
+    private let deliver: @MainActor (URL) async -> DeliveryReport
 
     /// Live work, keyed by job ID. Exposed so tests can await completion
     /// deterministically (production fire-and-forgets).
@@ -315,7 +353,13 @@ final class ContinuedOptimizationRunner {
         board: ShortcutJobActivityBoard,
         notifier: any ShortcutOptimizationNotifying,
         jobStore: @escaping () -> any JobStoring,
-        requeue: @escaping @MainActor (TaskDefinition, Int) -> Void
+        requeue: @escaping @MainActor (TaskDefinition, Int) -> Void,
+        deliver: @escaping @MainActor (URL) async -> DeliveryReport = { folder in
+            await OutputDeliveryService().deliverOutputs(
+                from: folder,
+                manifest: StagedJobManifest.load(from: folder)
+            )
+        }
     ) {
         self.scheduler = scheduler
         self.makeOptimizer = makeOptimizer
@@ -323,6 +367,7 @@ final class ContinuedOptimizationRunner {
         self.notifier = notifier
         self.jobStore = jobStore
         self.requeue = requeue
+        self.deliver = deliver
     }
 
     /// Submits the continued-processing task for a staged job. Throws if the
@@ -483,15 +528,24 @@ final class ContinuedOptimizationRunner {
             store.saveAll(stored)
         }
 
+        // Deliver the outputs somewhere the user can see them (QA round 2,
+        // bug 3) — before this, the optimized files died invisibly in the
+        // staging folder.
+        let report = await deliver(folder)
+        shortcutJobLog.info("Job \(job.id, privacy: .public) delivered: \(report.locationSummary, privacy: .public)")
+
         board.update(
             jobID: job.id, name: job.name, state: .completed,
             progressFraction: 1, fileCount: files.count,
-            detail: summary.formattedSavings + " saved"
+            detail: summary.formattedSavings + " saved — " + report.locationSummary,
+            deliveredToPhotos: report.photosCount,
+            deliveredToFiles: report.filesCount
         )
         await notifier.notifyCompleted(
             jobName: job.name,
             fileCount: files.count,
-            primaryFilename: files.count == 1 ? files[0] : nil
+            primaryFilename: files.count == 1 ? files[0] : nil,
+            destination: report.locationSummary
         )
         handle.setTaskCompleted(success: true)
     }

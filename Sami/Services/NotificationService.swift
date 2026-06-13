@@ -169,13 +169,14 @@ final class NotificationService {
 /// processing optimizations (the long-video Optimize Media path). Tapping
 /// the notification opens Sami, where the job is listed with its result.
 extension NotificationService: ShortcutOptimizationNotifying {
-    func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?) async {
+    func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?, destination: String?) async {
         let content = UNMutableNotificationContent()
         content.title = "Optimization Complete"
-        if let primaryFilename {
-            content.body = "\(primaryFilename) optimized — tap to view."
+        let what = primaryFilename ?? "\(fileCount) files"
+        if let destination, !destination.isEmpty {
+            content.body = "\(what) optimized — \(destination)."
         } else {
-            content.body = "\(fileCount) files optimized — tap to view."
+            content.body = "\(what) optimized — tap to view."
         }
         content.sound = .default
         content.badge = 0
@@ -184,6 +185,23 @@ extension NotificationService: ShortcutOptimizationNotifying {
             identifier: UUID().uuidString,
             content: content,
             trigger: nil // Deliver immediately
+        )
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    /// Fired when the continued-processing submission was refused and the
+    /// work fell back to the queued path (QA round 2, bug 1 — the failure
+    /// used to be completely silent).
+    func notifyQueuedFallback(jobName: String, reason: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Optimization Queued"
+        content.body = "Couldn't start in the background (\(reason)). “\(jobName)” runs in Sami instead — open Sami to see its progress."
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
         )
         try? await UNUserNotificationCenter.current().add(request)
     }
