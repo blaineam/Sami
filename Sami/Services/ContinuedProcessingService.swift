@@ -806,7 +806,7 @@ extension ContinuedOptimizationRunner {
 /// On-disk resume manifest (Pano-Owl's `job.json` analogue). Written into the
 /// staging folder when a continued task expires mid-encode so the job's
 /// remaining files survive process death and a cold foreground can resume.
-struct ResumeCheckpoint: Codable, Equatable, Sendable {
+struct ResumeCheckpoint: Codable, Sendable {
     let jobID: UUID
     let jobName: String
     /// Filenames (within the staging folder) still needing encode, in order.
@@ -833,5 +833,11 @@ struct ResumeCheckpoint: Codable, Equatable, Sendable {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(filename))
     }
 }
+
+// `Equatable` is declared on a `nonisolated extension` so the synthesized `==`
+// stays nonisolated under this target's `SWIFT_DEFAULT_ACTOR_ISOLATION =
+// MainActor`. Without it the conformance would be main-actor-isolated and the
+// (nonisolated) test target couldn't compare two checkpoints — a Swift 6 error.
+nonisolated extension ResumeCheckpoint: Equatable {}
 
 #endif

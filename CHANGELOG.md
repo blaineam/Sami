@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.2 (build 38)
+
+Stability and reliability release. No behavior changes — the same shipping app, rebuilt with warnings-as-errors enforced so the toolchain catches concurrency and lifetime issues at compile time.
+
+### Fixed
+- **Clean warnings-as-errors build (the fix that wasn't yet in the live binary).** The `SWIFT_TREAT_WARNINGS_AS_ERRORS` work landed on `main` (commit `e156f33`) but never shipped: build 37 was cut before it. Build 38 carries it — `ContinuedProcessingService`'s keepalive task captures `[weak self]` and the progress nudge clamps in whole progress units, and `OutputDelivery`'s policy is `nonisolated` — so the release binary is the warning-clean one.
+
+### Developer
+- `ResumeCheckpoint`'s `Equatable` conformance is now declared on a `nonisolated extension`. Under the app target's `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, the synthesized `==` was main-actor-isolated and the (nonisolated) test target couldn't compare two checkpoints — a Swift 6 error that broke the SamiTests coverage gate. The conformance is now usable from any isolation. No production behavior change; the type's `let`-only fields keep it `Sendable`. SamiTests green; app-logic coverage 54.79%.
+
 ## v1.2.1 (build 37)
 
 Device-QA round 3 of the `BGContinuedProcessingTask` Optimize Media path. Build 36's background encode still died on a real device: backgrounding mid-encode showed "operation interrupted" and the job got stuck, and the foregrounded app didn't show the encode's progress until the user manually tapped Run. Both are fixed by adopting Pano Owl's now-working background-processing pattern.
