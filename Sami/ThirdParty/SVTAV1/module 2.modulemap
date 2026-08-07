@@ -1,0 +1,6 @@
+module SVTAV1 {
+    header "svt-av1/EbSvtAv1.h"
+    header "svt-av1/EbSvtAv1Enc.h"
+    header "svt-av1/EbSvtAv1Metadata.h"
+    export *
+}

@@ -1,4 +1,5 @@
 import SwiftUI
+import MillerKit
 import SwiftData
 import UniformTypeIdentifiers
 
@@ -589,6 +590,27 @@ struct SettingsView: View {
                                 }
                             }
                         }
+                    }
+
+                    // Feedback & support. Rows rather than Sections: this screen
+                    // is a VStack of CollapsibleSections, not a Form, and a
+                    // SwiftUI Section renders as nothing outside a Form/List.
+                    CollapsibleSection(
+                        title: "Feedback & Support",
+                        icon: "envelope",
+                        isExpanded: .constant(false),
+                        summary: "Report a bug or request a feature"
+                    ) {
+                        SupportRows(app: .sami)
+                    }
+
+                    CollapsibleSection(
+                        title: "Enjoying Sami?",
+                        icon: "star",
+                        isExpanded: .constant(false),
+                        summary: "Rate it, or see my other apps"
+                    ) {
+                        LoveThisAppRows(app: .sami)
                     }
                 }
                 .padding()

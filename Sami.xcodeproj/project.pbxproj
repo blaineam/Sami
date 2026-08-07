@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = F7664BB38AB80519F63D477C /* MillerKit */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		0DD0C56C2F2AFF5500BE6B9F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -50,11 +54,15 @@
 		};
 		0DD0C56E2F2AFF5500BE6B9F /* SamiTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = SamiTests;
 			sourceTree = "<group>";
 		};
 		0DD0C5782F2AFF5500BE6B9F /* SamiUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = SamiUITests;
 			sourceTree = "<group>";
 		};
@@ -65,6 +73,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -125,6 +134,7 @@
 			);
 			name = Sami;
 			packageProductDependencies = (
+				F7664BB38AB80519F63D477C /* MillerKit */,
 			);
 			productName = Sami;
 			productReference = 0DD0C55C2F2AFF5400BE6B9F /* Sami.app */;
@@ -147,8 +157,6 @@
 				0DD0C56E2F2AFF5500BE6B9F /* SamiTests */,
 			);
 			name = SamiTests;
-			packageProductDependencies = (
-			);
 			productName = SamiTests;
 			productReference = 0DD0C56B2F2AFF5500BE6B9F /* SamiTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -170,8 +178,6 @@
 				0DD0C5782F2AFF5500BE6B9F /* SamiUITests */,
 			);
 			name = SamiUITests;
-			packageProductDependencies = (
-			);
 			productName = SamiUITests;
 			productReference = 0DD0C5752F2AFF5500BE6B9F /* SamiUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
@@ -208,6 +214,9 @@
 			);
 			mainGroup = 0DD0C5532F2AFF5400BE6B9F;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A54CA4899CEA1230AD93153A /* XCLocalSwiftPackageReference "MillerKit" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0DD0C55D2F2AFF5400BE6B9F /* Products */;
 			projectDirPath = "";
@@ -285,8 +294,6 @@
 		0DD0C57D2F2AFF5500BE6B9F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
-				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -332,6 +339,7 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNDECLARED_SELECTOR = YES;
@@ -345,14 +353,13 @@
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 			};
 			name = Debug;
 		};
 		0DD0C57E2F2AFF5500BE6B9F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
-				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -392,6 +399,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNDECLARED_SELECTOR = YES;
@@ -403,6 +411,7 @@
 				MTL_FAST_MATH = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 			};
 			name = Release;
 		};
@@ -690,6 +699,21 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A54CA4899CEA1230AD93153A /* XCLocalSwiftPackageReference "MillerKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../Libraries/MillerKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F7664BB38AB80519F63D477C /* MillerKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A54CA4899CEA1230AD93153A /* XCLocalSwiftPackageReference "MillerKit" */;
+			productName = MillerKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 0DD0C5542F2AFF5400BE6B9F /* Project object */;
 }

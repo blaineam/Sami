@@ -784,7 +784,10 @@ struct AssetComparisonView: View {
 
             if let item = player.currentItem {
                 Task { @MainActor in
-                    duration = try await item.asset.load(.duration).seconds
+                    // Handle the failure here rather than throwing into a task
+                    // nobody awaits — an unloadable duration leaves the current
+                    // value alone. Swift 6 rejects the discarded-throw form.
+                    duration = (try? await item.asset.load(.duration).seconds) ?? duration
                 }
             }
         }
