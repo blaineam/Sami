@@ -41,8 +41,8 @@ final class NotificationService {
         spaceSaved: Int64
     ) async {
         let content = UNMutableNotificationContent()
-        content.title = "✅ Task Completed"
-        content.body = "\(taskName) optimized \(itemsOptimized) item\(itemsOptimized == 1 ? "" : "s"), saving \(formatBytes(spaceSaved))"
+        content.title = String(localized: "✅ Task Completed")
+        content.body = String(localized: "\(taskName) optimized \(itemsOptimized) item\(itemsOptimized == 1 ? "" : "s"), saving \(formatBytes(spaceSaved))")
         content.sound = .default
         content.badge = 0
 
@@ -70,8 +70,8 @@ final class NotificationService {
         error: String
     ) async {
         let content = UNMutableNotificationContent()
-        content.title = "⚠️ Task Failed"
-        content.body = "\(taskName) encountered an error: \(error)"
+        content.title = String(localized: "⚠️ Task Failed")
+        content.body = String(localized: "\(taskName) encountered an error: \(error)")
         content.sound = .default
         content.badge = 0
 
@@ -96,8 +96,8 @@ final class NotificationService {
     /// Send notification when a task is paused due to user interaction
     func notifyTaskPaused(taskName: String, itemsProcessed: Int, itemsRemaining: Int) async {
         let content = UNMutableNotificationContent()
-        content.title = "⏸️ Task Paused"
-        content.body = "\(taskName) paused after processing \(itemsProcessed) item\(itemsProcessed == 1 ? "" : "s"). \(itemsRemaining) remaining."
+        content.title = String(localized: "⏸️ Task Paused")
+        content.body = String(localized: "\(taskName) paused after processing \(itemsProcessed) item\(itemsProcessed == 1 ? "" : "s"). \(itemsRemaining) remaining.")
         content.sound = .default
 
         let request = UNNotificationRequest(
@@ -123,8 +123,8 @@ final class NotificationService {
     /// Send notification when background optimization completes
     func notifyBackgroundOptimizationCompleted(itemsOptimized: Int, spaceSaved: Int64) async {
         let content = UNMutableNotificationContent()
-        content.title = "🌙 Background Optimization Complete"
-        content.body = "Optimized \(itemsOptimized) item\(itemsOptimized == 1 ? "" : "s") while you were away, saving \(formatBytes(spaceSaved))"
+        content.title = String(localized: "🌙 Background Optimization Complete")
+        content.body = String(localized: "Optimized \(itemsOptimized) item\(itemsOptimized == 1 ? "" : "s") while you were away, saving \(formatBytes(spaceSaved))")
         content.sound = .default
         content.badge = 0
 
@@ -171,12 +171,12 @@ final class NotificationService {
 extension NotificationService: ShortcutOptimizationNotifying {
     func notifyCompleted(jobName: String, fileCount: Int, primaryFilename: String?, destination: String?) async {
         let content = UNMutableNotificationContent()
-        content.title = "Optimization Complete"
-        let what = primaryFilename ?? "\(fileCount) files"
+        content.title = String(localized: "Optimization Complete")
+        let what = primaryFilename ?? String(localized: "\(fileCount) files")
         if let destination, !destination.isEmpty {
-            content.body = "\(what) optimized — \(destination)."
+            content.body = String(localized: "\(what) optimized — \(destination).")
         } else {
-            content.body = "\(what) optimized — tap to view."
+            content.body = String(localized: "\(what) optimized — tap to view.")
         }
         content.sound = .default
         content.badge = 0
@@ -194,8 +194,8 @@ extension NotificationService: ShortcutOptimizationNotifying {
     /// used to be completely silent).
     func notifyQueuedFallback(jobName: String, reason: String) async {
         let content = UNMutableNotificationContent()
-        content.title = "Optimization Queued"
-        content.body = "Couldn't start in the background (\(reason)). “\(jobName)” runs in Sami instead — open Sami to see its progress."
+        content.title = String(localized: "Optimization Queued")
+        content.body = String(localized: "Couldn't start in the background (\(reason)). “\(jobName)” runs in Sami instead — open Sami to see its progress.")
         content.sound = .default
 
         let request = UNNotificationRequest(
@@ -208,8 +208,8 @@ extension NotificationService: ShortcutOptimizationNotifying {
 
     func notifyFailed(jobName: String, reason: String) async {
         let content = UNMutableNotificationContent()
-        content.title = "⚠️ Optimization Failed"
-        content.body = "\(jobName): \(reason)"
+        content.title = String(localized: "⚠️ Optimization Failed")
+        content.body = String(localized: "\(jobName): \(reason)")
         content.sound = .default
 
         let request = UNNotificationRequest(

@@ -534,7 +534,7 @@ struct TaskPreviewView: View {
         let hostingController = NSHostingController(rootView: comparisonView)
 
         let window = NSWindow(contentViewController: hostingController)
-        window.title = "Compare - \(asset.fileName)"
+        window.title = String(localized: "Compare - \(asset.fileName)")
         window.setContentSize(NSSize(width: 1200, height: 800))
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.center()

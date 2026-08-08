@@ -698,21 +698,21 @@ enum PhotosServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noImageData:
-            return "Could not retrieve image data from Photos library"
+            return String(localized: "Could not retrieve image data from Photos library")
         case .noVideoURL:
-            return "Could not retrieve video URL from Photos library"
+            return String(localized: "Could not retrieve video URL from Photos library")
         case .saveFailed:
-            return "Failed to save optimized asset to Photos library"
+            return String(localized: "Failed to save optimized asset to Photos library")
         case .deleteFailed:
-            return "Failed to delete original asset from Photos library"
+            return String(localized: "Failed to delete original asset from Photos library")
         case .unauthorized:
-            return "Photo library access not authorized"
+            return String(localized: "Photo library access not authorized")
         case .albumCreationFailed:
-            return "Failed to create Sami Deletion Queue album"
+            return String(localized: "Failed to create Sami Deletion Queue album")
         case .addToAlbumFailed:
-            return "Failed to add assets to Sami Deletion Queue album"
+            return String(localized: "Failed to add assets to Sami Deletion Queue album")
         case .removeFromAlbumFailed:
-            return "Failed to remove assets from Sami Deletion Queue album"
+            return String(localized: "Failed to remove assets from Sami Deletion Queue album")
         }
     }
 }

@@ -21,7 +21,7 @@ actor RemoteFileCoordinator {
         var errorDescription: String? {
             switch self {
             case .materializationFailed(let url, let error):
-                return "Couldn't download \(url.lastPathComponent) from its File Provider: \(error.localizedDescription)"
+                return String(localized: "Couldn't download \(url.lastPathComponent) from its File Provider: \(error.localizedDescription)")
             }
         }
     }

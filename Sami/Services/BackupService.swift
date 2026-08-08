@@ -32,8 +32,8 @@ actor BackupService {
             panel.canChooseDirectories = true
             panel.allowsMultipleSelection = false
             panel.canCreateDirectories = true
-            panel.title = "Select Backup Folder"
-            panel.message = "Choose a folder to store backup copies of original files"
+            panel.title = String(localized: "Select Backup Folder")
+            panel.message = String(localized: "Choose a folder to store backup copies of original files")
             panel.prompt = "Select"
 
             if panel.runModal() == .OK, let selectedURL = panel.url {
@@ -306,13 +306,13 @@ enum BackupServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .selectionCancelled:
-            return "Folder selection was cancelled"
+            return String(localized: "Folder selection was cancelled")
         case .accessDenied:
-            return "Cannot access the backup folder. Please select the folder again."
+            return String(localized: "Cannot access the backup folder. Please select the folder again.")
         case .writeFailed:
-            return "Failed to write backup file"
+            return String(localized: "Failed to write backup file")
         case .backupFailed(let details):
-            return "Backup failed: \(details)"
+            return String(localized: "Backup failed: \(details)")
         }
     }
 }

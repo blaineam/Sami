@@ -394,13 +394,13 @@ enum SVTAV1EncoderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noVideoTrack:
-            return "Video file does not contain a video track"
+            return String(localized: "Video file does not contain a video track")
         case .readerStartFailed:
-            return "Failed to start video reader"
+            return String(localized: "Failed to start video reader")
         case .fileCreationFailed:
-            return "Failed to create temporary file"
+            return String(localized: "Failed to create temporary file")
         case .encodingFailed(let details):
-            return "SVT-AV1 encoding failed: \(details)"
+            return String(localized: "SVT-AV1 encoding failed: \(details)")
         }
     }
 }

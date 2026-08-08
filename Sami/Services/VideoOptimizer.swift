@@ -684,21 +684,21 @@ enum VideoOptimizerError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noVideoTrack:
-            return "Video asset does not contain a video track"
+            return String(localized: "Video asset does not contain a video track")
         case .exportSessionCreationFailed:
-            return "Failed to create video export session"
+            return String(localized: "Failed to create video export session")
         case .exportFailed:
-            return "Video export failed"
+            return String(localized: "Video export failed")
         case .exportCancelled:
-            return "Video export was cancelled"
+            return String(localized: "Video export was cancelled")
         case .unsupportedFormat:
-            return "Video format is not supported"
+            return String(localized: "Video format is not supported")
         case .readerConfigurationFailed:
-            return "Failed to configure video reader"
+            return String(localized: "Failed to configure video reader")
         case .writerConfigurationFailed:
-            return "Failed to configure video writer"
+            return String(localized: "Failed to configure video writer")
         case .encodingFailed(let details):
-            return "Video encoding failed: \(details)"
+            return String(localized: "Video encoding failed: \(details)")
         }
     }
 }

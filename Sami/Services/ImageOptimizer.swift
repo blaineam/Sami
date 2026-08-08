@@ -551,17 +551,17 @@ enum ImageOptimizerError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat:
-            return "Image format is not supported for optimization"
+            return String(localized: "Image format is not supported for optimization")
         case .loadFailed:
-            return "Failed to load image data"
+            return String(localized: "Failed to load image data")
         case .destinationCreationFailed:
-            return "Failed to create image destination"
+            return String(localized: "Failed to create image destination")
         case .renderFailed:
-            return "Failed to render image"
+            return String(localized: "Failed to render image")
         case .finalizeFailed:
-            return "Failed to finalize image encoding"
+            return String(localized: "Failed to finalize image encoding")
         case .compressionFailed:
-            return "Image compression failed"
+            return String(localized: "Image compression failed")
         }
     }
 }

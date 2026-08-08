@@ -198,21 +198,21 @@ enum VideoSampleError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .exportSessionCreationFailed:
-            return "Failed to create export session for video sample"
+            return String(localized: "Failed to create export session for video sample")
         case .extractionFailed:
-            return "Failed to extract video sample"
+            return String(localized: "Failed to extract video sample")
         case .extractionCancelled:
-            return "Video sample extraction was cancelled"
+            return String(localized: "Video sample extraction was cancelled")
         case .optimizationFailed:
-            return "Failed to optimize video sample"
+            return String(localized: "Failed to optimize video sample")
         case .optimizationCancelled:
-            return "Video sample optimization was cancelled"
+            return String(localized: "Video sample optimization was cancelled")
         case .noVideoTrack:
-            return "Video does not contain a video track"
+            return String(localized: "Video does not contain a video track")
         case .noVideoAsset:
-            return "Could not load video asset"
+            return String(localized: "Could not load video asset")
         case .compositionFailed:
-            return "Failed to create video composition"
+            return String(localized: "Failed to create video composition")
         }
     }
 }

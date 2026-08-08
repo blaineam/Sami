@@ -744,15 +744,15 @@ enum FolderServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .accessDenied:
-            return "Cannot access the selected folder. Please grant permission."
+            return String(localized: "Cannot access the selected folder. Please grant permission.")
         case .scanFailed:
-            return "Failed to scan the folder contents."
+            return String(localized: "Failed to scan the folder contents.")
         case .unsupportedType:
-            return "File type is not supported for optimization."
+            return String(localized: "File type is not supported for optimization.")
         case .optimizationFailed:
-            return "Failed to optimize the file."
+            return String(localized: "Failed to optimize the file.")
         case .writeBlockedByVolume(let path, let underlying):
-            return "The volume hosting \(path) rejected the write (\(underlying.localizedDescription)). Try re-selecting the folder, or granting Full Disk Access in Settings if the SSD requires it."
+            return String(localized: "The volume hosting \(path) rejected the write (\(underlying.localizedDescription)). Try re-selecting the folder, or granting Full Disk Access in Settings if the SSD requires it.")
         }
     }
 }

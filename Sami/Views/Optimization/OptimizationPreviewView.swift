@@ -542,7 +542,7 @@ enum OptimizationPreviewError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .failedToCreateImage:
-            return "Failed to create image from optimized data"
+            return String(localized: "Failed to create image from optimized data")
         }
     }
 }

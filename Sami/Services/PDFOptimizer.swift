@@ -261,13 +261,13 @@ enum PDFOptimizerError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .loadFailed:
-            return "Failed to load PDF document"
+            return String(localized: "Failed to load PDF document")
         case .writeFailed:
-            return "Failed to write optimized PDF"
+            return String(localized: "Failed to write optimized PDF")
         case .dataConversionFailed:
-            return "Failed to convert PDF to data"
+            return String(localized: "Failed to convert PDF to data")
         case .pageRenderFailed:
-            return "Failed to render PDF page"
+            return String(localized: "Failed to render PDF page")
         }
     }
 }
