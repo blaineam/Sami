@@ -23,6 +23,12 @@ struct SettingsView: View {
     @State private var isRunConditionsExpanded = false
     @State private var isResourcesExpanded = false
     @State private var isStatisticsExpanded = false
+    // About was wired to `.constant(false)` — a binding that swallows every
+    // toggle, so the row rendered a chevron and then refused to open. Real
+    // state, so it actually expands. (Feedback & Support and Enjoying Sami?
+    // had the same defect; they're SupportDisclosure rows now and need no
+    // expansion state at all.)
+    @State private var isAboutExpanded = false
 
     var body: some View {
         NavigationStack {
@@ -570,48 +576,34 @@ struct SettingsView: View {
                     CollapsibleSection(
                         title: "About",
                         icon: "info.circle",
-                        isExpanded: .constant(false),
-                        summary: "Version 1.0.0"
+                        isExpanded: $isAboutExpanded,
+                        summary: "Version \(AppVersion.short())"
                     ) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text("Version")
-                                Spacer()
-                                Text("1.0.0")
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Link(destination: URL(string: "https://github.com")!) {
-                                HStack {
-                                    Text("Documentation")
-                                    Spacer()
-                                    Image(systemName: "arrow.up.right.square")
-                                        .font(.caption)
-                                }
-                            }
-                        }
+                        // MillerKit's About block: the version comes from the
+                        // app bundle via AppVersion, so it can't rot the way
+                        // the old hardcoded "1.0.0" did, and the privacy /
+                        // website links are the suite's canonical ones rather
+                        // than the placeholder https://github.com this used
+                        // to point at.
+                        AboutRows(app: .sami)
                     }
 
-                    // Feedback & support. Rows rather than Sections: this screen
-                    // is a VStack of CollapsibleSections, not a Form, and a
-                    // SwiftUI Section renders as nothing outside a Form/List.
-                    CollapsibleSection(
-                        title: "Feedback & Support",
-                        icon: "envelope",
-                        isExpanded: .constant(false),
-                        summary: "Report a bug or request a feature"
-                    ) {
-                        SupportRows(app: .sami)
-                    }
+                    // Feedback & support. These are `SupportDisclosure` rows,
+                    // not collapsible cards: the card wants an expansion
+                    // binding, and when that binding was `.constant(false)`
+                    // the row rendered a chevron and then refused to open —
+                    // exactly the "renders dead" failure MillerKit 1.1.0's
+                    // SupportDisclosure exists to make impossible. It owns its
+                    // own sheet, so a tap always lands somewhere regardless of
+                    // what the host container is. Wrapped in the same material
+                    // card so it still reads as part of this screen.
+                    SupportDisclosure(app: .sami, surface: .feedback)
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
 
-                    CollapsibleSection(
-                        title: "Enjoying Sami?",
-                        icon: "star",
-                        isExpanded: .constant(false),
-                        summary: "Rate it, or see my other apps"
-                    ) {
-                        LoveThisAppRows(app: .sami)
-                    }
+                    SupportDisclosure(app: .sami, surface: .rating)
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
                 .padding()
             }
@@ -733,7 +725,10 @@ struct SettingsView: View {
 // MARK: - Collapsible Section Component
 
 struct CollapsibleSection<Content: View>: View {
-    let title: String
+    // LocalizedStringKey, not String: every call site passes a literal, and a
+    // plain `String` in `Text` skips the catalog entirely — which is why these
+    // headers stayed English in all eight localizations.
+    let title: LocalizedStringKey
     let icon: String
     @Binding var isExpanded: Bool
     let summary: String

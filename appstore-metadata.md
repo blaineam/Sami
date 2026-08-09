@@ -83,18 +83,12 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-Now fully localized in 8 languages: Simplified Chinese, Japanese, German, French, Spanish, Korean, Brazilian Portuguese, and Italian. Every screen, task, and progress message now reads naturally in your language.
+Feedback and ratings that actually open.
 
-New Feedback & Support:
-- Contact the developer directly from the app to ask a question or report an issue.
-- Spotted an awkward translation? Send translation feedback in one tap and help make Sami better in your language.
+- Fixed: "Feedback & Support" and "Enjoying Sami?" in Settings showed a chevron and then did nothing when tapped. Both now open properly — report a bug, suggest a feature, ask a question, send translation feedback, or leave a rating.
+- Fixed: About reported "Version 1.0.0" no matter which version you were running. It now shows the real version straight from the app.
+- About also gained direct links to the privacy policy and Sami's own page.
 
-Rating improvements:
-- The rate-Sami prompt now appears at a sensible moment and no longer disables itself forever after one dismissal.
-
-Also in this release:
-- Long optimization runs survive being backgrounded and resume cleanly where they left off.
-- General stability and reliability improvements.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

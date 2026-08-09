@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.4.0 (build 40)
+
+The support surface in Settings was decorative. Two rows rendered a chevron and swallowed every tap, and About had the wrong version typed into it.
+
+### Fixed
+- **"Feedback & Support" and "Enjoying Sami?" now open.** Both `CollapsibleSection`s were constructed with `isExpanded: .constant(false)` — a binding whose setter discards the write — so `isExpanded.toggle()` in the header button was a no-op and the body was never rendered. The rows looked interactive (chevron, summary, hit-testable header) and did nothing, which is the worst version of this bug: the user can't tell it's broken, only that the app is. They're `MillerKit.SupportDisclosure` rows now, which own their own sheet and therefore can't depend on a host expander working at all.
+- **About shows the real version.** The row and its summary both had `"1.0.0"` typed in as a literal, so a 1.3.0 build claimed 1.0.0. Now `MillerKit.AppVersion`, read from the app bundle. About also uses `MillerKit.AboutRows`, which replaces the "Documentation" link that pointed at bare `https://github.com` with the privacy policy and Sami's own page.
+- **The collapsible section headers are localizable.** `CollapsibleSection.title` was a `String`; `Text(someString)` bypasses the string catalog entirely, so every section header on this screen rendered in English in all eight localizations. It's a `LocalizedStringKey` now (every call site already passed a literal).
+
+### Changed
+- MillerKit 1.1.0. The `SupportDisclosure` / `AboutRows` / `AppVersion` APIs used above are new in it, and its catalog covers all eight languages, so the support and About wording is translated rather than English-only.
+
 ## v1.2.2 (build 38)
 
 Stability and reliability release. No behavior changes — the same shipping app, rebuilt with warnings-as-errors enforced so the toolchain catches concurrency and lifetime issues at compile time.
