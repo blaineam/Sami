@@ -22,6 +22,48 @@ actor FolderService {
         .pdf
     ]
 
+    // MARK: - Folders the last scan was refused
+
+    /// Directories the most recent `scanFolder` could not read because macOS denied permission.
+    ///
+    /// Declining a prompt used to be indistinguishable from an empty folder: the subtree was
+    /// dropped, the scan reported fewer files, and nothing said why or offered a way back. macOS
+    /// remembers a denial, so without this the folder stays invisible forever unless the person
+    /// knows to go digging in System Settings. The UI reads this after a scan and offers to add the
+    /// folder explicitly — see `FolderScanView`.
+    private(set) var lastScanPermissionDenied: [URL] = []
+
+    /// Escaping-closure-safe accumulator for the enumerator's `errorHandler`.
+    private final class DeniedPaths: @unchecked Sendable {
+        private let lock = NSLock()
+        private var urls: [URL] = []
+        func add(_ url: URL) {
+            lock.lock(); defer { lock.unlock() }
+            // The enumerator reports the unreadable directory itself; one entry per folder is
+            // plenty, and a deep tree would otherwise report the same refusal repeatedly.
+            if !urls.contains(url) { urls.append(url) }
+        }
+        var all: [URL] {
+            lock.lock(); defer { lock.unlock() }
+            return urls
+        }
+    }
+
+    /// Is this the system telling us "no", as opposed to a vanished file or a bad mount?
+    ///
+    /// Only a genuine refusal should be surfaced as "grant access" — offering that for a
+    /// disconnected drive would send the person to the wrong place entirely.
+    nonisolated static func isPermissionError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain {
+            return ns.code == NSFileReadNoPermissionError || ns.code == NSFileWriteNoPermissionError
+        }
+        if ns.domain == NSPOSIXErrorDomain {
+            return ns.code == Int(EPERM) || ns.code == Int(EACCES)
+        }
+        return false
+    }
+
     // MARK: - Bookmark Management
 
     /// Save a security-scoped bookmark for a folder URL
@@ -221,6 +263,13 @@ actor FolderService {
             url.stopAccessingSecurityScopedResource()
         }
 
+        // Folders this walk was refused. Collected in the enumerator's errorHandler (which runs
+        // synchronously on this task) and published at the end, so the UI can offer to grant access
+        // instead of silently returning a short result. A class box because the handler is an
+        // escaping closure that cannot capture a mutating local.
+        let deniedDuringWalk = DeniedPaths()
+        lastScanPermissionDenied = []
+
         var assets: [FileAsset] = []
         var totalFiles = 0
         var unsupportedTypes = 0
@@ -250,6 +299,7 @@ actor FolderService {
                 #if DEBUG
                 print("⏭️ FolderService: skipping \(url.path) — \(error.localizedDescription)")
                 #endif
+                if Self.isPermissionError(error) { deniedDuringWalk.add(url) }
                 return true
             }
         )
@@ -327,6 +377,10 @@ actor FolderService {
         if tooSmall > 0 { print("      📏 Too small: \(tooSmall)") }
         if alreadyHEIF > 0 { print("      🎨 Already HEIF: \(alreadyHEIF)") }
         #endif
+
+        // Publish the folders macOS refused, so the caller can offer to grant them rather than
+        // reporting a short scan with no explanation.
+        lastScanPermissionDenied = deniedDuringWalk.all
 
         return assets.sorted { $0.fileSize > $1.fileSize }
     }

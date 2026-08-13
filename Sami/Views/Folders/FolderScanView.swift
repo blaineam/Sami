@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 /// View for scanning and optimizing files in user-selected folders
@@ -18,9 +20,15 @@ struct FolderScanView: View {
     @State private var showingFolderPicker = false
     @State private var folderAnalysis: AnalysisResults?
     @State private var showingAnalysis = false
+    /// Folders the last scan was refused by macOS. Surfaced so a declined prompt is recoverable.
+    @State private var deniedFolders: [URL] = []
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+                if !deniedFolders.isEmpty {
+                    DeniedFoldersBanner(folders: deniedFolders, onGrant: grantAccess(to:))
+                }
             Group {
                 if selectedFolderURL == nil {
                     NoFolderSelectedView(onSelectFolder: selectFolder)
@@ -45,6 +53,7 @@ struct FolderScanView: View {
                         onDeselectAll: { selectedAssets.removeAll() }
                     )
                 }
+            }
             }
             .navigationTitle("Folders")
             .toolbar {
@@ -148,6 +157,7 @@ struct FolderScanView: View {
 
         isScanning = true
         scannedAssets.removeAll()
+        deniedFolders.removeAll()
 
         Task {
             do {
@@ -157,9 +167,14 @@ struct FolderScanView: View {
                     settings: appState.settings,
                     optimizedPaths: []
                 )
+                // Folders macOS refused during this walk. Declining a prompt would otherwise be
+                // indistinguishable from an empty folder — and macOS remembers the answer, so the
+                // folder would stay missing from every future scan with nothing to explain it.
+                let denied = await service.lastScanPermissionDenied
 
                 await MainActor.run {
                     scannedAssets = assets
+                    deniedFolders = denied
                     isScanning = false
                 }
             } catch {
@@ -169,6 +184,38 @@ struct FolderScanView: View {
                 }
             }
         }
+    }
+
+    /// Re-ask for a folder the person previously declined.
+    ///
+    /// Deliberately an **open panel** rather than a link to System Settings. Choosing a folder in
+    /// the panel IS the consent — powerbox hands back a sandbox extension for exactly that path, so
+    /// this grants access without another TCC dialog and without asking anyone to go hunting
+    /// through Privacy settings for a checkbox. The panel opens already pointed at the folder that
+    /// was refused, so it is one click.
+    private func grantAccess(to folder: URL) {
+        #if os(macOS)
+        Task { @MainActor in
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.canCreateDirectories = false
+            panel.directoryURL = folder
+            panel.title = String(localized: "Allow Access")
+            panel.message = String(localized: "Choose this folder to let Sami scan it for media to optimize.")
+            panel.prompt = String(localized: "Allow")
+
+            guard await panel.begin() == .OK, let chosen = panel.url else { return }
+            deniedFolders.removeAll { $0 == folder }
+            // Scanning the granted folder directly is the honest result of the request — the person
+            // asked for THIS folder, so show them what is in it rather than silently re-walking the
+            // original root and hoping the grant took.
+            handleSelectedFolder(chosen)
+        }
+        #else
+        showingFolderPicker = true
+        #endif
     }
 
     private func selectAll() {
@@ -555,4 +602,50 @@ struct FolderAnalysisView: View {
 #Preview {
     FolderScanView()
         .environment(AppState())
+}
+
+
+/// "Sami couldn't read these folders" — shown after a scan that macOS refused part of.
+///
+/// This exists because a declined permission prompt is otherwise invisible: the subtree is dropped,
+/// the scan reports fewer files, and macOS remembers the refusal, so the folder stays missing from
+/// every future scan with nothing to explain why. Declining should narrow what Sami does, not
+/// quietly break it — and it must stay reversible without a trip to System Settings.
+struct DeniedFoldersBanner: View {
+    let folders: [URL]
+    let onGrant: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text("Some folders were skipped")
+                    .font(.subheadline.weight(.semibold))
+            } icon: {
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("Sami doesn't have permission to read these, so nothing in them was scanned.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(folders, id: \.self) { folder in
+                HStack(spacing: 8) {
+                    Text(folder.lastPathComponent)
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Button("Allow…") { onGrant(folder) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5))
+        .accessibilityElement(children: .contain)
+    }
 }

@@ -109,3 +109,33 @@ struct ProtectedLocationsTests {
         #expect(skips("/Users/testuser/./Library", root: "/Users/testuser"))
     }
 }
+
+/// Distinguishing "macOS said no" from "that file is gone" decides whether the scan offers an
+/// "Allow…" button. Offering it for a disconnected drive sends someone to the wrong place; failing
+/// to offer it for a real refusal leaves the folder invisible forever.
+@Suite("Permission error classification")
+struct PermissionErrorTests {
+
+    @Test("A refused read or write is a permission error")
+    func refusalsAreRecognised() {
+        for code in [NSFileReadNoPermissionError, NSFileWriteNoPermissionError] {
+            #expect(FolderService.isPermissionError(NSError(domain: NSCocoaErrorDomain, code: code)))
+        }
+        for code in [EPERM, EACCES] {
+            #expect(FolderService.isPermissionError(
+                NSError(domain: NSPOSIXErrorDomain, code: Int(code))))
+        }
+    }
+
+    @Test("A missing file, an unreadable volume, or an unrelated failure is NOT a permission error")
+    func nonRefusalsAreNotMisreported() {
+        #expect(!FolderService.isPermissionError(
+            NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
+        #expect(!FolderService.isPermissionError(
+            NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError)))
+        #expect(!FolderService.isPermissionError(
+            NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))))
+        #expect(!FolderService.isPermissionError(
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))
+    }
+}

@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.4.1 (build 41)
+## v1.4.1 (build 42)
 
 Addresses the macOS App Review rejection of 1.4.0. Choosing the **Home folder** made Sami's scan
 recurse straight into `~/Desktop`, `~/Documents`, and the Apple Music library — each of which is
@@ -17,6 +17,16 @@ nothing for the system to say on its behalf.
 - **Declining a folder no longer truncates the scan.** The directory enumerator had no
   `errorHandler`, so the first "Don't Allow" ended the entire walk and the scan came back short with
   no indication why. A refusal now drops that one subtree and the rest of the scan continues.
+
+### Added
+- **Declining a folder is now recoverable, and visible.** A refused folder used to be
+  indistinguishable from an empty one — and because macOS remembers the answer, it stayed missing
+  from every later scan with nothing to explain it. Scans now report which folders were refused, and
+  each offers **Allow…**. That opens the folder picker already pointed at the folder in question:
+  choosing it there *is* the consent, so access is granted with no second system dialog and no trip
+  into System Settings to hunt for a checkbox. So if you want Sami working on Desktop or Documents
+  after all, it takes one click. Only genuine refusals offer this — a disconnected drive or a
+  vanished file is not mistaken for a permission problem.
 
 ### Changed
 - **Managed libraries are never scanned** — `.photoslibrary`, `.musiclibrary`, `.tvlibrary`,
