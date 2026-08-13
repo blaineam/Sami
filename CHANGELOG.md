@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.4.1 (build 41)
+
+Addresses the macOS App Review rejection of 1.4.0. Choosing the **Home folder** made Sami's scan
+recurse straight into `~/Desktop`, `~/Documents`, and the Apple Music library — each of which is
+protected by a privacy layer that a user-selected folder grant does **not** satisfy — so macOS threw
+up three unexplained permission dialogs in a row. The app had no purpose strings, so there was
+nothing for the system to say on its behalf.
+
+### Fixed
+- **Permission prompts now explain themselves.** Added `NSDesktopFolderUsageDescription`,
+  `NSDocumentsFolderUsageDescription`, `NSDownloadsFolderUsageDescription`,
+  `NSRemovableVolumesUsageDescription`, and `NSNetworkVolumesUsageDescription`. These grant nothing
+  and widen nothing — a folder is still only read after you pick it, and macOS still asks first.
+  They exist so the dialog says *why* instead of showing generic system text.
+- **Declining a folder no longer truncates the scan.** The directory enumerator had no
+  `errorHandler`, so the first "Don't Allow" ended the entire walk and the scan came back short with
+  no indication why. A refusal now drops that one subtree and the rest of the scan continues.
+
+### Changed
+- **Managed libraries are never scanned** — `.photoslibrary`, `.musiclibrary`, `.tvlibrary`,
+  `.fcpbundle` and friends, plus `~/Music/Music`, `~/Music/iTunes`, `~/Library` and the Trash. This
+  is a correctness rule rather than a permissions one: rewriting a file inside a managed library to
+  save space corrupts the database that owns it, and no permission grant makes that safe. Pointing
+  Sami *directly* at one is still honoured as a deliberate instruction. Loose files elsewhere under
+  `~/Music` are unaffected.
+- **The scan no longer descends into package internals** (`.skipsPackageDescendants`), so an `.app`
+  or a library bundle is treated as one opaque item rather than a folder of media.
+
+`~/Desktop`, `~/Documents`, and `~/Downloads` are still scanned — they are legitimate places to keep
+media worth optimizing. macOS asks, and Sami honours the answer either way.
+
 ## v1.4.0 (build 40)
 
 The support surface in Settings was decorative. Two rows rendered a chevron and swallowed every tap, and About had the wrong version typed into it.

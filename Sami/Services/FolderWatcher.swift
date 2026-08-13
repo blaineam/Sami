@@ -75,6 +75,14 @@ actor FolderWatcher {
         while let nextURL = enumerator.nextObject() as? URL {
             let isDir = (try? nextURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             if isDir {
+                // Same rule as the scan (see ProtectedLocations). Desktop/Documents/Downloads ARE
+                // watched — they're legitimate targets. What's refused is managed state: watching
+                // every folder inside the Apple Music library or ~/Library would burn descriptors
+                // on a database that Sami must never rewrite anyway.
+                if ProtectedLocations.shouldSkip(nextURL, scanRoot: url) {
+                    enumerator.skipDescendants()
+                    continue
+                }
                 installWatcher(for: nextURL)
             }
         }

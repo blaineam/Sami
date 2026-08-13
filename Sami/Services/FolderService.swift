@@ -237,7 +237,21 @@ actor FolderService {
                 .typeIdentifierKey,
                 .isDirectoryKey
             ],
-            options: [.skipsHiddenFiles]
+            // `.skipsPackageDescendants` keeps the walk out of .app / .photoslibrary / .fcpbundle
+            // internals — a package is one opaque thing, not a folder of media to optimize.
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            // A DENIED permission prompt must narrow the scan, never fail it. Scanning Home asks
+            // about Desktop / Documents / Downloads (see ProtectedLocations); answering "Don't
+            // Allow" to any of them surfaces here as a read error for that subtree. Returning
+            // `true` drops that branch and keeps walking everything else, so one refusal costs you
+            // that folder and nothing more. Without a handler the enumerator stops at the first
+            // refusal and the scan silently comes back short.
+            errorHandler: { url, error in
+                #if DEBUG
+                print("⏭️ FolderService: skipping \(url.path) — \(error.localizedDescription)")
+                #endif
+                return true
+            }
         )
 
         guard let directoryEnumerator = enumerator else {
@@ -250,9 +264,15 @@ actor FolderService {
         while let nextObject = directoryEnumerator.nextObject() {
             guard let fileURL = nextObject as? URL else { continue }
 
-            // Skip directories
+            // Skip directories — and REFUSE TO DESCEND into TCC-protected ones we weren't pointed
+            // at. `continue` alone still walks in, which is what made selecting the Home folder fire
+            // a permission prompt for Desktop, Documents, and the Apple Music library in turn.
+            // `skipDescendants()` means their contents are never listed, so no prompt is raised.
             let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey])
             if resourceValues?.isDirectory == true {
+                if ProtectedLocations.shouldSkip(fileURL, scanRoot: url) {
+                    directoryEnumerator.skipDescendants()
+                }
                 continue
             }
 
