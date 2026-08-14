@@ -85,11 +85,12 @@ comprimere foto,ottimizzare video,comprimi pdf,libera spazio,ridurre foto,pulizi
 Recupera gigabyte di spazio con l'ottimizzazione intelligente dei media. Confronta ogni modifica prima di applicarla. Automatizza con Shortcuts.
 
 ## whats_new
-Feedback e valutazioni che si aprono davvero.
+Permessi più chiari e una scansione che non si interrompe più a metà.
 
-- Risolto: "Feedback e assistenza" e "Ti piace Sami?" nelle Impostazioni mostravano una freccia ma non facevano nulla quando venivano toccate. Ora si aprono correttamente: puoi segnalare un problema, proporre una funzione, fare una domanda, inviare feedback sulle traduzioni o lasciare una valutazione.
-- Risolto: la schermata Info indicava "Versione 1.0.0" a prescindere dalla versione in uso. Ora mostra la versione reale, letta direttamente dall'app.
-- La schermata Info ha inoltre nuovi collegamenti diretti all'informativa sulla privacy e alla pagina di Sami.
+- Quando macOS chiede se Sami può leggere Scrivania, Documenti o Download, la richiesta spiega a cosa servono invece di un testo generico.
+- Rifiutare una cartella non interrompe più l’intera scansione. Sami salta solo quella cartella e prosegue.
+- Una cartella rifiutata non è più un vicolo cieco: Sami te lo comunica e offre l’accesso con un tocco se cambi idea.
+- Le librerie gestite restano intatte — Foto, Musica e Cestino. Ottimizzare file al loro interno può danneggiare la libreria.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

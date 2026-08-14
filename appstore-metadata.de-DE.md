@@ -85,11 +85,12 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-Feedback und Bewertungen, die sich jetzt wirklich öffnen.
+Klarere Berechtigungen — und ein Scan, der nicht mehr vorzeitig abbricht.
 
-- Behoben: „Feedback & Support" und „Gefällt dir Sami?" in den Einstellungen zeigten ein Chevron, taten beim Tippen aber nichts. Beides öffnet sich jetzt richtig – melde einen Fehler, schlage eine Funktion vor, stelle eine Frage, sende Feedback zur Übersetzung oder hinterlasse eine Bewertung.
-- Behoben: Unter „Über" stand immer „Version 1.0.0", egal welche Version du tatsächlich nutzt. Jetzt wird die echte Version direkt aus der App angezeigt.
-- „Über" hat außerdem direkte Links zur Datenschutzerklärung und zur Seite von Sami bekommen.
+- Wenn macOS fragt, ob Sami auf Schreibtisch, Dokumente oder Downloads zugreifen darf, erklärt der Dialog jetzt, wozu Sami sie braucht, statt generischen Systemtext zu zeigen.
+- Eine abgelehnte Freigabe bricht den Scan nicht mehr ab. Sami überspringt nur diesen Ordner und macht weiter.
+- Ein abgelehnter Ordner ist kein totes Ende mehr: Sami zeigt, dass er übersprungen wurde, und bietet mit einem Tipp Zugriff an — falls Sie es sich anders überlegen.
+- Verwaltete Bibliotheken bleiben unangetastet — Fotos, Musik und der Papierkorb. Dateien darin zu optimieren kann die Bibliothek beschädigen.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

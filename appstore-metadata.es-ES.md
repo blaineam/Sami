@@ -85,11 +85,12 @@ comprimir fotos,optimizar video,comprimir pdf,liberar espacio,reducir fotos,limp
 Recupera gigas de almacenamiento con optimización inteligente. Compara cada cambio antes de aplicarlo. Automatízalo con Shortcuts.
 
 ## whats_new
-Comentarios y valoraciones que ahora sí se abren.
+Permisos más claros y un análisis que ya no se corta a medias.
 
-- Corregido: «Comentarios y soporte» y «¿Te gusta Sami?» en Ajustes mostraban una flecha, pero no pasaba nada al tocarlas. Ahora se abren correctamente: informa de un error, sugiere una función, haz una consulta, envía comentarios sobre la traducción o deja una valoración.
-- Corregido: en «Información» aparecía siempre «Versión 1.0.0», independientemente de la versión que tuvieras instalada. Ahora muestra la versión real directamente desde la app.
-- «Información» también incluye ahora enlaces directos a la política de privacidad y a la página de Sami.
+- Cuando macOS pregunta si Sami puede leer el Escritorio, Documentos o Descargas, el aviso explica para qué los usa en lugar de un texto genérico.
+- Rechazar una carpeta ya no interrumpe todo el análisis. Sami omite solo esa carpeta y sigue.
+- Una carpeta rechazada no es un callejón sin salida: Sami te avisa y ofrece conceder acceso con un toque si cambias de idea.
+- Las bibliotecas gestionadas se dejan en paz: Fotos, Música y la Papelera. Optimizar archivos dentro de ellas puede corromper la biblioteca.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
