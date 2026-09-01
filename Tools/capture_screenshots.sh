@@ -51,6 +51,27 @@ cap() { # <sim> <subdir> <pipeline-key>
     cap_verify_statusbar "$shot" || { echo "  ✗ $2 $n-$s rejected — status bar leak" >&2; exit 1; }
     echo "  ✓ $2 $n-$s"
     i=$((i+1)); done
+  # Localized hero captures (CAP_LOCALES=big8) → <subdir>/raw/<locale>/ — the
+  # OS 27 creative-asset variants embed these so each locale's banner shows
+  # localized UI.
+  if [ "$2" = "iphone" ] && [ -n "$(cap_locales)" ]; then
+    for LOCALE in $(cap_locales); do
+      echo "  — locale $LOCALE"
+      mkdir -p "docs/appstore-screenshots/$2/raw/$LOCALE"
+      local li=1
+      for s in "${SCENES[@]}"; do printf -v n "%02d" "$li"
+        xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null; sleep 1
+        # shellcheck disable=SC2046
+        xcrun simctl launch "$udid" "$BUNDLE" -SamiScreenshotMode 1 -SamiScreenshotScene "$s" $(cap_locale_args "$LOCALE") >/dev/null \
+          || { echo "✗ launch failed: $2 $LOCALE $s" >&2; exit 1; }
+        sleep 6
+        tmp="${TMPDIR:-/tmp}/sami-shot-$$-$LOCALE-$n.png"
+        xcrun simctl io "$udid" screenshot "$tmp" || { echo "✗ screenshot failed: $2 $LOCALE $n-$s" >&2; exit 1; }
+        mv -f "$tmp" "docs/appstore-screenshots/$2/raw/$LOCALE/$n-$s.png"
+        echo "  ✓ $2 $LOCALE/$n-$s"
+        li=$((li+1)); done
+    done
+  fi
   # Mirror raws into the shared pipeline's scratch layout — update-screenshots.sh
   # (rocket shots) frames + uploads from screenshots/<device-key>/ per
   # .local-screenshots.conf. docs/appstore-screenshots/$2/raw/ stays canonical.
