@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.2 (build 43) — 2026-09-01
+
+Maintenance release: refreshed, fully localized App Store screenshots across all eight additional languages, and small under-the-hood refinements.
+
 ## v1.4.1 (build 42)
 
 Addresses the macOS App Review rejection of 1.4.0. Choosing the **Home folder** made Sami's scan

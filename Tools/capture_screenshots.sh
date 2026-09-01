@@ -54,7 +54,7 @@ cap() { # <sim> <subdir> <pipeline-key>
   # Localized hero captures (CAP_LOCALES=big8) → <subdir>/raw/<locale>/ — the
   # OS 27 creative-asset variants embed these so each locale's banner shows
   # localized UI.
-  if [ "$2" = "iphone" ] && [ -n "$(cap_locales)" ]; then
+  if { [ "$2" = "iphone" ] || [ "$2" = "ipad" ]; } && [ -n "$(cap_locales)" ]; then
     for LOCALE in $(cap_locales); do
       echo "  — locale $LOCALE"
       mkdir -p "docs/appstore-screenshots/$2/raw/$LOCALE"
@@ -77,6 +77,10 @@ cap() { # <sim> <subdir> <pipeline-key>
   # .local-screenshots.conf. docs/appstore-screenshots/$2/raw/ stays canonical.
   rm -rf "screenshots/$3"; mkdir -p "screenshots/$3"
   cp "docs/appstore-screenshots/$2/raw/"*.png "screenshots/$3/"
+  # Locale subdirs ride along so the shared pipeline frames + uploads them.
+  for locdir in "docs/appstore-screenshots/$2/raw/"*/; do
+    [ -d "$locdir" ] && cp -R "$locdir" "screenshots/$3/$(basename "$locdir")"
+  done
 }
 cap "$IPHONE" iphone iphone-6.9
 cap "$IPAD" ipad ipad-13

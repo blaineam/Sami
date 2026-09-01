@@ -83,12 +83,7 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-Clearer permissions, and a scan that no longer stops short.
-
-- When macOS asks whether Sami may read your Desktop, Documents, or Downloads, the prompt now explains what Sami does with them instead of showing generic text.
-- Declining a folder no longer cuts the whole scan short. Sami skips just that folder and keeps going.
-- A folder you declined is no longer a dead end: Sami tells you it was skipped and offers to grant access in one click, so you can change your mind later.
-- Sami now leaves managed libraries alone — your Photos and Music libraries, and the Trash. Optimizing files inside them can corrupt the library that owns them.
+Small fixes and refinements under the hood.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

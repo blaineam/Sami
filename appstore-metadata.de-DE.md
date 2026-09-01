@@ -85,12 +85,7 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-Klarere Berechtigungen — und ein Scan, der nicht mehr vorzeitig abbricht.
-
-- Wenn macOS fragt, ob Sami auf Schreibtisch, Dokumente oder Downloads zugreifen darf, erklärt der Dialog jetzt, wozu Sami sie braucht, statt generischen Systemtext zu zeigen.
-- Eine abgelehnte Freigabe bricht den Scan nicht mehr ab. Sami überspringt nur diesen Ordner und macht weiter.
-- Ein abgelehnter Ordner ist kein totes Ende mehr: Sami zeigt, dass er übersprungen wurde, und bietet mit einem Tipp Zugriff an — falls Sie es sich anders überlegen.
-- Verwaltete Bibliotheken bleiben unangetastet — Fotos, Musik und der Papierkorb. Dateien darin zu optimieren kann die Bibliothek beschädigen.
+Kleine Korrekturen und Verfeinerungen unter der Haube.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

@@ -85,12 +85,7 @@ comprimir foto,otimizar vídeo,comprimir pdf,liberar espaço,reduzir imagem,comp
 Recupere gigabytes com otimização inteligente de mídia. Veja cada mudança lado a lado antes de aplicar. Automatize com o Shortcuts.
 
 ## whats_new
-Permissões mais claras e uma análise que não para no meio do caminho.
-
-- Quando o macOS pergunta se o Sami pode ler a Área de Trabalho, Documentos ou Downloads, o aviso explica o motivo em vez de um texto genérico.
-- Recusar uma pasta não interrompe mais toda a análise. O Sami ignora só essa pasta e segue em frente.
-- Uma pasta recusada não é um beco sem saída: o Sami avisa e oferece conceder o acesso com um toque se você mudar de ideia.
-- Bibliotecas gerenciadas ficam de fora — Fotos, Música e a Lixeira. Otimizar arquivos dentro delas pode corromper a biblioteca.
+Pequenas correções e melhorias internas.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
