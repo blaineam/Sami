@@ -19,25 +19,34 @@ DD=.build-ios-shots
 PROJ=$(find . -name "Sami.xcodeproj" -maxdepth 3 | head -1)
 
 echo "• Building…"
+mkdir -p "$DD"
 xcodebuild -project "$PROJ" -scheme Sami -destination "generic/platform=iOS Simulator" \
-  -configuration Debug -derivedDataPath "$DD" -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO build >/dev/null
+  -configuration Debug -derivedDataPath "$DD" -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO build \
+  >"$DD/build.log" 2>&1 || { echo "✗ build failed — tail of $DD/build.log:" >&2; tail -40 "$DD/build.log" >&2; exit 1; }
 APP="$DD/Build/Products/Debug-iphonesimulator/Sami.app"
+[ -d "$APP" ] || { echo "✗ build produced no .app at $APP" >&2; exit 1; }
 
 cap() { # <sim> <subdir>
   local udid; udid=$(xcrun simctl list devices available | grep -F "$1 (" | head -1 | grep -oE '[0-9A-F-]{36}')
-  [ -z "$udid" ] && { echo "  ✗ no sim: $1"; return; }
+  [ -z "$udid" ] && { echo "✗ no sim: $1" >&2; exit 1; }
   xcrun simctl boot "$udid" 2>/dev/null; xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
   cap_clean_statusbar "$udid"
-  xcrun simctl install "$udid" "$APP"
+  xcrun simctl install "$udid" "$APP" || { echo "✗ install failed on $1" >&2; exit 1; }
   mkdir -p "docs/appstore-screenshots/$2/raw"
   local i=1
   for s in "${SCENES[@]}"; do printf -v n "%02d" "$i"
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null; sleep 1
-    xcrun simctl launch "$udid" "$BUNDLE" -SamiScreenshotMode 1 -SamiScreenshotScene "$s" >/dev/null 2>&1
+    xcrun simctl launch "$udid" "$BUNDLE" -SamiScreenshotMode 1 -SamiScreenshotScene "$s" >/dev/null \
+      || { echo "✗ launch failed: $2 $s" >&2; exit 1; }
     sleep 6
+    # Capture via TMPDIR, then move: simctl's writer may lack rights inside
+    # ~/Documents (TCC/sandbox) even when this shell has them.
     shot="docs/appstore-screenshots/$2/raw/$n-$s.png"
-    xcrun simctl io "$udid" screenshot "$shot" 2>/dev/null \
-      && { cap_verify_statusbar "$shot" || { echo "  ✗ $2 $n-$s rejected — status bar leak" >&2; exit 1; }; echo "  ✓ $2 $n-$s"; }
+    tmp="${TMPDIR:-/tmp}/sami-shot-$$-$n-$s.png"
+    xcrun simctl io "$udid" screenshot "$tmp" || { echo "✗ screenshot failed: $2 $n-$s" >&2; exit 1; }
+    mv -f "$tmp" "$shot"
+    cap_verify_statusbar "$shot" || { echo "  ✗ $2 $n-$s rejected — status bar leak" >&2; exit 1; }
+    echo "  ✓ $2 $n-$s"
     i=$((i+1)); done
 }
 cap "$IPHONE" iphone

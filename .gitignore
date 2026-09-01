@@ -6,3 +6,7 @@ build/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+.build-ios-shots/
+
+# Rendered creative assets (regenerate: rocket assets Sami --generate)
+appstore-creative/**/*.png
