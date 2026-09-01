@@ -10,3 +10,7 @@ xcuserdata/
 
 # Rendered creative assets (regenerate: rocket assets Sami --generate)
 appstore-creative/**/*.png
+
+# Screenshot-pipeline scratch (update-screenshots.sh raws + framed output;
+# canonical copies live in docs/appstore-screenshots/)
+screenshots/

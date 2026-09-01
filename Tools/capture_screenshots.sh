@@ -15,7 +15,10 @@ BUNDLE=com.blainemiller.Sami
 IPHONE="${IPHONE_SIM:-iPhone 17 Pro Max}"
 IPAD="${IPAD_SIM:-iPad Pro 13-inch (M5)}"
 SCENES=(welcome tasks)
-DD=.build-ios-shots
+# DerivedData OUTSIDE the iCloud-synced tree: in-repo DerivedData grows " 2"
+# conflict-copy .swift files inside SourcePackages checkouts, which SwiftPM
+# then compiles → redeclaration errors. (Same pattern as Tilebreak's /tmp DD.)
+DD="${TMPDIR:-/tmp}/sami-shots-dd"
 PROJ=$(find . -name "Sami.xcodeproj" -maxdepth 3 | head -1)
 
 echo "• Building…"
@@ -26,7 +29,7 @@ xcodebuild -project "$PROJ" -scheme Sami -destination "generic/platform=iOS Simu
 APP="$DD/Build/Products/Debug-iphonesimulator/Sami.app"
 [ -d "$APP" ] || { echo "✗ build produced no .app at $APP" >&2; exit 1; }
 
-cap() { # <sim> <subdir>
+cap() { # <sim> <subdir> <pipeline-key>
   local udid; udid=$(xcrun simctl list devices available | grep -F "$1 (" | head -1 | grep -oE '[0-9A-F-]{36}')
   [ -z "$udid" ] && { echo "✗ no sim: $1" >&2; exit 1; }
   xcrun simctl boot "$udid" 2>/dev/null; xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
@@ -48,7 +51,12 @@ cap() { # <sim> <subdir>
     cap_verify_statusbar "$shot" || { echo "  ✗ $2 $n-$s rejected — status bar leak" >&2; exit 1; }
     echo "  ✓ $2 $n-$s"
     i=$((i+1)); done
+  # Mirror raws into the shared pipeline's scratch layout — update-screenshots.sh
+  # (rocket shots) frames + uploads from screenshots/<device-key>/ per
+  # .local-screenshots.conf. docs/appstore-screenshots/$2/raw/ stays canonical.
+  rm -rf "screenshots/$3"; mkdir -p "screenshots/$3"
+  cp "docs/appstore-screenshots/$2/raw/"*.png "screenshots/$3/"
 }
-cap "$IPHONE" iphone
-cap "$IPAD" ipad
-echo "• Frame: monkr render docs/appstore-screenshots/Sami-{iphone,ipad}.monkr --screenshots <raw/*> --out <dir> --save"
+cap "$IPHONE" iphone iphone-6.9
+cap "$IPAD" ipad ipad-13
+echo "• Frame + upload: rocket shots Sami — or manually: monkr render docs/appstore-screenshots/Sami-{iphone,ipad}.monkr --screenshots <raw/*> --out <dir> --save"
