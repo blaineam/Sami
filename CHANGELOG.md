@@ -1,8 +1,14 @@
 # Changelog
 
-## v1.4.2 (build 43) — 2026-09-01
+## v1.4.2 (build 55) — 2026-09-01
 
 Maintenance release: refreshed, fully localized App Store screenshots across all eight additional languages, and small under-the-hood refinements.
+
+### Changed
+- **The Mac build is now Apple-silicon-only.** The Intel (x86_64) slice is gone, as Apple's
+  September 2026 Mac App Store notice allows for apps that require macOS 13 or later (Sami requires
+  macOS 26, and macOS 27 runs only on Apple silicon). Nothing changes for the iPhone, iPad, or Watch
+  builds.
 
 ## v1.4.1 (build 42)
 
