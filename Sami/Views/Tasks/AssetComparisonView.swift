@@ -956,5 +956,5 @@ struct AssetComparisonView: View {
 }
 
 #Preview {
-    Text("Preview requires Photos asset")
+    Text(verbatim: "Preview requires Photos asset")
 }

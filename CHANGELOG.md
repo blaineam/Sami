@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **The folder-permission and settings text is no longer English-only.** Ten strings
+  reached the screen without ever reaching the catalog, so every language saw the
+  English: the four Settings section headers, and the whole folder-access path —
+  the macOS panel that asks for a folder, and the "some folders were skipped"
+  warning that explains a short scan. That warning matters most in the languages
+  that could not read it. All ten are translated into the Big 8 now.
+- **Siri understands Sami's shortcuts in eight more languages.** The App Shortcut
+  phrases ("Run Sami task", "Shrink files with Sami") had no `AppShortcuts.xcstrings`
+  at all, so the only way to invoke them by voice was in English. All five phrases
+  are translated, each keeping the app-name token Siri substitutes.
+- Four `#Preview` strings are no longer marked for translation. They exist only
+  inside Xcode previews and never ship, but they were being harvested as
+  translatable work.
+
 ## v1.4.3 — 2026-09-07
 
 A localization fix: the scan counter was broken in Japanese and Korean, and printed an English noun everywhere else.

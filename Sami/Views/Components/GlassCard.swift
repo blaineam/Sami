@@ -545,7 +545,7 @@ private struct ActivityRow: View {
 
 #Preview("Glass Card") {
     GlassCard {
-        Text("Hello, Liquid Glass!")
+        Text(verbatim: "Hello, Liquid Glass!")
     }
     .padding()
 }

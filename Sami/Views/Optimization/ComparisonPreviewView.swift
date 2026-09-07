@@ -778,5 +778,5 @@ struct SizeIndicator: View {
 // MARK: - Preview
 
 #Preview {
-    Text("ComparisonPreviewView requires a real MediaAsset")
+    Text(verbatim: "ComparisonPreviewView requires a real MediaAsset")
 }

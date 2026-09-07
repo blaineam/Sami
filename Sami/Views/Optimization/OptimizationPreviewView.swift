@@ -565,5 +565,5 @@ extension TimeInterval {
 
 #Preview {
     // Preview requires a real PHAsset, so this is a placeholder
-    Text("OptimizationPreviewView requires a real MediaAsset")
+    Text(verbatim: "OptimizationPreviewView requires a real MediaAsset")
 }
