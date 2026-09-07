@@ -91,7 +91,13 @@ struct TaskPreviewView: View {
                             .controlSize(.large)
                         Text("Scanning...")
                             .font(.headline)
-                        Text("\(scanCount) matching \(isFolderTask ? "files" : "assets") found")
+                        // "files"/"assets" is a noun, not a value: passing it as
+                        // an argument printed an English word in every other
+                        // language, and forced ja/ko to reorder the two bare
+                        // placeholders — which swapped which one read the count.
+                        Text(isFolderTask
+                             ? "\(scanCount) matching files found"
+                             : "\(scanCount) matching assets found")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -183,7 +189,8 @@ struct TaskPreviewView: View {
     private var headerRow: some View {
         VStack(spacing: 8) {
             HStack {
-                Label("\(totalCount) \(isFolderTask ? "files" : "assets")", systemImage: "photo.stack")
+                Label(isFolderTask ? "\(totalCount) files" : "\(totalCount) assets",
+                      systemImage: "photo.stack")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
 

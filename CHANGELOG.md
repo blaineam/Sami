@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **The scan counter no longer reads its own count as text in Japanese and Korean.**
+  "%lld matching %@ found" was given a number and then an English noun — "files"
+  or "assets" — chosen in code. Two problems came out of that. Every language
+  printed the English noun, because a value passed in is a value, not something
+  a translator ever sees; German read "%lld passende files gefunden". And
+  Japanese and Korean, which put the noun before the count, had to move the two
+  placeholders — but unnumbered placeholders are filled in the order they appear,
+  so moving them handed the count to the slot expecting text. That line
+  dereferenced an integer as an object every time a scan ran in either language.
+  The sentence is now written once for files and once for assets, each taking
+  only the number, and translated into all eight languages — so the noun is
+  finally translated too, and there is no second placeholder left to misorder.
+  The header count beside it ("%lld files" / "%lld assets") had the same English
+  noun passed in and is fixed the same way.
+
 ## v1.4.2 (build 55) — 2026-09-01
 
 Maintenance release: refreshed, fully localized App Store screenshots across all eight additional languages, and small under-the-hood refinements.
