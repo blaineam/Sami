@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.4.3 — 2026-09-07
+
+A localization fix: the scan counter was broken in Japanese and Korean, and printed an English noun everywhere else.
 
 ### Fixed
 - **The scan counter no longer reads its own count as text in Japanese and Korean.**

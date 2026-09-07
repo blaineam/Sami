@@ -83,7 +83,7 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-Small fixes and refinements under the hood.
+Fixed the count shown while a scan is running. In Japanese and Korean it could display the wrong thing entirely, and in every language it said "files" and "assets" in English. Both are correct now, in all nine languages.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
