@@ -1,6 +1,9 @@
 import Foundation
-import LatheCore
-import LatheImage
+// The umbrella re-exports every media-processing module, so one import covers
+// image, video, document and audio. It deliberately excludes the network-ingest
+// module, which is what makes it safe to link in an App Store target — so
+// importing the umbrella here cannot pull that in by accident.
+import Lathe
 
 /// WebP encoding, which ImageIO cannot do.
 ///
