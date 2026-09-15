@@ -79,10 +79,12 @@ final class BackgroundTaskService: Sendable {
             let (data, _) = try await photosService.requestImageData(for: asset.phAsset)
 
             // Optimize
+            // Coerced, because this replaces an asset in the photo library
+            // rather than writing a file: see `forPhotosLibrary`.
             let optimizedData = try await imageOptimizer.optimizeImage(
                 data: data,
                 sourceType: asset.resourceType,
-                settings: settings
+                settings: settings.forPhotosLibrary
             )
 
             // Replace in Photos library

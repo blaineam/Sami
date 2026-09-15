@@ -2,6 +2,7 @@ import Foundation
 import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
+import Lathe
 import os
 
 #if canImport(UIKit)
@@ -19,23 +20,147 @@ actor ImageOptimizer {
 
     // MARK: - Main Optimization Entry Point
 
-    /// Optimize image data based on source type and settings
+    /// Bytes, and what they actually are.
+    ///
+    /// The format has to travel with the data. Every still path used to write
+    /// HEIF no matter what was asked for, so callers could hardcode `.heic` —
+    /// or, in a couple of places, leave the source's `.jpg` on a file that was
+    /// now HEIF. Once the format is a real choice, a caller that renames by
+    /// guesswork produces a mislabelled file.
+    struct Output: Sendable {
+        let data: Data
+
+        /// What to call the file. Not always derivable from a chosen format:
+        /// the PNG path picks its own container per image — animation and
+        /// alpha keep PNG, everything else becomes HEIF — and GIF stays GIF.
+        let fileExtension: String
+
+        /// The chosen format, when one was honoured. Nil when the path
+        /// decided for itself.
+        let format: OutputFormat?
+
+        init(data: Data, format: OutputFormat) {
+            self.data = data
+            self.fileExtension = format.fileExtension
+            self.format = format
+        }
+
+        init(data: Data, fileExtension: String) {
+            self.data = data
+            self.fileExtension = fileExtension
+            self.format = nil
+        }
+    }
+
+    /// Optimize image data based on source type and settings.
+    ///
+    /// Returns bytes only, for callers that hand them straight to a preview or
+    /// to the Photos library and never name a file. Anything writing to disk
+    /// wants ``optimize(data:sourceType:settings:)`` instead.
     func optimizeImage(
         data: Data,
         sourceType: MediaResourceType,
         settings: OptimizationSettings
     ) async throws -> Data {
+        try await optimize(data: data, sourceType: sourceType, settings: settings).data
+    }
+
+    /// Optimize image data, reporting the format that came out.
+    func optimize(
+        data: Data,
+        sourceType: MediaResourceType,
+        settings: OptimizationSettings
+    ) async throws -> Output {
         switch sourceType {
         case .raw:
-            return try await convertRAWToHEIF(data: data, settings: settings)
+            return try await encodeStill(
+                data: data, quality: settings.rawOutputFormat.quality, settings: settings,
+                fallback: { try await self.convertRAWToHEIF(data: data, settings: settings) })
         case .jpeg:
-            return try optimizeJPEG(data: data, quality: settings.imageQuality)
+            return try await encodeStill(
+                data: data, quality: settings.imageQuality, settings: settings,
+                fallback: { try self.optimizeJPEG(data: data, quality: settings.imageQuality) })
         case .png:
-            return try await optimizePNG(data: data, settings: settings)
+            // Alpha and animation both have to survive, and neither WebP (this
+            // build encodes stills only) nor the HEIF path can promise that —
+            // so PNG keeps its own pipeline, which already chooses per image
+            // and now says which way it went.
+            return try await optimizePNGReporting(data: data, settings: settings)
         case .gif:
-            return try optimizeGIF(data: data, settings: settings)
+            return Output(
+                data: try optimizeGIF(data: data, settings: settings), fileExtension: "gif")
         default:
             throw ImageOptimizerError.unsupportedFormat
+        }
+    }
+
+    /// Writes a single still in the configured format.
+    ///
+    /// `fallback` is the format-agnostic HEIF path that was here before, used
+    /// whenever the chosen format is a HEIF flavour or cannot be produced on
+    /// this system. An unavailable format degrades to HEIF rather than
+    /// failing: the person asked for a smaller file, not for an error.
+    private func encodeStill(
+        data: Data,
+        quality: Double,
+        settings: OptimizationSettings,
+        fallback: () async throws -> Data
+    ) async throws -> Output {
+        let format = settings.rawOutputFormat
+        guard format.isAvailable else {
+            return Output(data: try await fallback(), format: .heifMax)
+        }
+
+        switch format {
+        case .heifMax, .heifHigh:
+            return Output(data: try await fallback(), format: format)
+        case .webp:
+            // Lathe's vendored encoder, because ImageIO has no WebP encoder at
+            // all — this is the one still format Apple's frameworks cannot
+            // write. Metadata does not survive it; see LatheWebP.
+            return Output(
+                data: try await LatheWebP.encode(data: data, quality: quality),
+                format: .webp)
+        case .jpeg, .avif:
+            return Output(
+                data: try reencode(data: data, as: format, quality: quality),
+                format: format)
+        }
+    }
+
+    /// An ImageIO re-encode into a named type, preserving what metadata the
+    /// destination will take.
+    private func reencode(data: Data, as format: OutputFormat, quality: Double) throws -> Data {
+        try autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw ImageOptimizerError.loadFailed
+            }
+
+            // Asked of Lathe rather than spelled out here, because AVIF has no
+            // UTType constant in any SDK and can only be named by its raw
+            // identifier.
+            guard let identifier = EncodeSupport.shared.destinationTypeIdentifier(for: format.latheFormat) else {
+                throw ImageOptimizerError.destinationCreationFailed
+            }
+
+            let outputData = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                outputData as CFMutableData, identifier as CFString, 1, nil
+            ) else {
+                throw ImageOptimizerError.destinationCreationFailed
+            }
+
+            var options: [CFString: Any] = [
+                kCGImageDestinationLossyCompressionQuality: quality
+            ]
+            mergeSourceMetadata(from: source, into: &options)
+            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+
+            guard CGImageDestinationFinalize(destination) else {
+                throw ImageOptimizerError.finalizeFailed
+            }
+            return outputData as Data
         }
     }
 
@@ -172,6 +297,13 @@ actor ImageOptimizer {
 
     /// Optimize PNG with lossy compression while preserving animation
     func optimizePNG(data: Data, settings: OptimizationSettings) async throws -> Data {
+        try await optimizePNGReporting(data: data, settings: settings).data
+    }
+
+    /// The PNG pipeline, saying which container it settled on.
+    private func optimizePNGReporting(
+        data: Data, settings: OptimizationSettings
+    ) async throws -> Output {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
             throw ImageOptimizerError.loadFailed
         }
@@ -181,7 +313,10 @@ actor ImageOptimizer {
         // Animated PNG path is async because it may yield between frames — let it
         // handle its own autoreleasepool granularity.
         if frameCount > 1 {
-            return try await optimizeAnimatedPNG(source: source, frameCount: frameCount, quality: settings.imageQuality)
+            return Output(
+                data: try await optimizeAnimatedPNG(
+                    source: source, frameCount: frameCount, quality: settings.imageQuality),
+                fileExtension: "png")
         }
 
         // Single-frame path is entirely synchronous CoreImage work — wrap it so the
@@ -193,7 +328,9 @@ actor ImageOptimizer {
 
             let hasAlpha = cgImage.alphaInfo != .none && cgImage.alphaInfo != .noneSkipLast && cgImage.alphaInfo != .noneSkipFirst
             if hasAlpha {
-                return try optimizePNGWithPalette(source: source, cgImage: cgImage)
+                return Output(
+                    data: try optimizePNGWithPalette(source: source, cgImage: cgImage),
+                    fileExtension: "png")
             }
 
             let outputData = NSMutableData()
@@ -215,7 +352,7 @@ actor ImageOptimizer {
             guard CGImageDestinationFinalize(destination) else {
                 throw ImageOptimizerError.finalizeFailed
             }
-            return outputData as Data
+            return Output(data: outputData as Data, format: .heifMax)
         }
     }
 

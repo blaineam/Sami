@@ -403,15 +403,26 @@ struct QuickTaskView: View {
                 if ["jpg", "jpeg", "png", "heic", "heif"].contains(pathExtension) {
                     let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
                     let resourceType: MediaResourceType = pathExtension == "png" ? .png : .jpeg
-                    let optimizedData = try await imageOptimizer.optimizeImage(
+                    let optimized = try await imageOptimizer.optimize(
                         data: data,
                         sourceType: resourceType,
                         settings: settings
                     )
+                    let optimizedData = optimized.data
 
                     // Only write if smaller than original
                     if optimizedData.count < originalSize {
-                        try optimizedData.write(to: fileURL)
+                        // The bytes are rarely the source's format any more —
+                        // a JPEG optimized to HEIF kept a .jpg name before
+                        // this, which every other program then believed.
+                        let outURL = fileURL.pathExtension.lowercased() == optimized.fileExtension
+                            ? fileURL
+                            : fileURL.deletingPathExtension()
+                                .appendingPathExtension(optimized.fileExtension)
+                        try optimizedData.write(to: outURL)
+                        if outURL != fileURL {
+                            try? FileManager.default.removeItem(at: fileURL)
+                        }
                     } else {
                         #if DEBUG
                         print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")

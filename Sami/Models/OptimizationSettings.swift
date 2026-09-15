@@ -1,4 +1,5 @@
 import Foundation
+import Lathe
 
 /// User-configurable optimization settings
 struct OptimizationSettings: Codable, Equatable, Sendable {
@@ -234,10 +235,17 @@ enum TimeWindow: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 // MARK: - Output Format
+
+/// What a still image is written as.
+///
+/// Raw values are persisted, so they are never renamed — a stored task would
+/// stop decoding. New cases append.
 enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable {
     case heifMax = "HEIF MAX"
     case heifHigh = "HEIF High"
     case jpeg = "JPEG"
+    case webp = "WebP"
+    case avif = "AVIF"
 
     var id: String { rawValue }
 
@@ -246,6 +254,8 @@ enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable {
         case .heifMax: return 0.95
         case .heifHigh: return 0.85
         case .jpeg: return 0.85
+        case .webp: return 0.85
+        case .avif: return 0.85
         }
     }
 
@@ -254,7 +264,90 @@ enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable {
         case .heifMax: return "Highest quality HEIF (recommended for RAW)"
         case .heifHigh: return "High quality HEIF with better compression"
         case .jpeg: return "Compatible JPEG format"
+        case .webp: return "Readable outside Apple software — no EXIF survives"
+        case .avif: return "Smallest of the open formats, newer support"
         }
+    }
+
+    nonisolated var icon: String {
+        switch self {
+        case .heifMax, .heifHigh: return "photo"
+        case .jpeg: return "photo.on.rectangle"
+        case .webp: return "globe"
+        case .avif: return "sparkles"
+        }
+    }
+
+    /// The extension a file of this format gets.
+    ///
+    /// Load-bearing rather than cosmetic: the optimizer's output is bytes, and
+    /// every caller that writes them to disk has to rename the file to match.
+    /// Before this existed everything was written with a `.heic` extension —
+    /// or worse, left with the source's `.jpg` — whatever the bytes actually
+    /// were.
+    nonisolated var fileExtension: String {
+        switch self {
+        case .heifMax, .heifHigh: return "heic"
+        case .jpeg: return "jpg"
+        case .webp: return "webp"
+        case .avif: return "avif"
+        }
+    }
+
+    /// The Lathe format this corresponds to, which is what answers whether the
+    /// running system can actually write it.
+    nonisolated var latheFormat: ImageFormat {
+        switch self {
+        case .heifMax, .heifHigh: return .heic
+        case .jpeg: return .jpeg
+        case .webp: return .webp
+        case .avif: return .avif
+        }
+    }
+
+    /// Whether this system can produce the format, asked rather than assumed.
+    ///
+    /// AVIF is the reason this is a runtime question: it has no UTType
+    /// constant in any SDK and no documented availability, so the only honest
+    /// answer comes from attempting an encode. WebP is written by Lathe's own
+    /// vendored encoder, not ImageIO, and is available whenever that is linked.
+    nonisolated var isAvailable: Bool {
+        EncodeSupport.shared.canEncode(latheFormat)
+    }
+
+    /// The formats worth offering on this system. A format that would fail at
+    /// encode time is not an option, it is a trap.
+    nonisolated static var availableCases: [OutputFormat] {
+        allCases.filter(\.isAvailable)
+    }
+
+    /// Whether a Photos library asset may be replaced with this format.
+    ///
+    /// Photos stores what it is given, and the rest of the system then has to
+    /// read it back — previews, iCloud sync, sharing, other apps. HEIF and
+    /// JPEG are what that path is built on. Writing WebP or AVIF into a photo
+    /// library is a good way to produce an asset that looks broken everywhere
+    /// except the app that made it, so those stay on the file-based paths.
+    nonisolated var suitableForPhotosLibrary: Bool {
+        switch self {
+        case .heifMax, .heifHigh, .jpeg: return true
+        case .webp, .avif: return false
+        }
+    }
+}
+
+extension OptimizationSettings {
+    /// These settings, made safe for writing back into a photo library.
+    ///
+    /// A photo library is read by everything on the system — previews, iCloud,
+    /// sharing, other apps — so an asset written in a format only this app
+    /// handles looks broken everywhere else. WebP and AVIF are for files
+    /// leaving the Apple ecosystem, not for replacing library assets in place.
+    nonisolated var forPhotosLibrary: OptimizationSettings {
+        guard !rawOutputFormat.suitableForPhotosLibrary else { return self }
+        var copy = self
+        copy.rawOutputFormat = .heifMax
+        return copy
     }
 }
 

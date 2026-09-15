@@ -1249,8 +1249,10 @@ struct TaskListView: View {
                 )
             }
 
+            // Coerced, because this replaces an asset in the photo library
+            // rather than writing a file: see `forPhotosLibrary`.
             let optimizedData = try await imageOptimizer.optimizeImage(
-                data: data, sourceType: asset.resourceType, settings: settings
+                data: data, sourceType: asset.resourceType, settings: settings.forPhotosLibrary
             )
 
             // Only replace if optimized version is smaller

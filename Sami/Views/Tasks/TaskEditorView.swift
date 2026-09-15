@@ -580,9 +580,29 @@ struct TaskEditorView: View {
                         isExpanded: $expandedImageAdvanced
                     ) {
                         VStack(alignment: .leading, spacing: 12) {
-                            Picker("RAW Output Format", selection: $rawOutputFormat) {
-                                ForEach(OutputFormat.allCases) { format in
-                                    Text(format.rawValue).tag(format)
+                            // Only what this system can actually write. AVIF
+                            // in particular is a runtime question — no SDK
+                            // declares when its encoder arrived — so offering
+                            // it unconditionally would be offering a trap.
+                            Picker("Image Format", selection: $rawOutputFormat) {
+                                ForEach(OutputFormat.availableCases) { format in
+                                    Label(format.rawValue, systemImage: format.icon).tag(format)
+                                }
+                            }
+
+                            Text(rawOutputFormat.description)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if !rawOutputFormat.suitableForPhotosLibrary {
+                                Label {
+                                    Text("Photos library items stay HEIF — a library asset in this format would not display correctly elsewhere. Files on disk get \(rawOutputFormat.rawValue).")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                } icon: {
+                                    Image(systemName: "photo.badge.exclamationmark")
+                                        .foregroundStyle(.orange)
                                 }
                             }
                         }

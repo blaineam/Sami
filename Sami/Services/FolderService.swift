@@ -497,11 +497,12 @@ actor FolderService {
             // pressure, so the file's raw payload doesn't count against our dirty
             // memory footprint — critical on iOS where there's no swap to fall back on.
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            let optimizedData = try await imageOptimizer.optimizeImage(
+            let optimized = try await imageOptimizer.optimize(
                 data: data,
                 sourceType: fileAsset.resourceType,
                 settings: settings
             )
+            let optimizedData = optimized.data
 
             // Only proceed if optimized version is smaller
             guard Int64(optimizedData.count) < originalSize else {
@@ -519,7 +520,10 @@ actor FolderService {
                 )
             }
 
-            let newURL = url.deletingPathExtension().appendingPathExtension("heic")
+            // Named for what the bytes are, not for what this path used to
+            // always produce.
+            let newURL = url.deletingPathExtension()
+                .appendingPathExtension(optimized.fileExtension)
             try Self.atomicReplace(at: url, finalURL: newURL, writing: optimizedData)
             optimizedURL = newURL
             optimizedType = .heif

@@ -130,17 +130,20 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
 
         switch ext {
         case "jpg", "jpeg":
-            let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .jpeg, settings: settings)
-            return (out, "\(outBase) (optimized).jpg")
+            // Named from the result rather than the source: these returned a
+            // .jpg holding HEIF bytes before, which Shortcuts then handed on.
+            let out = try await ImageOptimizer().optimize(data: data, sourceType: .jpeg, settings: settings)
+            return (out.data, "\(outBase) (optimized).\(out.fileExtension)")
         case "png":
-            let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .png, settings: settings)
-            return (out, "\(outBase) (optimized).png")
+            let out = try await ImageOptimizer().optimize(data: data, sourceType: .png, settings: settings)
+            return (out.data, "\(outBase) (optimized).\(out.fileExtension)")
         case "gif":
+            // GIF keeps its own container — the optimizer re-encodes it as GIF.
             let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .gif, settings: settings)
             return (out, "\(outBase) (optimized).gif")
         case _ where Self.rawExtensions.contains(ext):
-            let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .raw, settings: settings)
-            return (out, "\(outBase) (optimized).heic")
+            let out = try await ImageOptimizer().optimize(data: data, sourceType: .raw, settings: settings)
+            return (out.data, "\(outBase) (optimized).\(out.fileExtension)")
         case "pdf":
             let out = try await PDFOptimizer().optimizePDF(data: data, quality: settings.pdfImageQuality)
             return (out, "\(outBase) (optimized).pdf")
