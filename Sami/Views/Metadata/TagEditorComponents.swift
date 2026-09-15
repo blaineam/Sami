@@ -386,7 +386,14 @@ struct WriteOptionsSheet: View {
                 Text("Change the original files").tag(true)
                 Text("Write copies to another folder").tag(false)
             }
+            // A radio group is macOS-only. Inline is the closest thing on a
+            // phone: both show the options and the choice at once, which is
+            // the point — this decides whether files are overwritten.
+            #if os(macOS)
             .pickerStyle(.radioGroup)
+            #else
+            .pickerStyle(.inline)
+            #endif
             .labelsHidden()
 
             if !overwriteOriginals {

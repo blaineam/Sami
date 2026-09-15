@@ -38,6 +38,11 @@ struct TagEditorView: View {
     private static let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16)]
 
     var body: some View {
+        // Two panes on a Mac, one on a phone. `HSplitView` is macOS-only, and
+        // so is the arrangement: a 300pt inspector beside a grid does not fit
+        // a phone at all, so iOS gets the grid and brings the inspector up
+        // over it for whatever is selected.
+        #if os(macOS)
         HSplitView {
             grid
                 .frame(minWidth: 420, idealWidth: 620)
@@ -64,6 +69,44 @@ struct TagEditorView: View {
         .sheet(isPresented: $showingWrite) {
             WriteOptionsSheet(batch: batch, settings: appState.settings)
         }
+        #else
+        grid
+            .toolbar { toolbarContent }
+            .navigationTitle("Tag Editor")
+            .fileImporter(
+                isPresented: $isImportingFiles,
+                allowedContentTypes: Self.taggableTypes,
+                allowsMultipleSelection: true
+            ) { result in
+                guard case .success(let urls) = result else { return }
+                Task { await batch.add(urls) }
+            }
+            .fileImporter(
+                isPresented: $isImportingTagSource,
+                allowedContentTypes: Self.taggableTypes
+            ) { result in
+                guard case .success(let url) = result else { return }
+                Task { await batch.importTags(from: url) }
+            }
+            .sheet(isPresented: $showingWrite) {
+                WriteOptionsSheet(batch: batch, settings: appState.settings)
+            }
+            .sheet(isPresented: Binding(
+                get: { !batch.selection.isEmpty },
+                set: { if !$0 { batch.selection.removeAll() } }
+            )) {
+                NavigationStack {
+                    inspector
+                        .navigationTitle("Tags")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { batch.selection.removeAll() }
+                            }
+                        }
+                }
+            }
+        #endif
     }
 
     // MARK: - Toolbar
@@ -163,7 +206,9 @@ struct TagEditorView: View {
             Button("Select") {
                 batch.selection = Set(group.items.map(\.id))
             }
-            .buttonStyle(.link)
+            // `.link` is macOS-only; `.borderless` reads the same on both and
+            // is the one style that exists everywhere.
+            .buttonStyle(.borderless)
             .font(.caption)
         }
         .padding(.horizontal)
