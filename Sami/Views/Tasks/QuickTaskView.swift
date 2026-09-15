@@ -31,12 +31,24 @@ struct QuickTaskView: View {
     @State private var mode: QuickMode = .optimize
     @State private var frameCount: Double = 12
     @State private var extracted: [URL] = []
+    @State private var audioFormat: AudioConversion.Format = .aac
+    @State private var audioFidelity: AudioConversion.Fidelity = .high
 
     /// What the quick task is going to do.
     enum QuickMode: String, CaseIterable, Identifiable {
         case optimize
         case frames
         case audio
+        /// Format-to-format audio conversion.
+        ///
+        /// Separate from ``audio`` rather than a setting on it, because the two
+        /// answer different questions and accept different inputs. Extraction
+        /// takes a *video* and gives back its soundtrack unchanged in kind;
+        /// conversion takes anything with sound in it — an audio file included
+        /// — and gives back a chosen format at a chosen bitrate. Folding them
+        /// together would mean a mode whose file list changes meaning depending
+        /// on a picker further down the sheet.
+        case convertAudio
 
         var id: String { rawValue }
 
@@ -44,7 +56,8 @@ struct QuickTaskView: View {
             switch self {
             case .optimize: return "Optimize"
             case .frames: return "Frames"
-            case .audio: return "Audio"
+            case .audio: return "Extract"
+            case .convertAudio: return "Convert"
             }
         }
 
@@ -53,6 +66,7 @@ struct QuickTaskView: View {
             case .optimize: return "Optimize"
             case .frames: return "Extract Frames"
             case .audio: return "Extract Audio"
+            case .convertAudio: return "Convert Audio"
             }
         }
     }
@@ -61,6 +75,39 @@ struct QuickTaskView: View {
     private var videoFiles: [URL] {
         appState.temporaryFiles.filter {
             ["mov", "mp4", "m4v", "webm", "mkv", "avi"].contains($0.pathExtension.lowercased())
+        }
+    }
+
+    /// Files that are already sound rather than pictures.
+    ///
+    /// By extension, like every other test in this view, and for the same
+    /// reason: the sheet is drawn before anything has been opened, and asking
+    /// AVFoundation what each dropped file really contains would mean a picker
+    /// that appears a moment after the files do. ``AudioConversion/convert``
+    /// asks the file properly before it does any work, so a `.m4a` that turns
+    /// out to be empty is refused there rather than mis-sorted here.
+    private var audioFiles: [URL] {
+        appState.temporaryFiles.filter {
+            ["mp3", "m4a", "m4b", "aac", "wav", "aiff", "aif", "caf", "flac",
+             "ogg", "opus", "wma", "alac"].contains($0.pathExtension.lowercased())
+        }
+    }
+
+    /// Everything a conversion could take: a video's soundtrack counts.
+    private var convertibleFiles: [URL] { videoFiles + audioFiles }
+
+    /// The modes that make sense for what was actually dropped.
+    ///
+    /// A picker offering "Frames" for a folder of MP3s is a control that is
+    /// always wrong, and one offering "Convert" for a folder of JPEGs is the
+    /// same mistake in the other direction.
+    private var availableModes: [QuickMode] {
+        QuickMode.allCases.filter { mode in
+            switch mode {
+            case .optimize: return true
+            case .frames, .audio: return !videoFiles.isEmpty
+            case .convertAudio: return !convertibleFiles.isEmpty
+            }
         }
     }
 
@@ -109,14 +156,19 @@ struct QuickTaskView: View {
                 .buttonStyle(.plain)
             }
 
-            // Extraction is offered only when there is something to extract
-            // from. Showing "Frames" for a folder of JPEGs would be a control
-            // that is always wrong.
-            if hasVideos {
+            // Offered only when there is something to use it on. See
+            // ``availableModes``.
+            if availableModes.count > 1 {
                 Picker("", selection: $mode) {
-                    ForEach(QuickMode.allCases) { Text($0.label).tag($0) }
+                    ForEach(availableModes) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                // A mode can stop being available when the file list changes
+                // underneath it — drop a video, then remove it — and a
+                // selection pointing at a missing tag draws an empty picker.
+                .onChange(of: availableModes) { _, modes in
+                    if !modes.contains(mode) { mode = .optimize }
+                }
             }
 
             if mode == .frames {
@@ -142,6 +194,58 @@ struct QuickTaskView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if mode == .convertAudio {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Format")
+                        Spacer()
+                        // `available` rather than `allCases`: MP3 needs LAME
+                        // linked, and a picker must never offer a format this
+                        // build cannot write. See `AudioConversion.Format`.
+                        Picker("", selection: $audioFormat) {
+                            ForEach(AudioConversion.Format.available) {
+                                Text($0.label).tag($0)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 200)
+                    }
+
+                    // The lossless formats have no bitrate to set, so the
+                    // control goes away rather than sitting there being ignored.
+                    if audioFormat.honoursFidelity {
+                        HStack {
+                            Text("Bitrate")
+                            Spacer()
+                            Picker("", selection: $audioFidelity) {
+                                ForEach(AudioConversion.Fidelity.allCases) {
+                                    Text($0.label).tag($0)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: 200)
+                        }
+                    }
+
+                    Text(audioFormat.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Said before the conversion rather than discovered after
+                    // it, in a music library, with the titles gone.
+                    if !audioFormat.preservesMetadata {
+                        Label("Titles and artwork are not carried into this format.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding()
+                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
             }
 
             // Quality Settings - only show relevant settings
@@ -260,12 +364,15 @@ struct QuickTaskView: View {
                         switch mode {
                         case .optimize: await optimizeFiles()
                         case .frames, .audio: await extractFromVideos()
+                        case .convertAudio: await convertAudio()
                         }
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(appState.temporaryFiles.isEmpty || isProcessing
-                          || (mode != .optimize && videoFiles.isEmpty))
+                          || (mode == .frames && videoFiles.isEmpty)
+                          || (mode == .audio && videoFiles.isEmpty)
+                          || (mode == .convertAudio && convertibleFiles.isEmpty))
             }
         }
         .padding()
@@ -327,7 +434,10 @@ struct QuickTaskView: View {
                         .appendingPathExtension(LatheExtraction.fileExtension(for: .aac))
                     produced.append(try await LatheExtraction.audio(from: video, to: output))
 
-                case .optimize:
+                // Neither is reachable: the button routes them elsewhere.
+                // Written out rather than defaulted so that a mode added later
+                // is a compile error here instead of a silently skipped file.
+                case .optimize, .convertAudio:
                     break
                 }
             } catch {
@@ -343,6 +453,48 @@ struct QuickTaskView: View {
         // No saving to report: the output is a different kind of file, not a
         // smaller one, and a figure here would be a comparison between a video
         // and a JPEG.
+        totalSavings = 0
+        showingExport = true
+    }
+
+    // MARK: - Conversion
+
+    /// Each selected file's sound, in the chosen format.
+    ///
+    /// Separate from ``extractFromVideos()`` because it works on a different
+    /// set of files — audio files included, which have no frames to take — and
+    /// because its failures mean something different. An extraction fails when
+    /// a video has no soundtrack; a conversion fails when a *format* cannot be
+    /// written, and the file that could not be converted is the useful thing to
+    /// report either way.
+    ///
+    /// Like extraction, this reports no saving. A WAV of an MP3 is many times
+    /// the size of what it came from, and that is the correct outcome rather
+    /// than a regression to warn about.
+    private func convertAudio() async {
+        isProcessing = true
+        defer { isProcessing = false }
+
+        var produced: [URL] = []
+        var failed: [URL] = []
+
+        for file in convertibleFiles {
+            let destination = AudioConversion.destination(for: file, format: audioFormat)
+            do {
+                produced.append(try await AudioConversion.convert(
+                    from: file, to: destination,
+                    format: audioFormat, fidelity: audioFidelity))
+            } catch {
+                // One file that cannot be converted is not a reason to abandon
+                // the rest — a folder of music with one corrupt track should
+                // still come back converted.
+                failed.append(file)
+            }
+        }
+
+        extracted = produced
+        completedFiles = produced
+        skippedFiles = failed
         totalSavings = 0
         showingExport = true
     }
