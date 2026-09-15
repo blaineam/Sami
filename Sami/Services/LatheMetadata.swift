@@ -121,6 +121,37 @@ enum LatheMetadata {
             .search(LookupQuery(title: text, kind: kind))
     }
 
+    /// Everything the provider knows about a match, without touching the file.
+    ///
+    /// ``apply(_:to:)`` fetches and writes in one step, which is right for a
+    /// batch but wrong for a person: the reason to be looking at candidates at
+    /// all is that the answer is not certain, and a write that happens before
+    /// you have seen what it contains is a write you have to undo. This is the
+    /// same fetch with the write left off.
+    static func details(
+        for match: MetadataMatch, includeArtwork: Bool = true
+    ) async throws -> MediaMetadata {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        let provider = TMDbProvider(credentials: .init(apiKey: key))
+
+        var metadata = try await provider.details(for: match)
+        if includeArtwork, let art = try? await provider.artwork(for: match, size: .embedded) {
+            metadata.artwork = [art]
+        }
+        return metadata
+    }
+
+    /// A small image for a candidate row.
+    ///
+    /// Deliberately the thumbnail size and not the embedded one: a list of ten
+    /// candidates at embedding resolution is several megabytes fetched to draw
+    /// something an inch tall.
+    static func thumbnail(for match: MetadataMatch) async -> Data? {
+        guard let key = apiKey, match.artworkReference != nil else { return nil }
+        let provider = TMDbProvider(credentials: .init(apiKey: key))
+        return try? await provider.artwork(for: match, size: .thumbnail)?.data
+    }
+
     // MARK: - Writing
 
     /// Fetches everything about a match and writes it into the file.

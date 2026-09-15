@@ -21,6 +21,7 @@ struct TaskListView: View {
     @State private var showingDeletionQueue = false
     @State private var showingCompletion = false
     @State private var showingSettings = false
+    @State private var showingMetadata = false
     @State private var completedTaskId: UUID?
 
     @State private var showingRunHistory = false
@@ -76,6 +77,12 @@ struct TaskListView: View {
                             Label("Review Queue", systemImage: "tray.full")
                         }
 
+                        Button {
+                            showingMetadata = true
+                        } label: {
+                            Label("Edit Tags…", systemImage: "tag")
+                        }
+
                         Divider()
 
                         Button(role: .destructive) {
@@ -125,6 +132,10 @@ struct TaskListView: View {
             }
             .sheet(isPresented: $showingDeletionQueue) {
                 DeletionQueueReviewView()
+            }
+            .sheet(isPresented: $showingMetadata) {
+                MetadataEditorView()
+                    .environment(appState)
             }
             .sheet(isPresented: $showingRunHistory) {
                 if let taskId = runHistoryTaskId,

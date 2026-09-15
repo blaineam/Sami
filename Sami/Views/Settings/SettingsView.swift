@@ -24,6 +24,9 @@ struct SettingsView: View {
     @State private var isBackgroundExpanded = false
     @State private var isMenuBarExpanded = false
     @State private var isSharedFolderExpanded = false
+    @State private var isTaggingExpanded = false
+    @State private var apiKeyDraft = ""
+    @State private var apiKeyStored = LatheMetadata.hasAPIKey
     @State private var isRunConditionsExpanded = false
     @State private var isResourcesExpanded = false
     @State private var isStatisticsExpanded = false
@@ -591,6 +594,66 @@ struct SettingsView: View {
                         }
                     }
                     #endif
+
+                    // Tagging — the key that makes the tag editor able to
+                    // look anything up. Cross-platform: the editor is too.
+                    CollapsibleSection(
+                        title: "Tagging",
+                        icon: "tag",
+                        isExpanded: $isTaggingExpanded,
+                        summary: apiKeyStored ? "TMDb key saved" : "No key"
+                    ) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Edit Tags can look up titles, episode numbers and artwork from The Movie Database. That needs an API key, which is free and yours — Sami does not ship one.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Text("A key shipped inside an app is one rate limit shared by everyone who installs it, and is extractable from the binary by anyone who looks. Yours is a limit nobody else is spending.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if apiKeyStored {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                    Text("A key is saved in the keychain, on this device only.")
+                                        .font(.callout)
+                                    Spacer(minLength: 0)
+                                }
+
+                                Button("Remove Key", role: .destructive) {
+                                    LatheMetadata.apiKey = nil
+                                    apiKeyStored = false
+                                    apiKeyDraft = ""
+                                }
+                            } else {
+                                // SecureField, and it never round-trips out of
+                                // the keychain into the UI — the stored key is
+                                // reported as present, never displayed.
+                                SecureField("TMDb API key", text: $apiKeyDraft)
+                                    .textFieldStyle(.roundedBorder)
+
+                                HStack {
+                                    Button("Save Key") {
+                                        let trimmed = apiKeyDraft.trimmingCharacters(
+                                            in: .whitespacesAndNewlines)
+                                        LatheMetadata.apiKey = trimmed
+                                        apiKeyStored = LatheMetadata.hasAPIKey
+                                        apiKeyDraft = ""
+                                    }
+                                    .disabled(apiKeyDraft.trimmingCharacters(
+                                        in: .whitespacesAndNewlines).isEmpty)
+
+                                    Link("Get a key", destination: URL(
+                                        string: "https://www.themoviedb.org/settings/api")!)
+                                        .font(.callout)
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                        }
+                    }
 
                     // Statistics Section
                     if let stats = optimizationStatistics {
