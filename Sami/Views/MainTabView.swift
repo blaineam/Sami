@@ -106,7 +106,15 @@ struct MainTabView: View {
             // The delegate owns the receiver that actually gets file opens,
             // and may already be holding a delivery from the open that
             // launched the app.
+            //
+            // macOS only, because `SamiAppDelegate` is an `NSApplicationDelegate`
+            // and does not exist on iOS — where there is no app delegate at all
+            // and an opened file arrives through the `.onOpenURL` above, into
+            // the same receiver the line before this one just wired up. So
+            // nothing is lost by its absence.
+            #if os(macOS)
             SamiAppDelegate.shared?.onDelivery = { delivery in apply(delivery) }
+            #endif
         }
         .onAppear {
             // Screenshot automation: skip the Photos / notifications permission
