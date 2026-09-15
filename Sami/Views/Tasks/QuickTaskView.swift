@@ -3,6 +3,9 @@
 // `AudioCodec` of its own that an unqualified reference would collide with.
 import Lathe
 import LatheAudio
+// Named because this file compares `PHAuthorizationStatus` cases, and
+// member-import visibility needs the module that defines them.
+import Photos
 import SwiftUI
 import SwiftData
 
@@ -33,6 +36,9 @@ struct QuickTaskView: View {
     @State private var extracted: [URL] = []
     @State private var audioFormat: AudioConversion.Format = .aac
     @State private var audioFidelity: AudioConversion.Fidelity = .high
+    @State private var animatedFormat: AnimatedImage.Format = .gif
+    @State private var animatedLongestEdge: Double = Double(AnimatedImage.defaultLongestEdge)
+    @State private var livePhotoSaved = 0
 
     /// What the quick task is going to do.
     enum QuickMode: String, CaseIterable, Identifiable {
@@ -49,6 +55,11 @@ struct QuickTaskView: View {
         /// together would mean a mode whose file list changes meaning depending
         /// on a picker further down the sheet.
         case convertAudio
+        /// An animated image becomes a Live Photo in the library.
+        case livePhoto
+        /// A video — a Live Photo's own paired video included — becomes an
+        /// animated image.
+        case animate
 
         var id: String { rawValue }
 
@@ -58,6 +69,8 @@ struct QuickTaskView: View {
             case .frames: return "Frames"
             case .audio: return "Extract"
             case .convertAudio: return "Convert"
+            case .livePhoto: return "Live Photo"
+            case .animate: return "Animate"
             }
         }
 
@@ -67,6 +80,8 @@ struct QuickTaskView: View {
             case .frames: return "Extract Frames"
             case .audio: return "Extract Audio"
             case .convertAudio: return "Convert Audio"
+            case .livePhoto: return "Make Live Photos"
+            case .animate: return "Make Animation"
             }
         }
     }
@@ -96,6 +111,23 @@ struct QuickTaskView: View {
     /// Everything a conversion could take: a video's soundtrack counts.
     private var convertibleFiles: [URL] { videoFiles + audioFiles }
 
+    /// Files that might hold an animation.
+    ///
+    /// *Might*, because only the bytes can say: a `.png` is an APNG or a still
+    /// depending on chunks past the header, and a `.webp` likewise. Asking
+    /// ImageIO here would mean reading every dropped file on the main actor
+    /// just to decide which segment titles to draw — the freeze
+    /// ``LatheMetadata`` documents at length. So the list is generous, and
+    /// ``LivePhotoService/makePair(fromAnimated:into:stillFrameIndex:longestEdge:identifier:)``
+    /// refuses a file with only one frame in it, which is where a still PNG
+    /// lands.
+    private var animatedFiles: [URL] {
+        appState.temporaryFiles.filter {
+            ["gif", "png", "apng", "webp", "heics", "heic"]
+                .contains($0.pathExtension.lowercased())
+        }
+    }
+
     /// The modes that make sense for what was actually dropped.
     ///
     /// A picker offering "Frames" for a folder of MP3s is a control that is
@@ -107,6 +139,8 @@ struct QuickTaskView: View {
             case .optimize: return true
             case .frames, .audio: return !videoFiles.isEmpty
             case .convertAudio: return !convertibleFiles.isEmpty
+            case .livePhoto: return !animatedFiles.isEmpty
+            case .animate: return !videoFiles.isEmpty
             }
         }
     }
@@ -248,6 +282,65 @@ struct QuickTaskView: View {
                 .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
             }
 
+            if mode == .livePhoto {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Each animation becomes a Live Photo in your photo "
+                         + "library: its first frame as the still, the rest as "
+                         + "the movement.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("A still image with only one frame is skipped — a Live "
+                         + "Photo made from one frame does nothing when pressed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding()
+                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+            }
+
+            if mode == .animate {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Format")
+                        Spacer()
+                        Picker("", selection: $animatedFormat) {
+                            ForEach(AnimatedImage.Format.allCases) {
+                                Text($0.label).tag($0)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 200)
+                    }
+
+                    // The cap is the setting that matters most here, so it is a
+                    // control rather than a constant: a full-resolution GIF of
+                    // three seconds is hundreds of megabytes.
+                    HStack {
+                        Text("Longest edge")
+                        Spacer()
+                        Text("\(Int(animatedLongestEdge)) px")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $animatedLongestEdge, in: 120...1080, step: 40)
+
+                    Text(animatedFormat.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text("Frames are taken at the video's own rate, so it plays "
+                         + "at the speed it was shot.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding()
+                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+            }
+
             // Quality Settings - only show relevant settings
             if mode == .optimize, hasImages || hasVideos || hasPDFs {
                 VStack(alignment: .leading, spacing: 12) {
@@ -365,6 +458,8 @@ struct QuickTaskView: View {
                         case .optimize: await optimizeFiles()
                         case .frames, .audio: await extractFromVideos()
                         case .convertAudio: await convertAudio()
+                        case .livePhoto: await makeLivePhotos()
+                        case .animate: await makeAnimations()
                         }
                     }
                 }
@@ -372,7 +467,9 @@ struct QuickTaskView: View {
                 .disabled(appState.temporaryFiles.isEmpty || isProcessing
                           || (mode == .frames && videoFiles.isEmpty)
                           || (mode == .audio && videoFiles.isEmpty)
-                          || (mode == .convertAudio && convertibleFiles.isEmpty))
+                          || (mode == .convertAudio && convertibleFiles.isEmpty)
+                          || (mode == .livePhoto && animatedFiles.isEmpty)
+                          || (mode == .animate && videoFiles.isEmpty))
             }
         }
         .padding()
@@ -437,7 +534,7 @@ struct QuickTaskView: View {
                 // Neither is reachable: the button routes them elsewhere.
                 // Written out rather than defaulted so that a mode added later
                 // is a compile error here instead of a silently skipped file.
-                case .optimize, .convertAudio:
+                case .optimize, .convertAudio, .livePhoto, .animate:
                     break
                 }
             } catch {
@@ -489,6 +586,93 @@ struct QuickTaskView: View {
                 // the rest — a folder of music with one corrupt track should
                 // still come back converted.
                 failed.append(file)
+            }
+        }
+
+        extracted = produced
+        completedFiles = produced
+        skippedFiles = failed
+        totalSavings = 0
+        showingExport = true
+    }
+
+    // MARK: - Live Photos
+
+    /// Each animated image, as a Live Photo in the library.
+    ///
+    /// The pair is built into a temporary directory and saved from there. It is
+    /// not written beside the original, because a Live Photo is not a file the
+    /// user can keep on disk and double-click — it is two files the photo
+    /// library pairs by an identifier hidden inside them. Leaving that pair in
+    /// the Finder would look like output and behave like litter.
+    private func makeLivePhotos() async {
+        isProcessing = true
+        defer { isProcessing = false }
+
+        // Asked before the work rather than after it: building pairs for a
+        // dozen animations and then discovering there is nowhere to put them
+        // wastes the one expensive part.
+        let status = await PhotosService.requestAuthorization()
+        guard status == .authorized || status == .limited else {
+            completedFiles = []
+            skippedFiles = animatedFiles
+            totalSavings = 0
+            showingExport = true
+            return
+        }
+
+        var produced: [URL] = []
+        var failed: [URL] = []
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami-live-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        for file in animatedFiles {
+            do {
+                let pair = try await LivePhotoService.makePair(
+                    fromAnimated: file, into: staging)
+                _ = try await LivePhotoService.save(pair)
+                // The animation that went in is what to report: the pair's own
+                // two files are about to be deleted, and naming them would give
+                // the user paths that stop existing.
+                produced.append(file)
+            } catch {
+                // A still image among the animations lands here, as does
+                // anything the library refuses.
+                failed.append(file)
+            }
+        }
+
+        livePhotoSaved = produced.count
+        extracted = produced
+        completedFiles = produced
+        skippedFiles = failed
+        totalSavings = 0
+        showingExport = true
+    }
+
+    /// Each video, as an animated image beside it.
+    ///
+    /// Works on a Live Photo's paired video as readily as on anything else,
+    /// which is the reverse direction of ``makeLivePhotos()`` — export the
+    /// Live Photo's video from Photos, drop it here, and it comes back as a GIF.
+    private func makeAnimations() async {
+        isProcessing = true
+        defer { isProcessing = false }
+
+        var produced: [URL] = []
+        var failed: [URL] = []
+
+        for video in videoFiles {
+            let destination = video.deletingPathExtension()
+                .appendingPathExtension(animatedFormat.fileExtension)
+            do {
+                produced.append(try await LivePhotoService.animatedImage(
+                    fromVideo: video, to: destination,
+                    format: animatedFormat,
+                    longestEdge: Int(animatedLongestEdge)))
+            } catch {
+                failed.append(video)
             }
         }
 
