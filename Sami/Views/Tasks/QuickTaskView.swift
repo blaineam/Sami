@@ -1,3 +1,8 @@
+// `LatheAudio` by name as well as the umbrella: referring to one of its
+// enum cases needs the defining module imported, and Sami has an
+// `AudioCodec` of its own that an unqualified reference would collide with.
+import Lathe
+import LatheAudio
 import SwiftUI
 import SwiftData
 
@@ -19,6 +24,45 @@ struct QuickTaskView: View {
     @State private var maxVideoResolution: VideoResolution = .fhd1080
     @State private var videoQuality: Double = 0.7
     @State private var pdfQuality: Double = 0.8
+
+    // What to do with the files. Extraction is a different *kind* of
+    // operation from optimization — it produces a different sort of file
+    // rather than a smaller one — so it is a mode rather than a setting.
+    @State private var mode: QuickMode = .optimize
+    @State private var frameCount: Double = 12
+    @State private var extracted: [URL] = []
+
+    /// What the quick task is going to do.
+    enum QuickMode: String, CaseIterable, Identifiable {
+        case optimize
+        case frames
+        case audio
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .optimize: return "Optimize"
+            case .frames: return "Frames"
+            case .audio: return "Audio"
+            }
+        }
+
+        var action: String {
+            switch self {
+            case .optimize: return "Optimize"
+            case .frames: return "Extract Frames"
+            case .audio: return "Extract Audio"
+            }
+        }
+    }
+
+    /// Only videos can be taken apart, so the choice only appears for them.
+    private var videoFiles: [URL] {
+        appState.temporaryFiles.filter {
+            ["mov", "mp4", "m4v", "webm", "mkv", "avi"].contains($0.pathExtension.lowercased())
+        }
+    }
 
     // Detect file types
     private var hasImages: Bool {
@@ -43,8 +87,13 @@ struct QuickTaskView: View {
         VStack(spacing: 20) {
             // Header
             HStack {
-                Text("Quick Optimization")
+                // The task's own name when it has one, so work that arrived
+                // from somewhere says so. A hand-off from Lathe carries what
+                // was asked for and which preset; showing "Quick Optimization"
+                // over it throws that away at the last step.
+                Text(appState.temporaryTask?.name ?? "Quick Optimization")
                     .font(.headline)
+                    .lineLimit(1)
 
                 Spacer()
 
@@ -60,8 +109,43 @@ struct QuickTaskView: View {
                 .buttonStyle(.plain)
             }
 
+            // Extraction is offered only when there is something to extract
+            // from. Showing "Frames" for a folder of JPEGs would be a control
+            // that is always wrong.
+            if hasVideos {
+                Picker("", selection: $mode) {
+                    ForEach(QuickMode.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            if mode == .frames {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("How many frames")
+                        Spacer()
+                        Text("\(Int(frameCount))")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $frameCount, in: 1...60, step: 1)
+                    Text("Spread evenly across each video, avoiding the very "
+                         + "start and end — which are usually black.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if mode == .audio {
+                Text("Writes each video's soundtrack as an .m4a beside it. "
+                     + "The picture is never decoded, so this is quick.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             // Quality Settings - only show relevant settings
-            if hasImages || hasVideos || hasPDFs {
+            if mode == .optimize, hasImages || hasVideos || hasPDFs {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Quality Settings")
                         .font(.subheadline.weight(.medium))
@@ -171,13 +255,17 @@ struct QuickTaskView: View {
 
                 Spacer()
 
-                Button("Optimize") {
+                Button(mode.action) {
                     Task {
-                        await optimizeFiles()
+                        switch mode {
+                        case .optimize: await optimizeFiles()
+                        case .frames, .audio: await extractFromVideos()
+                        }
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(appState.temporaryFiles.isEmpty || isProcessing)
+                .disabled(appState.temporaryFiles.isEmpty || isProcessing
+                          || (mode != .optimize && videoFiles.isEmpty))
             }
         }
         .padding()
@@ -202,6 +290,62 @@ struct QuickTaskView: View {
     }
 
     // MARK: - Optimization
+
+    // MARK: - Extraction
+
+    /// Frames or audio out of the selected videos.
+    ///
+    /// Deliberately not routed through `optimizeFiles`. That reports bytes
+    /// saved against an original, and there is no such comparison here: a
+    /// folder of stills is not a smaller version of a video, and the output
+    /// being larger than the input is the normal case rather than a failure.
+    private func extractFromVideos() async {
+        isProcessing = true
+        defer { isProcessing = false }
+
+        var produced: [URL] = []
+        var failed: [URL] = []
+
+        for video in videoFiles {
+            do {
+                switch mode {
+                case .frames:
+                    // Into a folder named after the video, so several videos
+                    // do not interleave their stills in one directory.
+                    let directory = video.deletingLastPathComponent()
+                        .appendingPathComponent(
+                            video.deletingPathExtension().lastPathComponent + " frames",
+                            isDirectory: true)
+                    let files = try await LatheExtraction.frames(
+                        from: video, into: directory,
+                        product: .frames(count: Int(frameCount)),
+                        quality: imageQuality)
+                    produced.append(contentsOf: files)
+
+                case .audio:
+                    let output = video.deletingPathExtension()
+                        .appendingPathExtension(LatheExtraction.fileExtension(for: .aac))
+                    produced.append(try await LatheExtraction.audio(from: video, to: output))
+
+                case .optimize:
+                    break
+                }
+            } catch {
+                // One video that cannot be taken apart is not a reason to
+                // abandon the rest.
+                failed.append(video)
+            }
+        }
+
+        extracted = produced
+        completedFiles = produced
+        skippedFiles = failed
+        // No saving to report: the output is a different kind of file, not a
+        // smaller one, and a figure here would be a comparison between a video
+        // and a JPEG.
+        totalSavings = 0
+        showingExport = true
+    }
 
     private func optimizeFiles() async {
         isProcessing = true
@@ -489,6 +633,8 @@ struct ExportCompletionView: View {
             #endif
         }
     }
+
+
 }
 
 #if os(iOS)

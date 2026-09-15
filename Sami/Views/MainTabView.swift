@@ -1,3 +1,4 @@
+import Lathe
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
@@ -10,6 +11,7 @@ struct MainTabView: View {
     @State private var isDropTargeted = false
     @State private var cursorPosition: CGPoint = .zero
     @State private var isCursorInWindow = false
+    @State private var handoff = HandoffReceiver()
 
     /// Supported media types for drag & drop
     private static let supportedTypes: [UTType] = [
@@ -95,7 +97,16 @@ struct MainTabView: View {
             return true
         }
         .onOpenURL { url in
-            handleOpenURL(url)
+            // Custom-scheme URLs only. Opened *files* arrive at the app
+            // delegate instead, which is why the hand-off registers there.
+            handoff.receive(url)
+        }
+        .onAppear {
+            handoff.onDelivery = { delivery in apply(delivery) }
+            // The delegate owns the receiver that actually gets file opens,
+            // and may already be holding a delivery from the open that
+            // launched the app.
+            SamiAppDelegate.shared?.onDelivery = { delivery in apply(delivery) }
         }
         .onAppear {
             // Screenshot automation: skip the Photos / notifications permission
@@ -263,34 +274,55 @@ struct MainTabView: View {
 
     // MARK: - Open With Handling
 
-    private func handleOpenURL(_ url: URL) {
-        // Create unique temp directory to preserve filename
+    /// Everything one delivery brought.
+    private func apply(_ delivery: HandoffReceiver.Delivery) {
+        // Copied into a session directory for the same reason a drop is: the
+        // originals are reachable only while the grant that came with the open
+        // is held, and a quick task outlives that.
         let sessionDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("sami_open_\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: sessionDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: sessionDirectory, withIntermediateDirectories: true)
 
-        let tempURL = sessionDirectory.appendingPathComponent(url.lastPathComponent)
-
-        // Copy file to accessible location if needed
-        if url.startAccessingSecurityScopedResource() {
-            defer { url.stopAccessingSecurityScopedResource() }
-            try? FileManager.default.copyItem(at: url, to: tempURL)
-        } else {
-            try? FileManager.default.copyItem(at: url, to: tempURL)
+        var copied: [URL] = []
+        for url in delivery.media {
+            let destination = sessionDirectory.appendingPathComponent(url.lastPathComponent)
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            try? FileManager.default.copyItem(at: url, to: destination)
+            guard isValidMediaFile(destination) else {
+                try? FileManager.default.removeItem(at: destination)
+                continue
+            }
+            copied.append(destination)
         }
 
-        // Validate the copied file before processing
-        guard isValidMediaFile(tempURL) else {
+        guard !copied.isEmpty else {
             try? FileManager.default.removeItem(at: sessionDirectory)
             return
         }
 
-        appState.temporaryFiles = [tempURL]
+        appState.temporaryFiles = copied
         appState.temporaryTask = TaskDefinition(
-            name: "Quick Optimization",
+            name: taskName(for: delivery.request),
             sourceType: .localFolder(bookmark: nil)
         )
         appState.showingQuickTask = true
+    }
+
+    /// What to call the task, so its origin is visible rather than implied.
+    private func taskName(for request: Handoff?) -> String {
+        guard let request else { return "Quick Optimization" }
+        let verb: String
+        switch request.intent {
+        case .compress: verb = "Compress"
+        case .convert: verb = "Convert"
+        case .ask: verb = "Optimize"
+        }
+        if let preset = request.preset, !preset.isEmpty {
+            return "\(verb) — \(preset) (from \(request.origin))"
+        }
+        return "\(verb) (from \(request.origin))"
     }
 }
 

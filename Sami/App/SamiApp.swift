@@ -221,9 +221,47 @@ final class SamiAppDelegate: NSObject, NSApplicationDelegate {
     /// the lifecycle decisions default to the AppKit standard (quit on last close).
     var appState: AppState?
 
+    /// Files another application opened in Sami.
+    ///
+    /// Lives here rather than on a view because **this** is where macOS
+    /// delivers them. An app with an `NSApplicationDelegate` receives opened
+    /// documents through `application(_:open:)`; SwiftUI's `.onOpenURL` is for
+    /// URL schemes and universal links and never sees them. Wiring the
+    /// hand-off to `onOpenURL` looked right, compiled, passed its unit tests,
+    /// and did nothing at all when a file was actually opened.
+    let handoff = HandoffReceiver()
+
+    /// Set by the view once it can act on a delivery.
+    ///
+    /// A delivery can arrive before any window exists — opening a document is
+    /// one of the ways an app gets launched — so it is held until something is
+    /// listening rather than dropped.
+    var pendingDelivery: HandoffReceiver.Delivery?
+
     override init() {
         super.init()
         Self.shared = self
+        handoff.onDelivery = { [weak self] delivery in
+            guard let self else { return }
+            if let onDelivery { onDelivery(delivery) } else { pendingDelivery = delivery }
+        }
+    }
+
+    /// Where the view registers, and collects anything that arrived first.
+    var onDelivery: ((HandoffReceiver.Delivery) -> Void)? {
+        didSet {
+            guard let onDelivery, let pending = pendingDelivery else { return }
+            pendingDelivery = nil
+            onDelivery(pending)
+        }
+    }
+
+    /// Documents opened in Sami — from the Finder, from another application,
+    /// or as the launch that started it.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // Handed over one at a time because that is what the receiver batches;
+        // AppKit may deliver a single open as several calls.
+        for url in urls { handoff.receive(url) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0D9F55163058995D00726EF8 /* Lathe in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55153058995D00726EF8 /* Lathe */; };
+		0D9F55173058995D00726EF9 /* LatheLookup in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55183058995D00726EF9 /* LatheLookup */; };
 		ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = F7664BB38AB80519F63D477C /* MillerKit */; };
 /* End PBXBuildFile section */
 
@@ -54,15 +56,11 @@
 		};
 		0DD0C56E2F2AFF5500BE6B9F /* SamiTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = SamiTests;
 			sourceTree = "<group>";
 		};
 		0DD0C5782F2AFF5500BE6B9F /* SamiUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = SamiUITests;
 			sourceTree = "<group>";
 		};
@@ -74,6 +72,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */,
+				0D9F55163058995D00726EF8 /* Lathe in Frameworks */,
+				0D9F55173058995D00726EF9 /* LatheLookup in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -135,6 +135,8 @@
 			name = Sami;
 			packageProductDependencies = (
 				F7664BB38AB80519F63D477C /* MillerKit */,
+				0D9F55153058995D00726EF8 /* Lathe */,
+				0D9F55183058995D00726EF9 /* LatheLookup */,
 			);
 			productName = Sami;
 			productReference = 0DD0C55C2F2AFF5400BE6B9F /* Sami.app */;
@@ -224,6 +226,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */,
+				0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0DD0C55D2F2AFF5400BE6B9F /* Products */;
@@ -302,9 +305,8 @@
 		0DD0C57D2F2AFF5500BE6B9F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"ARCHS[sdk=macosx*]" = arm64;
-				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=macosx*]" = arm64;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -341,6 +343,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -370,9 +373,8 @@
 		0DD0C57E2F2AFF5500BE6B9F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"ARCHS[sdk=macosx*]" = arm64;
-				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=macosx*]" = arm64;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -409,6 +411,7 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
@@ -458,7 +461,14 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Sami;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media on your Desktop.";
+				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media in your Documents folder.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media in your Downloads folder.";
+				INFOPLIST_KEY_NSNetworkVolumesUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access to optimize media stored on a network share.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Sami saves your optimized photos and videos back to your Photos library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Sami needs access to your Photos Library to help you free up space by optimizing your media assets.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access to optimize media stored on an external drive.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -527,7 +537,14 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Sami;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media on your Desktop.";
+				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media in your Documents folder.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media in your Downloads folder.";
+				INFOPLIST_KEY_NSNetworkVolumesUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access to optimize media stored on a network share.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Sami saves your optimized photos and videos back to your Photos library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Sami needs access to your Photos Library to help you free up space by optimizing your media assets.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "Sami scans the folder you choose for large photos and videos to optimize. Grant access to optimize media stored on an external drive.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -713,6 +730,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/blaineam/Lathe.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.4.0;
+			};
+		};
 		A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/blaineam/MillerKit";
@@ -724,6 +749,16 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		0D9F55153058995D00726EF8 /* Lathe */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
+			productName = Lathe;
+		};
+		0D9F55183058995D00726EF9 /* LatheLookup */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
+			productName = LatheLookup;
+		};
 		F7664BB38AB80519F63D477C /* MillerKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */;

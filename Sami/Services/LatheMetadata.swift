@@ -1,0 +1,190 @@
+import Foundation
+// The umbrella re-exports every media-processing module. `LatheLookup` and
+// `LatheMeta` are named as well because this file refers to their types by
+// name in signatures, and member-import visibility needs the defining module.
+import Lathe
+import LatheLookup
+import LatheMeta
+
+/// Reading, looking up, and writing the tags a media file carries.
+///
+/// # Why the API key is the caller's
+///
+/// TMDb issues a key per application, with a rate limit attached to it. An app
+/// that ships its own is one shared bucket for every copy installed — one busy
+/// user degrades it for everybody, and the key is extractable from the binary
+/// by anyone who wants it. Asking the user for theirs costs a one-time
+/// registration and gives them a limit nobody else is spending.
+///
+/// It is kept in the Keychain rather than in preferences. A preference file is
+/// readable by anything running as the user and lands in backups as plain text.
+///
+/// # What actually gets written
+///
+/// Video metadata is **not** EXIF, which surprises people. Apple players read
+/// iTunes-style `ilst` atoms: `©nam` for the title, `tvsh`/`tvsn`/`tves` for a
+/// show, `desc` and `ldes` for the summaries, `covr` for artwork. `stik` is the
+/// one that decides whether something appears under Movies or TV Shows, and
+/// getting it wrong is why a correctly-tagged episode can still show up in the
+/// wrong place.
+///
+/// All of that is `LatheMeta`'s business; this is the part that knows which
+/// file to hand it and where the values came from.
+enum LatheMetadata {
+
+    // MARK: - The key
+
+    private static let keychainService = "com.blainemiller.Sami.tmdb"
+    private static let keychainAccount = "api-key"
+
+    /// The user's TMDb key, or nil if they have not given one.
+    static var apiKey: String? {
+        get {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: keychainAccount,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+            ]
+            var item: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+                  let data = item as? Data,
+                  let key = String(data: data, encoding: .utf8),
+                  !key.isEmpty
+            else { return nil }
+            return key
+        }
+        set {
+            let base: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: keychainAccount,
+            ]
+            // Deleted first rather than updated: an update fails when there is
+            // nothing there, and branching on that is more code than simply
+            // making the write idempotent.
+            SecItemDelete(base as CFDictionary)
+            guard let newValue, !newValue.isEmpty,
+                  let data = newValue.data(using: .utf8) else { return }
+            var add = base
+            add[kSecValueData as String] = data
+            // This device only. A key synced to iCloud is a key on every
+            // machine the account touches, which is more than was asked for.
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+
+    static var hasAPIKey: Bool { apiKey != nil }
+
+    // MARK: - Reading
+
+    /// What a file already says about itself.
+    static func read(_ url: URL) async throws -> MediaMetadata {
+        try await MetadataReader().read(MediaSource(url))
+    }
+
+    // MARK: - Looking up
+
+    enum Failure: LocalizedError {
+        case noAPIKey
+
+        var errorDescription: String? {
+            switch self {
+            case .noAPIKey:
+                return "Add your own TMDb API key in Settings to look up artwork "
+                    + "and episode information."
+            }
+        }
+    }
+
+    /// Candidates for a file, parsed from its name.
+    ///
+    /// The filename is the only thing available before anything is looked up,
+    /// and release names are a well-known shape — `Show.S02E04.1080p.WEB-DL` —
+    /// which `MediaTitleParser` already understands. It gets it right most of
+    /// the time and wrong some of the time, which is exactly why the result is
+    /// a *list* to choose from rather than an answer to apply.
+    static func candidates(for url: URL) async throws -> [MetadataMatch] {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        let query = MediaTitleParser().parse(url.deletingPathExtension().lastPathComponent)
+        return try await TMDbProvider(credentials: .init(apiKey: key)).search(query)
+    }
+
+    /// Candidates for something the user typed, when the filename was wrong.
+    static func search(_ text: String, kind: LookupQuery.Kind = .unknown) async throws
+        -> [MetadataMatch]
+    {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        return try await TMDbProvider(credentials: .init(apiKey: key))
+            .search(LookupQuery(title: text, kind: kind))
+    }
+
+    // MARK: - Writing
+
+    /// Fetches everything about a match and writes it into the file.
+    ///
+    /// - Parameter keepingExisting: fields the file already has are left alone.
+    ///   Off by default: the usual reason to be here is that what the file says
+    ///   is wrong.
+    @discardableResult
+    static func apply(
+        _ match: MetadataMatch,
+        to url: URL,
+        includeArtwork: Bool = true,
+        keepingExisting: Bool = false
+    ) async throws -> MediaMetadata {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        let provider = TMDbProvider(credentials: .init(apiKey: key))
+
+        var metadata = try await provider.details(for: match)
+
+        if includeArtwork, let art = try? await provider.artwork(for: match, size: .embedded) {
+            metadata.artwork = [art]
+        }
+
+        if keepingExisting, let existing = try? await read(url) {
+            metadata = merge(existing, over: metadata)
+        }
+
+        try await write(metadata, to: url)
+        return metadata
+    }
+
+    /// Writes metadata into a file, replacing it only once that has worked.
+    ///
+    /// `MetadataWriter` refuses a destination equal to its source — it will not
+    /// write in place — and that refusal is the right one: a tag write that
+    /// fails halfway through the file it is rewriting has destroyed the
+    /// original. So the new file is built beside it and swapped in at the end,
+    /// which also means a crash leaves the original intact rather than
+    /// truncated.
+    static func write(_ metadata: MediaMetadata, to url: URL) async throws {
+        let working = url.deletingLastPathComponent()
+            .appendingPathComponent(".sami-tags-\(UUID().uuidString)")
+            .appendingPathExtension(url.pathExtension)
+        defer { try? FileManager.default.removeItem(at: working) }
+
+        _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
+        // A replace rather than a delete-then-move: it keeps the original in
+        // place until the new file is ready to take over, and preserves the
+        // file's identity for anything holding a reference to it.
+        _ = try FileManager.default.replaceItemAt(url, withItemAt: working)
+    }
+
+    /// Keeps whatever the file already said, filling only the gaps.
+    ///
+    /// Field by field rather than "use existing if non-empty" on the whole
+    /// value: a file with a title and no artwork should end up with its own
+    /// title and the artwork that was just fetched, not one or the other.
+    static func merge(_ existing: MediaMetadata, over fetched: MediaMetadata) -> MediaMetadata {
+        var result = fetched
+        if let title = existing.title, !title.isEmpty { result.title = title }
+        if let summary = existing.summary, !summary.isEmpty { result.summary = summary }
+        if let long = existing.longDescription, !long.isEmpty { result.longDescription = long }
+        if !existing.artwork.isEmpty { result.artwork = existing.artwork }
+        if let show = existing.show { result.show = show }
+        return result
+    }
+}
