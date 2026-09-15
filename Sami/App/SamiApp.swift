@@ -63,6 +63,12 @@ struct SamiApp: App {
                         StagedJobJanitor.sweep(knownJobIDs: Set(appState.taskDefinitions.map(\.id)))
                         #if os(macOS)
                         SamiAppDelegate.shared?.appState = appState
+                        // Reopen the folder shared with the downloader and
+                        // re-announce it. Both halves matter on every launch:
+                        // the security scope is per-process, and the
+                        // announcement lives in a container that can be reset
+                        // out from under a perfectly good bookmark.
+                        SharedDownloadFolder.shared.restore()
                         #endif
                     }
                     #if DEBUG

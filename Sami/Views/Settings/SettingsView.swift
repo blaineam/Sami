@@ -2,6 +2,9 @@ import SwiftUI
 import MillerKit
 import SwiftData
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 
 /// Main settings view with collapsible sections
 struct SettingsView: View {
@@ -20,6 +23,7 @@ struct SettingsView: View {
     @State private var isPDFCompressionExpanded = false
     @State private var isBackgroundExpanded = false
     @State private var isMenuBarExpanded = false
+    @State private var isSharedFolderExpanded = false
     @State private var isRunConditionsExpanded = false
     @State private var isResourcesExpanded = false
     @State private var isStatisticsExpanded = false
@@ -518,6 +522,74 @@ struct SettingsView: View {
                             }
                         }
                     }
+
+                    // The standing arrangement with the Lathe downloader.
+                    // macOS only: the downloader is a Mac app, and the whole
+                    // point of the folder is that an unsandboxed process can
+                    // write into a place Sami has permission to read.
+                    CollapsibleSection(
+                        title: "Downloads Folder",
+                        icon: "arrow.down.circle",
+                        isExpanded: $isSharedFolderExpanded,
+                        summary: sharedFolderSummary
+                    ) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Choose a folder here and the Lathe downloader will save what it fetches into it. Sami keeps permission to read that folder, so downloads are already available without being handed over one at a time.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if let path = sharedFolder.displayPath {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "folder.fill")
+                                        .foregroundStyle(.tint)
+                                    Text(path)
+                                        .font(.callout.monospaced())
+                                        .textSelection(.enabled)
+                                        .lineLimit(2)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(8)
+                                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                            }
+
+                            if let problem = sharedFolder.problem {
+                                Label {
+                                    Text(problem)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                } icon: {
+                                    Image(systemName: "exclamationmark.triangle")
+                                        .foregroundStyle(.orange)
+                                }
+                                .padding(8)
+                                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                            }
+
+                            HStack {
+                                Button(sharedFolder.url == nil ? "Choose Folder…" : "Change Folder…") {
+                                    chooseSharedFolder()
+                                }
+                                if sharedFolder.url != nil {
+                                    Button("Show in Finder") {
+                                        if let url = sharedFolder.url {
+                                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                                        }
+                                    }
+                                    Button("Stop Sharing", role: .destructive) {
+                                        sharedFolder.clear()
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+
+                            Text("Sami never moves or deletes anything in this folder. Stop sharing and the downloader goes back to its own Downloads directory.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     #endif
 
                     // Statistics Section
@@ -666,6 +738,38 @@ struct SettingsView: View {
         let cap = appState.settings.maxConcurrencyCap
         return cap == 0 ? "\(level), auto concurrency" : "\(level), max \(cap) in parallel"
     }
+
+    #if os(macOS)
+    private var sharedFolder: SharedDownloadFolder { SharedDownloadFolder.shared }
+
+    private var sharedFolderSummary: String {
+        guard let url = sharedFolder.url else { return "Not shared" }
+        return url.lastPathComponent
+    }
+
+    /// Asks for the folder, then records it.
+    ///
+    /// The open panel is the only thing that can create the grant — a
+    /// bookmark made from a URL the app conjured itself is worth nothing — so
+    /// this path cannot be replaced by a text field or a default location.
+    private func chooseSharedFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.title = String(localized: "Choose Downloads Folder")
+        panel.message = String(localized: "Downloads from Lathe will be saved here, and Sami will be able to read them.")
+        panel.prompt = "Choose"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try sharedFolder.choose(url)
+        } catch {
+            appState.showError("Couldn't share that folder: \(error.localizedDescription)")
+        }
+    }
+    #endif
 
     /// One-line summary of the presence configuration for the collapsible section.
     /// Covers the full matrix of keep-alive × menu bar × Dock visibility so the user
