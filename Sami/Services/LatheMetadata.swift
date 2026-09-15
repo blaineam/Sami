@@ -30,6 +30,21 @@ import LatheMeta
 ///
 /// All of that is `LatheMeta`'s business; this is the part that knows which
 /// file to hand it and where the values came from.
+/// # Why every member here is `nonisolated`
+///
+/// This target builds with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, so an
+/// unannotated function in it runs on the main actor — including the
+/// synchronous parts of one that is `async`. Every function below either reads
+/// a file, rewrites a file, or talks to the network, and doing any of that on
+/// the main actor freezes the interface for as long as it takes.
+///
+/// It is not hypothetical. `MetadataStore.detect(at:)` reads sixteen bytes; on
+/// a local disk that is instant and on a network volume it is however long the
+/// mount takes to answer, during which the whole application is unresponsive —
+/// which is exactly what opening a file on a network share used to do.
+/// `FileManager.replaceItemAt` is worse: it copies the whole rewritten file.
+///
+/// Adding a member here without `nonisolated` reintroduces the freeze.
 enum LatheMetadata {
 
     // MARK: - The key
@@ -38,7 +53,7 @@ enum LatheMetadata {
     private static let keychainAccount = "api-key"
 
     /// The user's TMDb key, or nil if they have not given one.
-    static var apiKey: String? {
+    nonisolated static var apiKey: String? {
         get {
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
@@ -76,13 +91,22 @@ enum LatheMetadata {
         }
     }
 
-    static var hasAPIKey: Bool { apiKey != nil }
+    nonisolated static var hasAPIKey: Bool { apiKey != nil }
 
     // MARK: - Reading
 
     /// What a file already says about itself.
-    static func read(_ url: URL) async throws -> MediaMetadata {
+    nonisolated static func read(_ url: URL) async throws -> MediaMetadata {
         try await MetadataReader().read(MediaSource(url))
+    }
+
+    /// Where this file keeps its tags.
+    ///
+    /// Synchronous in Lathe, and it reads the file's first bytes, so it gets
+    /// an `async` wrapper here purely to guarantee it is not called on the
+    /// main actor by accident.
+    nonisolated static func store(of url: URL) async -> MetadataStore? {
+        try? MetadataStore.detect(at: url)
     }
 
     // MARK: - Looking up
@@ -106,14 +130,14 @@ enum LatheMetadata {
     /// which `MediaTitleParser` already understands. It gets it right most of
     /// the time and wrong some of the time, which is exactly why the result is
     /// a *list* to choose from rather than an answer to apply.
-    static func candidates(for url: URL) async throws -> [MetadataMatch] {
+    nonisolated static func candidates(for url: URL) async throws -> [MetadataMatch] {
         guard let key = apiKey else { throw Failure.noAPIKey }
         let query = MediaTitleParser().parse(url.deletingPathExtension().lastPathComponent)
         return try await TMDbProvider(credentials: .init(apiKey: key)).search(query)
     }
 
     /// Candidates for something the user typed, when the filename was wrong.
-    static func search(_ text: String, kind: LookupQuery.Kind = .unknown) async throws
+    nonisolated static func search(_ text: String, kind: LookupQuery.Kind = .unknown) async throws
         -> [MetadataMatch]
     {
         guard let key = apiKey else { throw Failure.noAPIKey }
@@ -128,7 +152,7 @@ enum LatheMetadata {
     /// all is that the answer is not certain, and a write that happens before
     /// you have seen what it contains is a write you have to undo. This is the
     /// same fetch with the write left off.
-    static func details(
+    nonisolated static func details(
         for match: MetadataMatch, includeArtwork: Bool = true
     ) async throws -> MediaMetadata {
         guard let key = apiKey else { throw Failure.noAPIKey }
@@ -146,7 +170,7 @@ enum LatheMetadata {
     /// Deliberately the thumbnail size and not the embedded one: a list of ten
     /// candidates at embedding resolution is several megabytes fetched to draw
     /// something an inch tall.
-    static func thumbnail(for match: MetadataMatch) async -> Data? {
+    nonisolated static func thumbnail(for match: MetadataMatch) async -> Data? {
         guard let key = apiKey, match.artworkReference != nil else { return nil }
         let provider = TMDbProvider(credentials: .init(apiKey: key))
         return try? await provider.artwork(for: match, size: .thumbnail)?.data
@@ -160,7 +184,7 @@ enum LatheMetadata {
     ///   Off by default: the usual reason to be here is that what the file says
     ///   is wrong.
     @discardableResult
-    static func apply(
+    nonisolated static func apply(
         _ match: MetadataMatch,
         to url: URL,
         includeArtwork: Bool = true,
@@ -191,7 +215,7 @@ enum LatheMetadata {
     /// original. So the new file is built beside it and swapped in at the end,
     /// which also means a crash leaves the original intact rather than
     /// truncated.
-    static func write(_ metadata: MediaMetadata, to url: URL) async throws {
+    nonisolated static func write(_ metadata: MediaMetadata, to url: URL) async throws {
         let working = url.deletingLastPathComponent()
             .appendingPathComponent(".sami-tags-\(UUID().uuidString)")
             .appendingPathExtension(url.pathExtension)
@@ -209,7 +233,7 @@ enum LatheMetadata {
     /// Field by field rather than "use existing if non-empty" on the whole
     /// value: a file with a title and no artwork should end up with its own
     /// title and the artwork that was just fetched, not one or the other.
-    static func merge(_ existing: MediaMetadata, over fetched: MediaMetadata) -> MediaMetadata {
+    nonisolated static func merge(_ existing: MediaMetadata, over fetched: MediaMetadata) -> MediaMetadata {
         var result = fetched
         if let title = existing.title, !title.isEmpty { result.title = title }
         if let summary = existing.summary, !summary.isEmpty { result.summary = summary }

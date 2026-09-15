@@ -79,6 +79,18 @@ struct SamiApp: App {
         .modelContainer(sharedModelContainer)
 
         #if os(macOS)
+        // Its own window rather than a sheet: tagging a pile of files is a
+        // session, not an interruption. It wants to stay open beside the
+        // Finder window the files are being dragged from, and to be resized to
+        // fit a grid.
+        Window("Tag Editor", id: "tag-editor") {
+            TagEditorView()
+                .environment(appState)
+                .frame(minWidth: 880, minHeight: 560)
+        }
+        .modelContainer(sharedModelContainer)
+        .defaultSize(width: 1100, height: 720)
+
         Window("Preview", id: "preview") {
             if let asset = appState.previewAsset {
                 OptimizationPreviewView(asset: asset)

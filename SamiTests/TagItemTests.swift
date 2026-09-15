@@ -9,17 +9,17 @@ import LatheMeta
 
 /// The tag editor's decisions, without a view.
 @MainActor
-@Suite("Tag editor")
-struct MetadataEditorTests {
+@Suite("Tag item")
+struct TagItemTests {
 
     /// A real JPEG on disk. An image rather than a video because it can be
     /// made in three lines and still exercises the whole path — open, read,
     /// edit, write, re-read — through a genuine metadata store.
-    private func sampleFile() throws -> URL {
+    private func sampleFile(named name: String = "Some.Show.S02E04.1080p.WEB-DL.jpg") throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("Some.Show.S02E04.1080p.WEB-DL.jpg")
+        let url = directory.appendingPathComponent(name)
 
         let context = try #require(CGContext(
             data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
@@ -42,7 +42,7 @@ struct MetadataEditorTests {
         let url = try sampleFile()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         #expect(model.url == url)
@@ -54,16 +54,54 @@ struct MetadataEditorTests {
 
     @Test("a file with no tags opens as an empty form, not an error")
     func untaggedFileIsNotAFailure() async throws {
-        let url = try sampleFile()
+        // A plain name, so nothing is seeded from it — the fixture used to be
+        // a release name, which is now parsed and filled in, and this test
+        // would then have been asserting the opposite of what it says.
+        let url = try sampleFile(named: "Holiday Video.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         // The most common reason to be in this screen at all.
         #expect(model.problem == nil)
         #expect(model.title.isEmpty)
         #expect(!model.hasChanges)
+    }
+
+    @Test("a release name fills in the series and numbering it already contains")
+    func releaseNameSeedsTheForm() async throws {
+        let url = try sampleFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        let model = TagItem()
+        await model.open(url)
+
+        // Show.S02E04 carries the two facts hardest to recover any other way.
+        // Showing empty boxes next to a filename that says them would be
+        // asking the person to retype what the screen already knew.
+        #expect(model.seriesName == "Some Show")
+        #expect(model.season == "2")
+        #expect(model.episode == "4")
+        #expect(model.kind == .tvShow)
+        // The file does not carry these yet, so there is something to write.
+        #expect(model.hasChanges)
+    }
+
+    @Test("what the file says beats what its name says")
+    func storedTagsWinOverTheFilename() async throws {
+        let url = try sampleFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        var stored = MediaMetadata()
+        stored.title = "The Real Episode"
+        try await LatheMetadata.write(stored, to: url)
+
+        let model = TagItem()
+        await model.open(url)
+
+        // A release name is a guess; a tag was put there deliberately.
+        #expect(model.title == "The Real Episode")
     }
 
     @Test("a file that is not a media file says so")
@@ -75,7 +113,7 @@ struct MetadataEditorTests {
         let url = directory.appendingPathComponent("notes.txt")
         try Data("plain text".utf8).write(to: url)
 
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         #expect(model.store == nil)
@@ -86,9 +124,9 @@ struct MetadataEditorTests {
 
     @Test("blank fields are written as absent, not as empty tags")
     func blankFieldsBecomeNil() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.title = "   "
@@ -102,9 +140,9 @@ struct MetadataEditorTests {
 
     @Test("a film gets no show, an episode does")
     func showIsOnlySetWhenThereIsOne() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.title = "A Film"
@@ -120,9 +158,9 @@ struct MetadataEditorTests {
 
     @Test("a season that is not a number is left unset rather than guessed")
     func nonNumericSeasonIsDropped() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.seriesName = "A Show"
@@ -134,9 +172,9 @@ struct MetadataEditorTests {
 
     @Test("creators split on commas and lose their spacing")
     func creatorsAreSplit() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.creators = "Ada Lovelace,  Grace Hopper ,"
@@ -146,9 +184,9 @@ struct MetadataEditorTests {
 
     @Test("editing marks the form changed, reverting unmarks it")
     func changeTracking() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         #expect(!model.hasChanges)
@@ -165,7 +203,7 @@ struct MetadataEditorTests {
     func saveRoundTrips() async throws {
         let url = try sampleFile()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.title = "The Real Title"
@@ -184,9 +222,9 @@ struct MetadataEditorTests {
 
     @Test("after saving there is nothing left to save")
     func saveClearsChanges() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.title = "Settled"
@@ -200,9 +238,9 @@ struct MetadataEditorTests {
 
     @Test("a file whose store reports blanks is not permanently unsaved")
     func blankAndAbsentCompareEqual() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.title = "Written Once"
@@ -225,7 +263,7 @@ struct MetadataEditorTests {
     func saveDoesNotDestroyTheFile() async throws {
         let url = try sampleFile()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.title = "Still An Image"
@@ -242,9 +280,9 @@ struct MetadataEditorTests {
 
     @Test("artwork that is not an image is refused")
     func artworkMustBeAnImage() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         model.setArtwork(from: Data("not an image".utf8))
@@ -257,9 +295,9 @@ struct MetadataEditorTests {
 
     @Test("artwork is taken from its bytes, not from a claim")
     func artworkIsSniffed() async throws {
-        let url = try sampleFile()
+        let url = try sampleFile(named: "Plain Name.jpg")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         let jpeg = try Data(contentsOf: try sampleFile())
@@ -281,7 +319,7 @@ struct MetadataEditorTests {
 
         let url = try sampleFile()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let model = MetadataEditorModel()
+        let model = TagItem()
         await model.open(url)
 
         await model.lookUpFromFilename()

@@ -19,11 +19,57 @@ import LatheMeta
 /// untouched until ``save()``.
 @MainActor
 @Observable
-final class MetadataEditorModel {
+final class TagItem: Identifiable {
+
+    let id = UUID()
 
     // MARK: - The file
 
     private(set) var url: URL?
+
+    /// What the filename claims, parsed once when the file is opened.
+    ///
+    /// The basis for both the automatic lookup and the grouping, and worth
+    /// keeping rather than re-deriving: a release name is parsed the same way
+    /// every time, and the grid re-reads the grouping constantly.
+    private(set) var parsed: LookupQuery?
+
+    var displayName: String { url?.lastPathComponent ?? "" }
+
+    /// Which pile this file belongs in.
+    ///
+    /// The series name when the filename gave up an episode marker, otherwise
+    /// the single films pile. Taken from the filename rather than from the
+    /// file's existing tags because the usual case is a download that has no
+    /// tags at all — that is the reason to be here.
+    var groupKey: String {
+        if let series = seriesName.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+            return series
+        }
+        if let parsed, case .episode = parsed.kind {
+            return parsed.title
+        }
+        return TagItem.filmsGroup
+    }
+
+    static let filmsGroup = "Films"
+
+    /// Where this file is in the process, for the grid to show at a glance.
+    enum Status: Equatable {
+        case untagged
+        case edited
+        case written
+        case failed(String)
+    }
+
+    var status: Status {
+        if let problem { return .failed(problem) }
+        if hasChanges { return .edited }
+        if saved { return .written }
+        // A file that already carries a title is not untagged, whoever put it
+        // there.
+        return (original?.title?.isEmpty == false) ? .written : .untagged
+    }
 
     /// Where the tags live in this particular file — atoms, ID3, EXIF, PDF
     /// attributes. Shown because it explains why some fields are missing: a
@@ -120,26 +166,56 @@ final class MetadataEditorModel {
         defer { isLoading = false }
 
         url = fileURL
-        searchText = fileURL.deletingPathExtension().lastPathComponent
+        let name = fileURL.deletingPathExtension().lastPathComponent
+        searchText = name
+        parsed = MediaTitleParser().parse(name)
 
         // Detected separately from reading, because it answers a different
         // question: a file with no tags at all still has a store, and saying
         // so is more useful than an empty form with no explanation.
-        store = try? MetadataStore.detect(at: fileURL)
+        //
+        // Awaited rather than called directly: it reads the file's first bytes,
+        // and this model is main-actor isolated, so calling the synchronous
+        // form froze the whole application for as long as a network mount took
+        // to answer.
+        store = await LatheMetadata.store(of: fileURL)
 
         do {
             let metadata = try await LatheMetadata.read(fileURL)
             original = metadata
             fill(from: metadata)
+            seedFromFilename()
         } catch {
             // A file with nothing in it is not a failure — it is the most
             // common reason to be here.
             original = MediaMetadata()
             fill(from: MediaMetadata())
+            seedFromFilename()
             if store == nil {
                 problem = error.localizedDescription
             }
         }
+    }
+
+    /// Fills the series and numbering from what the filename said, where the
+    /// file itself said nothing.
+    ///
+    /// `Show.S02E04.1080p.WEB-DL` already contains the two facts hardest to
+    /// recover any other way, and a screen that parsed them and then showed
+    /// empty boxes would be asking the person to retype what it already knew.
+    ///
+    /// Only into empty fields: what the file says wins, because it was put
+    /// there deliberately and a release name is a guess.
+    ///
+    /// This does count as an unsaved change, which is correct — the file does
+    /// not carry these tags yet, and writing is exactly what would give them
+    /// to it.
+    private func seedFromFilename() {
+        guard let parsed, case .episode(let season, let episode) = parsed.kind else { return }
+        if seriesName.isEmpty { seriesName = parsed.title }
+        if self.season.isEmpty, let season { self.season = String(season) }
+        if self.episode.isEmpty, let episode { self.episode = String(episode) }
+        if kind == nil { kind = .tvShow }
     }
 
     /// Said when a drop could only be taken as a copy.
@@ -220,6 +296,61 @@ final class MetadataEditorModel {
         }
     }
 
+    // MARK: - Doing it automatically
+
+    /// Looks the file up and takes the best answer, without asking.
+    ///
+    /// For a batch, where stopping on every file to choose defeats the point.
+    /// The chosen match is still recorded, so the grid can show what it picked
+    /// and the inspector can show the alternatives — automatic is not the same
+    /// as unaccountable.
+    ///
+    /// - Parameter seriesMatch: a series already identified for this file's
+    ///   group. Passing it keeps every episode of a show on the same series —
+    ///   searching per episode can land on a remake or a regional variant for
+    ///   one file and not the next — and spends one request instead of one per
+    ///   file.
+    func autoTag(seriesMatch: MetadataMatch? = nil) async {
+        guard let url else { return }
+
+        if let seriesMatch, let parsed, case .episode(let season, let episode) = parsed.kind {
+            var match = seriesMatch
+            match.season = season
+            match.episode = episode
+            await choose(match)
+            return
+        }
+
+        await runSearch { try await LatheMetadata.candidates(for: url) }
+        guard let best = candidates.first else { return }
+        await choose(best)
+    }
+
+    /// The series this file belongs to, identified once for a whole group.
+    func identifySeries() async throws -> MetadataMatch? {
+        guard let parsed, case .episode = parsed.kind else { return nil }
+        return try await LatheMetadata
+            .search(parsed.title, kind: parsed.kind)
+            .first { $0.kind == .tvShow }
+    }
+
+    /// Takes the descriptive fields from another file's tags.
+    ///
+    /// Season and episode numbers are deliberately not among them: they are
+    /// what distinguishes the files from each other, and copying them across a
+    /// selection would make every episode claim to be the same one.
+    func importTags(from metadata: MediaMetadata) {
+        if let value = metadata.title { title = value }
+        if let value = metadata.summary { summary = value }
+        if let value = metadata.longDescription { longDescription = value }
+        if let value = metadata.genre { genre = value }
+        if !metadata.creators.isEmpty { creators = metadata.creators.joined(separator: ", ") }
+        if let value = metadata.kind { kind = value }
+        if let value = metadata.show?.seriesName { seriesName = value }
+        if let art = metadata.artwork.first { artwork = art }
+        saved = false
+    }
+
     // MARK: - Saving
 
     func save() async {
@@ -243,6 +374,27 @@ final class MetadataEditorModel {
             problem = error.localizedDescription
         }
     }
+
+    /// Records that these tags went into a different file — a copy, or a
+    /// conversion — rather than into this item's own.
+    ///
+    /// The item keeps pointing at the original, which is still on disk and
+    /// still says what it always did. What changed is that there is now a
+    /// tagged file elsewhere, and claiming this one was written would be a
+    /// lie the next save would act on.
+    func markWritten(to target: URL) {
+        writtenTo = target
+        saved = true
+        problem = nil
+    }
+
+    func reportFailure(_ text: String) {
+        problem = text
+        saved = false
+    }
+
+    /// Where a copy or conversion of this file was written, if anywhere.
+    private(set) var writtenTo: URL?
 
     func revert() {
         guard let original else { return }
@@ -315,4 +467,9 @@ final class MetadataEditorModel {
     func removeArtwork() {
         artwork = nil
     }
+}
+
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

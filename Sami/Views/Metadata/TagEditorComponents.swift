@@ -1,0 +1,450 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import Lathe
+import LatheLookup
+import LatheMeta
+
+#if os(macOS)
+import AppKit
+#endif
+
+// MARK: - One file in the grid
+
+/// A file as a card: its artwork if it has any, what it will be called, and
+/// where it is in the process.
+struct TagItemCard: View {
+    @Bindable var item: TagItem
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let artwork = item.artwork, let image = platformImage(artwork.data) {
+                        image.resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(.quaternary)
+                            .overlay {
+                                Image(systemName: "film")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(.tertiary)
+                            }
+                    }
+                }
+                .frame(height: 150)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                statusBadge
+                    .padding(6)
+            }
+
+            // The title it will be written with, falling back to the filename
+            // — which is what it currently is.
+            Text(item.title.isEmpty ? item.displayName : item.title)
+                .font(.callout.weight(.medium))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+
+            if let episode = episodeLabel {
+                Text(episode)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(item.displayName)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(isSelected ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear),
+                              lineWidth: 2))
+        .contentShape(.rect)
+    }
+
+    private var episodeLabel: String? {
+        guard let season = Int(item.season), let episode = Int(item.episode) else { return nil }
+        return String(format: "S%02dE%02d", season, episode)
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        switch item.status {
+        case .untagged:
+            EmptyView()
+        case .edited:
+            badge("pencil.circle.fill", .orange)
+        case .written:
+            badge("checkmark.circle.fill", .green)
+        case .failed:
+            badge("exclamationmark.triangle.fill", .red)
+        }
+    }
+
+    private func badge(_ symbol: String, _ color: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.title3)
+            .foregroundStyle(.white, color)
+            .shadow(radius: 2)
+    }
+
+    private func platformImage(_ data: Data) -> Image? {
+        #if os(macOS)
+        guard let image = NSImage(data: data) else { return nil }
+        return Image(nsImage: image)
+        #else
+        guard let image = UIImage(data: data) else { return nil }
+        return Image(uiImage: image)
+        #endif
+    }
+}
+
+// MARK: - One file's tags
+
+/// The inspector for a single file: what it says, what it will say, and the
+/// candidates if a lookup has run.
+struct TagInspector: View {
+    @Bindable var item: TagItem
+
+    var body: some View {
+        Form {
+            Section {
+                Text(item.displayName)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                if let store = item.store {
+                    Text("Tags stored as \(store.description)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let written = item.writtenTo {
+                    Label("Written to \(written.lastPathComponent)", systemImage: "checkmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+            }
+
+            if let problem = item.problem {
+                Section {
+                    Label {
+                        Text(problem).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                }
+            }
+
+            Section("Look Up") {
+                TextField("Search for", text: $item.searchText)
+                    .onSubmit { Task { await item.lookUp(kind: .unknown) } }
+                HStack {
+                    Button("Search") { Task { await item.lookUp(kind: .unknown) } }
+                        .disabled(item.isSearching || !item.hasAPIKey)
+                    if item.isSearching { ProgressView().controlSize(.small) }
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if !item.candidates.isEmpty {
+                Section("Matches") {
+                    ForEach(item.candidates) { match in
+                        Button {
+                            Task { await item.choose(match) }
+                        } label: {
+                            CandidateRow(
+                                match: match,
+                                thumbnail: item.thumbnails[match.id],
+                                isChosen: item.selectedCandidate?.id == match.id)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            TagFields(item: item)
+
+            Section {
+                HStack {
+                    if item.hasChanges {
+                        Button("Revert") { item.revert() }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// The editable fields, shared by the single-file inspector and anywhere else
+/// that edits one file's tags.
+struct TagFields: View {
+    @Bindable var item: TagItem
+
+    var body: some View {
+        Section("Tags") {
+            LabeledContent("Title") {
+                TextField("Title", text: $item.title).labelsHidden()
+            }
+
+            Picker("Kind", selection: $item.kind) {
+                // The field with consequences beyond display: `stik` decides
+                // whether a player files this under Movies or TV Shows.
+                Text("Not set").tag(MediaKind?.none)
+                ForEach(MediaKind.allCases, id: \.rawValue) { kind in
+                    Text(kind.displayName).tag(MediaKind?.some(kind))
+                }
+            }
+
+            LabeledContent("Series") {
+                TextField("Series name", text: $item.seriesName).labelsHidden()
+            }
+
+            HStack {
+                LabeledContent("Season") {
+                    TextField("—", text: $item.season).labelsHidden().frame(maxWidth: 60)
+                }
+                Spacer(minLength: 12)
+                LabeledContent("Episode") {
+                    TextField("—", text: $item.episode).labelsHidden().frame(maxWidth: 60)
+                }
+            }
+
+            LabeledContent("Genre") {
+                TextField("Genre", text: $item.genre).labelsHidden()
+            }
+
+            LabeledContent("Creators") {
+                TextField("Comma separated", text: $item.creators).labelsHidden()
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Summary").font(.caption).foregroundStyle(.secondary)
+                TextField("One line", text: $item.summary, axis: .vertical).lineLimit(1...3)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Description").font(.caption).foregroundStyle(.secondary)
+                TextField("The long one", text: $item.longDescription, axis: .vertical)
+                    .lineLimit(2...6)
+            }
+        }
+    }
+}
+
+struct CandidateRow: View {
+    let match: MetadataMatch
+    let thumbnail: Data?
+    let isChosen: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Group {
+                if let thumbnail, let image = platformImage(thumbnail) {
+                    image.resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    RoundedRectangle(cornerRadius: 3).fill(.quaternary)
+                }
+            }
+            .frame(width: 32, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(match.title).font(.callout.weight(.medium)).lineLimit(1)
+                HStack(spacing: 6) {
+                    if let year = match.year {
+                        Text(String(year)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if let kind = match.kind {
+                        Text(kind.displayName).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            if isChosen { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
+        }
+        .contentShape(.rect)
+    }
+
+    private func platformImage(_ data: Data) -> Image? {
+        #if os(macOS)
+        guard let image = NSImage(data: data) else { return nil }
+        return Image(nsImage: image)
+        #else
+        guard let image = UIImage(data: data) else { return nil }
+        return Image(uiImage: image)
+        #endif
+    }
+}
+
+// MARK: - Several files at once
+
+/// Editing a selection.
+///
+/// Only the fields that are sensible to share: a season's worth of episodes
+/// usually wants one genre and one series name, and never wants one episode
+/// number. Each field is applied on demand rather than continuously, so
+/// selecting several files does not immediately overwrite anything.
+struct MultipleSelectionInspector: View {
+    let items: [TagItem]
+
+    @State private var seriesName = ""
+    @State private var genre = ""
+    @State private var creators = ""
+    @State private var kind: MediaKind?
+
+    var body: some View {
+        Form {
+            Section {
+                Text("\(items.count) files selected")
+                    .font(.headline)
+                Text("Set a field for all of them. Titles, season and episode numbers stay per-file — they are what tells these files apart.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("Apply To All") {
+                applyRow("Series", text: $seriesName) { $0.seriesName = seriesName }
+                applyRow("Genre", text: $genre) { $0.genre = genre }
+                applyRow("Creators", text: $creators) { $0.creators = creators }
+
+                HStack {
+                    Picker("Kind", selection: $kind) {
+                        Text("Not set").tag(MediaKind?.none)
+                        ForEach(MediaKind.allCases, id: \.rawValue) { value in
+                            Text(value.displayName).tag(MediaKind?.some(value))
+                        }
+                    }
+                    Button("Apply") {
+                        for item in items { item.kind = kind }
+                    }
+                }
+            }
+
+            Section("Numbering") {
+                Button("Number Episodes In Order") {
+                    // What a folder of correctly-ordered but unnumbered files
+                    // needs, and the one bulk edit that is per-file by nature.
+                    for (offset, item) in items.enumerated() where item.episode.isEmpty {
+                        item.episode = String(offset + 1)
+                    }
+                }
+                Text("Fills empty episode numbers in the order shown.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func applyRow(
+        _ label: String, text: Binding<String>, apply: @escaping (TagItem) -> Void
+    ) -> some View {
+        HStack {
+            LabeledContent(label) {
+                TextField(label, text: text).labelsHidden()
+            }
+            Button("Apply") { for item in items { apply(item) } }
+                .disabled(text.wrappedValue.isEmpty)
+        }
+    }
+}
+
+// MARK: - Writing
+
+/// What the write is going to do, decided before it happens.
+struct WriteOptionsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let batch: TagBatch
+    let settings: OptimizationSettings
+
+    @State private var overwriteOriginals = true
+    @State private var destination: URL?
+    @State private var convert = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Write Tags")
+                .font(.title3.weight(.semibold))
+
+            Text("\(batch.targets.count) file\(batch.targets.count == 1 ? "" : "s") — \(batch.selection.isEmpty ? "everything, since nothing is selected" : "the current selection").")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker("", selection: $overwriteOriginals) {
+                Text("Change the original files").tag(true)
+                Text("Write copies to another folder").tag(false)
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+
+            if !overwriteOriginals {
+                HStack {
+                    Text(destination?.path ?? "No folder chosen")
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(destination == nil ? .secondary : .primary)
+                    Spacer(minLength: 0)
+                    Button("Choose…") { chooseFolder() }
+                }
+            }
+
+            Divider()
+
+            Toggle("Convert with Sami's settings first", isOn: $convert)
+            Text("Tags go into the converted file. The other order would lose them — an encode rebuilds the container and does not carry arbitrary tags across.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if convert && overwriteOriginals {
+                Label {
+                    Text("Converted files are written beside the originals, which are left alone. A conversion is a new file, not an edit.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Write") {
+                    let target: TagBatch.Destination = overwriteOriginals
+                        ? .inPlace
+                        : .folder(destination ?? FileManager.default.temporaryDirectory)
+                    dismiss()
+                    Task { await batch.write(to: target, convert: convert, settings: settings) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!overwriteOriginals && destination == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    private func chooseFolder() {
+        #if os(macOS)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK { destination = panel.url }
+        #endif
+    }
+}

@@ -1,0 +1,301 @@
+import Foundation
+import Observation
+import Lathe
+import LatheLookup
+import LatheMeta
+
+/// A pile of files being tagged together.
+///
+/// Tagging one file at a time is the rare case. The common one is a folder of
+/// downloads — a season of a show, a handful of films — where every file needs
+/// the same treatment and the only per-file decisions are which episode it is
+/// and whether the match is right.
+///
+/// So the unit of work here is the batch: files are added, grouped by what
+/// their names say they are, looked up as groups, edited individually or
+/// several at once, and written in one pass.
+@MainActor
+@Observable
+final class TagBatch {
+
+    private(set) var items: [TagItem] = []
+
+    /// Which items the inspector is editing. Several at once is normal: a
+    /// whole season usually wants the same genre and artwork.
+    var selection: Set<UUID> = []
+
+    // MARK: - Progress
+
+    private(set) var isWorking = false
+    private(set) var activity: String?
+    private(set) var completed = 0
+    private(set) var total = 0
+    private(set) var problem: String?
+
+    /// What the last write actually did, per file, so a partial failure names
+    /// the files that failed rather than reporting one number.
+    private(set) var report: [String] = []
+
+    var hasAPIKey: Bool { LatheMetadata.hasAPIKey }
+
+    var selectedItems: [TagItem] {
+        items.filter { selection.contains($0.id) }
+    }
+
+    /// The items an action applies to: the selection, or everything when
+    /// nothing is selected. Acting on everything is what a batch screen is
+    /// for, and requiring a select-all first is friction with no safety value
+    /// — nothing here writes without a separate, explicit command.
+    var targets: [TagItem] {
+        selection.isEmpty ? items : selectedItems
+    }
+
+    // MARK: - Grouping
+
+    struct Group: Identifiable {
+        var id: String { name }
+        let name: String
+        let items: [TagItem]
+
+        var isFilms: Bool { name == TagItem.filmsGroup }
+    }
+
+    /// Films last, series alphabetically.
+    ///
+    /// Sorted within a group by season and episode when they are known, so a
+    /// season reads in order rather than in whatever order the files were
+    /// dropped — which for a directory listing is alphabetical, and puts
+    /// episode 10 before episode 2.
+    var groups: [Group] {
+        let grouped = Dictionary(grouping: items, by: \.groupKey)
+        return grouped
+            .map { name, items in Group(name: name, items: items.sorted(by: Self.inOrder)) }
+            .sorted { left, right in
+                if left.isFilms != right.isFilms { return !left.isFilms }
+                return left.name.localizedStandardCompare(right.name) == .orderedAscending
+            }
+    }
+
+    private static func inOrder(_ left: TagItem, _ right: TagItem) -> Bool {
+        let leftSeason = Int(left.season) ?? Int.max
+        let rightSeason = Int(right.season) ?? Int.max
+        if leftSeason != rightSeason { return leftSeason < rightSeason }
+        let leftEpisode = Int(left.episode) ?? Int.max
+        let rightEpisode = Int(right.episode) ?? Int.max
+        if leftEpisode != rightEpisode { return leftEpisode < rightEpisode }
+        return left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
+    }
+
+    // MARK: - Adding
+
+    func add(_ urls: [URL]) async {
+        isWorking = true
+        problem = nil
+        defer { isWorking = false; activity = nil }
+
+        let known = Set(items.compactMap(\.url))
+        let fresh = urls.filter { !known.contains($0) }
+        total = fresh.count
+        completed = 0
+
+        for url in fresh {
+            activity = "Reading \(url.lastPathComponent)"
+            let item = TagItem()
+            await item.open(url)
+            // A file with no tag store at all is not something this screen can
+            // do anything with, and silently dropping it would look like the
+            // drop failed.
+            if item.store == nil {
+                report.append("\(url.lastPathComponent): no tags can be stored in this file")
+            } else {
+                items.append(item)
+            }
+            completed += 1
+        }
+    }
+
+    func remove(_ ids: Set<UUID>) {
+        items.removeAll { ids.contains($0.id) }
+        selection.subtract(ids)
+    }
+
+    func removeAll() {
+        items.removeAll()
+        selection.removeAll()
+        report.removeAll()
+        problem = nil
+    }
+
+    // MARK: - Looking up
+
+    /// Looks up everything in `targets`, a group at a time.
+    ///
+    /// Each series is identified once and that match reused for its episodes,
+    /// which is both fewer requests and a more consistent answer: searching
+    /// per episode can land on a remake for one file and the original for the
+    /// next.
+    func findTags() async {
+        guard hasAPIKey else {
+            problem = "Add a TMDb API key to look anything up."
+            return
+        }
+
+        isWorking = true
+        problem = nil
+        report.removeAll()
+        defer { isWorking = false; activity = nil }
+
+        let working = targets
+        total = working.count
+        completed = 0
+
+        let byGroup = Dictionary(grouping: working, by: \.groupKey)
+        for (name, groupItems) in byGroup {
+            var seriesMatch: MetadataMatch?
+            if name != TagItem.filmsGroup {
+                activity = "Identifying \(name)"
+                seriesMatch = try? await groupItems.first?.identifySeries()
+                if seriesMatch == nil {
+                    report.append("\(name): no series matched, falling back to per-file search")
+                }
+            }
+
+            for item in groupItems {
+                activity = "Looking up \(item.displayName)"
+                await item.autoTag(seriesMatch: seriesMatch)
+                if item.problem != nil {
+                    report.append("\(item.displayName): \(item.problem ?? "")")
+                }
+                completed += 1
+            }
+        }
+    }
+
+    /// Copies one file's descriptive tags onto the selection.
+    func importTags(from url: URL) async {
+        isWorking = true
+        problem = nil
+        defer { isWorking = false; activity = nil }
+
+        do {
+            activity = "Reading \(url.lastPathComponent)"
+            let metadata = try await LatheMetadata.read(url)
+            for item in targets { item.importTags(from: metadata) }
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    // MARK: - Writing
+
+    /// Where the tagged files end up.
+    enum Destination: Equatable {
+        /// Write into the files themselves.
+        case inPlace
+        /// Copy to a folder first and write there, leaving the originals alone.
+        case folder(URL)
+    }
+
+    /// Writes the edited tags.
+    ///
+    /// - Parameter convert: also run the file through Sami's optimizer first,
+    ///   and write the tags into the converted file. Tagging first and
+    ///   converting afterwards would be the wrong order — an encode rebuilds
+    ///   the container and does not carry arbitrary tags across.
+    func write(
+        to destination: Destination,
+        convert: Bool,
+        settings: OptimizationSettings
+    ) async {
+        isWorking = true
+        problem = nil
+        report.removeAll()
+        defer { isWorking = false; activity = nil }
+
+        let working = targets
+        total = working.count
+        completed = 0
+
+        for item in working {
+            guard let source = item.url else { completed += 1; continue }
+            activity = "\(convert ? "Converting" : "Writing") \(item.displayName)"
+
+            do {
+                let target = try await prepare(
+                    item: item, source: source, destination: destination,
+                    convert: convert, settings: settings)
+
+                if target == source {
+                    await item.save()
+                    if let problem = item.problem {
+                        report.append("\(item.displayName): \(problem)")
+                    }
+                } else {
+                    // A copy, so the item's own save — which rewrites its
+                    // original — is the wrong call. The edited tags go into
+                    // the new file and the original is left untouched.
+                    try await LatheMetadata.write(item.edited, to: target)
+                    item.markWritten(to: target)
+                    report.append("\(item.displayName) → \(target.lastPathComponent)")
+                }
+            } catch {
+                item.reportFailure(error.localizedDescription)
+                report.append("\(item.displayName): \(error.localizedDescription)")
+            }
+            completed += 1
+        }
+    }
+
+    /// Produces the file the tags should be written into, converting and
+    /// copying as asked, and returns it.
+    private func prepare(
+        item: TagItem,
+        source: URL,
+        destination: Destination,
+        convert: Bool,
+        settings: OptimizationSettings
+    ) async throws -> URL {
+        switch (destination, convert) {
+        case (.inPlace, false):
+            return source
+
+        case (.folder(let folder), false):
+            let target = Self.uniqueURL(in: folder, named: source.lastPathComponent)
+            try FileManager.default.copyItem(at: source, to: target)
+            return target
+
+        case (.inPlace, true), (.folder, true):
+            let data = try Data(contentsOf: source, options: .mappedIfSafe)
+            let converted = try await SamiOnTheFlyOptimizer().optimize(
+                data: data, filename: source.lastPathComponent, settings: settings)
+
+            let folder: URL
+            if case .folder(let chosen) = destination {
+                folder = chosen
+            } else {
+                folder = source.deletingLastPathComponent()
+            }
+            let target = Self.uniqueURL(in: folder, named: converted.filename)
+            try converted.data.write(to: target, options: .atomic)
+            return target
+        }
+    }
+
+    /// A name nothing is already using.
+    ///
+    /// Converting in place produces a file beside the original — frequently
+    /// with the same name, when the format did not change — and overwriting
+    /// the source with its own conversion mid-batch is not recoverable.
+    static func uniqueURL(in folder: URL, named name: String) -> URL {
+        let base = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        var candidate = folder.appendingPathComponent(name)
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            let numbered = ext.isEmpty ? "\(base) \(suffix)" : "\(base) \(suffix).\(ext)"
+            candidate = folder.appendingPathComponent(numbered)
+            suffix += 1
+        }
+        return candidate
+    }
+}

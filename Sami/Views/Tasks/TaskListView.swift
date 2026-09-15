@@ -22,6 +22,9 @@ struct TaskListView: View {
     @State private var showingCompletion = false
     @State private var showingSettings = false
     @State private var showingMetadata = false
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @State private var completedTaskId: UUID?
 
     @State private var showingRunHistory = false
@@ -78,7 +81,11 @@ struct TaskListView: View {
                         }
 
                         Button {
+                            #if os(macOS)
+                            openWindow(id: "tag-editor")
+                            #else
                             showingMetadata = true
+                            #endif
                         } label: {
                             Label("Edit Tags…", systemImage: "tag")
                         }
@@ -133,10 +140,14 @@ struct TaskListView: View {
             .sheet(isPresented: $showingDeletionQueue) {
                 DeletionQueueReviewView()
             }
+            #if !os(macOS)
             .sheet(isPresented: $showingMetadata) {
-                MetadataEditorView()
-                    .environment(appState)
+                NavigationStack {
+                    TagEditorView()
+                        .environment(appState)
+                }
             }
+            #endif
             .sheet(isPresented: $showingRunHistory) {
                 if let taskId = runHistoryTaskId,
                    let task = appState.taskDefinitions.first(where: { $0.id == taskId }) {

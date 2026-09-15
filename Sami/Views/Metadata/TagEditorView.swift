@@ -1,0 +1,334 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import Lathe
+import LatheLookup
+import LatheMeta
+
+#if os(macOS)
+import AppKit
+#endif
+
+/// The tagging workspace.
+///
+/// A grid of files on the left, grouped the way they will end up in a library —
+/// each series together, films in their own pile — and an inspector on the
+/// right for whatever is selected. The grouping comes from the filenames, which
+/// is what there is to go on: the reason to be in this screen is that the files
+/// have no tags yet.
+///
+/// Everything is a batch. Look tags up for the whole pile, correct the two the
+/// parser got wrong, then write once. Nothing touches a file until the write,
+/// and the write is where it is decided whether the originals are changed, a
+/// copy is made, or the files are converted on the way.
+struct TagEditorView: View {
+    @Environment(AppState.self) private var appState
+
+    @State private var batch = TagBatch()
+    @State private var isImportingFiles = false
+    @State private var isImportingTagSource = false
+    @State private var isDropTargeted = false
+    @State private var apiKeyDraft = ""
+    @State private var showingWrite = false
+
+    private static let taggableTypes: [UTType] = [
+        .movie, .video, .mpeg4Movie, .quickTimeMovie, .audio, .mp3, .mpeg4Audio,
+        .image, .jpeg, .png, .heic, .tiff, .pdf
+    ]
+
+    private static let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16)]
+
+    var body: some View {
+        HSplitView {
+            grid
+                .frame(minWidth: 420, idealWidth: 620)
+            inspector
+                .frame(minWidth: 300, idealWidth: 340, maxWidth: 460)
+        }
+        .toolbar { toolbarContent }
+        .navigationTitle("Tag Editor")
+        .fileImporter(
+            isPresented: $isImportingFiles,
+            allowedContentTypes: Self.taggableTypes,
+            allowsMultipleSelection: true
+        ) { result in
+            guard case .success(let urls) = result else { return }
+            Task { await batch.add(urls) }
+        }
+        .fileImporter(
+            isPresented: $isImportingTagSource,
+            allowedContentTypes: Self.taggableTypes
+        ) { result in
+            guard case .success(let url) = result else { return }
+            Task { await batch.importTags(from: url) }
+        }
+        .sheet(isPresented: $showingWrite) {
+            WriteOptionsSheet(batch: batch, settings: appState.settings)
+        }
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup {
+            Button {
+                isImportingFiles = true
+            } label: {
+                Label("Add Files", systemImage: "plus")
+            }
+
+            Button {
+                Task { await batch.findTags() }
+            } label: {
+                Label("Find Tags", systemImage: "sparkle.magnifyingglass")
+            }
+            .disabled(batch.items.isEmpty || batch.isWorking || !batch.hasAPIKey)
+
+            Button {
+                isImportingTagSource = true
+            } label: {
+                Label("Import Tags", systemImage: "square.and.arrow.down")
+            }
+            .disabled(batch.items.isEmpty || batch.isWorking)
+
+            Button {
+                showingWrite = true
+            } label: {
+                Label("Write…", systemImage: "square.and.arrow.down.on.square")
+            }
+            .disabled(batch.items.isEmpty || batch.isWorking)
+        }
+    }
+
+    // MARK: - Grid
+
+    private var grid: some View {
+        VStack(spacing: 0) {
+            if !batch.hasAPIKey { apiKeyBanner }
+            if batch.isWorking { progressBar }
+
+            if batch.items.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 24, pinnedViews: [.sectionHeaders]) {
+                        ForEach(batch.groups) { group in
+                            Section {
+                                LazyVGrid(columns: Self.columns, spacing: 16) {
+                                    ForEach(group.items) { item in
+                                        TagItemCard(
+                                            item: item,
+                                            isSelected: batch.selection.contains(item.id)
+                                        )
+                                        .onTapGesture { select(item) }
+                                    }
+                                }
+                                .padding(.horizontal)
+                            } header: {
+                                groupHeader(group)
+                            }
+                        }
+                    }
+                    .padding(.vertical)
+                }
+            }
+
+            if !batch.report.isEmpty { reportFooter }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            addDropped(providers)
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [8]))
+                    .padding(8)
+            }
+        }
+    }
+
+    private func groupHeader(_ group: TagBatch.Group) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: group.isFilms ? "film" : "tv")
+                .foregroundStyle(.secondary)
+            Text(group.name)
+                .font(.headline)
+            Text("\(group.items.count)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.quaternary, in: Capsule())
+            Spacer(minLength: 0)
+            Button("Select") {
+                batch.selection = Set(group.items.map(\.id))
+            }
+            .buttonStyle(.link)
+            .font(.caption)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("No Files", systemImage: "tag")
+        } description: {
+            Text("Add videos, songs, images or PDFs — or drop a folder's worth here. Files that look like episodes are grouped by series automatically.")
+        } actions: {
+            Button("Add Files…") { isImportingFiles = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var apiKeyBanner: some View {
+        // Settable here rather than only in Settings: needing one is discovered
+        // in this window, and sending someone out of it to fix that loses the
+        // pile of files they just assembled.
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Add a TMDb API key to look tags up", systemImage: "key")
+                .font(.callout.weight(.medium))
+            Text("Free, and yours — Sami does not ship one. Tags can still be typed without it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                SecureField("API key or read access token", text: $apiKeyDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 320)
+                Button("Save") {
+                    LatheMetadata.apiKey = apiKeyDraft.trimmingCharacters(
+                        in: .whitespacesAndNewlines)
+                    apiKeyDraft = ""
+                }
+                .disabled(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Link("Get one", destination: URL(
+                    string: "https://www.themoviedb.org/settings/api")!)
+                    .font(.caption)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(12)
+        .background(.yellow.opacity(0.12))
+    }
+
+    private var progressBar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(batch.activity ?? "Working…")
+                    .font(.caption)
+                Spacer(minLength: 0)
+                if batch.total > 0 {
+                    Text("\(batch.completed) of \(batch.total)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ProgressView(
+                value: Double(batch.completed),
+                total: Double(max(batch.total, 1)))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private var reportFooter: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(batch.report.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(8)
+        }
+        .frame(maxHeight: 110)
+        .background(.quinary)
+    }
+
+    // MARK: - Inspector
+
+    @ViewBuilder
+    private var inspector: some View {
+        if batch.selectedItems.count == 1, let item = batch.selectedItems.first {
+            TagInspector(item: item)
+        } else if batch.selectedItems.count > 1 {
+            MultipleSelectionInspector(items: batch.selectedItems)
+        } else {
+            ContentUnavailableView(
+                "Nothing Selected",
+                systemImage: "sidebar.right",
+                description: Text("Select a file to edit its tags, or several to edit them together."))
+        }
+    }
+
+    // MARK: - Actions
+
+    private func select(_ item: TagItem) {
+        #if os(macOS)
+        if NSEvent.modifierFlags.contains(.command) {
+            if batch.selection.contains(item.id) {
+                batch.selection.remove(item.id)
+            } else {
+                batch.selection.insert(item.id)
+            }
+            return
+        }
+        #endif
+        batch.selection = [item.id]
+    }
+
+    private func addDropped(_ providers: [NSItemProvider]) -> Bool {
+        // In place, not the temporary copy: these files are going to be
+        // written to, and a copy would be tagged and then discarded.
+        let group = DispatchGroup()
+        let collected = URLBox()
+        for provider in providers {
+            group.enter()
+            _ = provider.loadInPlaceFileRepresentation(
+                forTypeIdentifier: UTType.item.identifier
+            ) { url, isInPlace, _ in
+                defer { group.leave() }
+                guard let url, isInPlace else { return }
+                collected.add(url)
+            }
+        }
+        group.notify(queue: .main) {
+            Task { await batch.add(collected.all) }
+        }
+        return true
+    }
+
+    /// Somewhere for the drop callbacks to put their URLs. They arrive on
+    /// arbitrary threads, so the array needs a lock rather than hope.
+    private final class URLBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var urls: [URL] = []
+        func add(_ url: URL) {
+            lock.lock(); defer { lock.unlock() }
+            // A folder expands to what is inside it: dropping a season's
+            // directory is the whole point, and refusing it because it is not
+            // a file would be pedantry.
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            else { return }
+            if isDirectory.boolValue {
+                let contents = (try? FileManager.default.contentsOfDirectory(
+                    at: url, includingPropertiesForKeys: nil,
+                    options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])) ?? []
+                urls.append(contentsOf: contents)
+            } else {
+                urls.append(url)
+            }
+        }
+        var all: [URL] {
+            lock.lock(); defer { lock.unlock() }
+            return urls
+        }
+    }
+}
