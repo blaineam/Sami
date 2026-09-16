@@ -140,6 +140,19 @@ struct TagEditorView: View {
                 Label("Write…", systemImage: "square.and.arrow.down.on.square")
             }
             .disabled(batch.items.isEmpty || batch.isWorking)
+
+            // Removing takes files OUT OF THE LIST. It never deletes anything
+            // from disk, which is why it is not styled as destructive — a red
+            // button here would suggest it does.
+            Button {
+                removeSelection()
+            } label: {
+                Label(
+                    batch.selection.isEmpty ? "Clear List" : "Remove",
+                    systemImage: batch.selection.isEmpty ? "xmark.circle" : "minus.circle")
+            }
+            .disabled(batch.items.isEmpty || batch.isWorking)
+            .help("Takes files out of this list. Nothing on disk is touched.")
         }
     }
 
@@ -164,6 +177,17 @@ struct TagEditorView: View {
                                             isSelected: batch.selection.contains(item.id)
                                         )
                                         .onTapGesture { select(item) }
+                                        .contextMenu {
+                                            Button("Remove from List") { remove(item) }
+                                            #if os(macOS)
+                                            if let url = item.url {
+                                                Button("Reveal in Finder") {
+                                                    NSWorkspace.shared
+                                                        .activateFileViewerSelecting([url])
+                                                }
+                                            }
+                                            #endif
+                                        }
                                     }
                                 }
                                 .padding(.horizontal)
@@ -181,6 +205,7 @@ struct TagEditorView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             addDropped(providers)
         }
+        .onDeleteCommand { removeSelection() }
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 12)
@@ -313,6 +338,22 @@ struct TagEditorView: View {
     }
 
     // MARK: - Actions
+
+    private func remove(_ item: TagItem) {
+        batch.remove([item.id])
+    }
+
+    /// Removes the selection, or empties the list when nothing is selected.
+    ///
+    /// Same rule as every other action in this window: no selection means all
+    /// of them. Nothing is deleted from disk either way.
+    private func removeSelection() {
+        if batch.selection.isEmpty {
+            batch.removeAll()
+        } else {
+            batch.remove(batch.selection)
+        }
+    }
 
     private func select(_ item: TagItem) {
         #if os(macOS)

@@ -97,7 +97,9 @@ enum LatheMetadata {
 
     /// What a file already says about itself.
     nonisolated static func read(_ url: URL) async throws -> MediaMetadata {
-        try await MetadataReader().read(MediaSource(url))
+        try await withAccess(to: url) {
+            try await MetadataReader().read(MediaSource(url))
+        }
     }
 
     /// Where this file keeps its tags.
@@ -106,7 +108,7 @@ enum LatheMetadata {
     /// an `async` wrapper here purely to guarantee it is not called on the
     /// main actor by accident.
     nonisolated static func store(of url: URL) async -> MetadataStore? {
-        try? MetadataStore.detect(at: url)
+        await withAccess(to: url) { try? MetadataStore.detect(at: url) }
     }
 
     // MARK: - Looking up
@@ -216,16 +218,84 @@ enum LatheMetadata {
     /// which also means a crash leaves the original intact rather than
     /// truncated.
     nonisolated static func write(_ metadata: MediaMetadata, to url: URL) async throws {
-        let working = url.deletingLastPathComponent()
-            .appendingPathComponent(".sami-tags-\(UUID().uuidString)")
-            .appendingPathExtension(url.pathExtension)
-        defer { try? FileManager.default.removeItem(at: working) }
+        try await withAccess(to: url) {
+            // Staged in our OWN temporary directory, not beside the original.
+            //
+            // A sandboxed app that was handed one file has permission for that
+            // file and nothing else — not its folder. The previous version
+            // wrote `.sami-tags-<uuid>` as a sibling, which the system refuses
+            // with "you don't have permission", and the refusal names the
+            // destination rather than the sibling, so it reads as though the
+            // chosen file itself were unwritable.
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("sami-tags-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: staging, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: staging) }
 
-        _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
-        // A replace rather than a delete-then-move: it keeps the original in
-        // place until the new file is ready to take over, and preserves the
-        // file's identity for anything holding a reference to it.
-        _ = try FileManager.default.replaceItemAt(url, withItemAt: working)
+            // The name is kept: MetadataWriter picks its container from the
+            // extension, and a staging file called `tmp` would be written as
+            // the wrong kind of file or refused outright.
+            let working = staging.appendingPathComponent(url.lastPathComponent)
+            _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
+            try install(working, over: url)
+        }
+    }
+
+    /// Puts the rewritten file where the original was.
+    ///
+    /// Two strategies, because the sandbox decides which is available and the
+    /// difference is not knowable in advance.
+    ///
+    /// `replaceItemAt` is the one worth having: the original stays in place
+    /// until the replacement is ready, the file keeps its identity for
+    /// anything holding a reference, and a crash leaves the original intact.
+    /// It needs permission to write in the enclosing *directory*, which a
+    /// folder grant gives and a single-file grant does not.
+    ///
+    /// Failing that, the contents are written over the original. That is what
+    /// a single-file grant permits, and it is genuinely worse: the write is
+    /// not atomic, so a crash partway through leaves a truncated file. It is
+    /// still better than refusing to save at all, and it is the only thing
+    /// available when someone has picked one file out of a folder.
+    private nonisolated static func install(_ working: URL, over url: URL) throws {
+        do {
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: working)
+            return
+        } catch {
+            guard isPermissionDenied(error) else { throw error }
+        }
+        // Deliberately NOT `.atomic`: an atomic write stages a sibling in the
+        // destination's directory, which is the permission we have just been
+        // refused, so it would fail in exactly the same way.
+        try Data(contentsOf: working).write(to: url)
+    }
+
+    private nonisolated static func isPermissionDenied(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain {
+            return ns.code == NSFileWriteNoPermissionError
+                || ns.code == NSFileReadNoPermissionError
+        }
+        if ns.domain == NSPOSIXErrorDomain {
+            return ns.code == Int(EPERM) || ns.code == Int(EACCES)
+        }
+        return false
+    }
+
+    /// Holds the security-scoped grant for the length of one piece of work.
+    ///
+    /// A URL from a file importer or a drop carries permission that has to be
+    /// switched on, and switching it on is not free-standing: it lasts until
+    /// it is switched off, and the file is unreachable outside that window.
+    /// Reading a file at open time and then writing it several minutes later —
+    /// which is exactly what a tag editor does — are two separate windows.
+    nonisolated static func withAccess<T>(
+        to url: URL, _ body: () async throws -> T
+    ) async rethrows -> T {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try await body()
     }
 
     /// Keeps whatever the file already said, filling only the gaps.
