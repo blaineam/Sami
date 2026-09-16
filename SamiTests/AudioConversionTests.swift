@@ -14,6 +14,7 @@
 
 import AVFoundation
 import Foundation
+import MachO
 import Lathe
 import LatheAudio
 import Testing
@@ -201,6 +202,49 @@ struct AudioConversionTests {
         #expect(description.mFormatID == kAudioFormatAppleLossless)
     }
 
+    /// The encoder call, end to end, through the framework the app ships.
+    ///
+    /// MP3 was written and switched off for a long time, so nothing had ever
+    /// encoded one from inside Sami. This goes through the real
+    /// `lame.framework` embedded in the app bundle — the same dynamic library
+    /// a user could replace — and reads the result back as MP3.
+    @Test("an MP3 conversion really is MP3", .enabled(if: AudioConversion.Format.isMP3Linked))
+    func convertsToMP3() async throws {
+        let source = try await Self.makeAudioSource()
+        defer { try? FileManager.default.removeItem(at: source) }
+        let out = Self.temporary("mp3")
+        defer { try? FileManager.default.removeItem(at: out) }
+
+        try await AudioConversion.convert(from: source, to: out, format: .mp3)
+
+        let description = try await Self.streamDescription(of: out)
+        #expect(description.mFormatID == kAudioFormatMPEGLayer3)
+
+        // An MPEG audio stream opens with either an ID3 tag or a frame sync.
+        let head = try FileHandle(forReadingFrom: out).read(upToCount: 3) ?? Data()
+        let isID3 = head.starts(with: Array("ID3".utf8))
+        let isSync = head.count >= 2 && head[head.startIndex] == 0xFF
+            && (head[head.startIndex + 1] & 0xE0) == 0xE0
+        #expect(isID3 || isSync, "the output does not start like an MP3")
+    }
+
+    /// The LGPL arrangement, checked in the running app rather than asserted
+    /// in a document: LAME has to come from its own dynamic library, loaded
+    /// from the bundle, so that it can be replaced.
+    @Test("LAME is loaded from its own framework, not built into the app",
+          .enabled(if: AudioConversion.Format.isMP3Linked))
+    func lameIsASeparateLibrary() throws {
+        let loaded = (0..<_dyld_image_count()).compactMap { index -> String? in
+            guard let name = _dyld_get_image_name(index) else { return nil }
+            return String(cString: name)
+        }
+        let lame = loaded.first { $0.contains("lame.framework") }
+        #expect(lame != nil, "lame.framework is not loaded as its own image")
+        if let lame {
+            #expect(lame.contains("Sami.app"), "lame.framework was loaded from outside the app bundle: \(lame)")
+        }
+    }
+
     @Test("a WAV conversion produces linear PCM at the source's own rate")
     func convertsToWAV() async throws {
         let source = try await Self.makeAudioSource()
@@ -369,12 +413,12 @@ struct AudioConversionTests {
     /// picker offering a format this binary cannot write.
     @Test("MP3 is offered only when the app was built to link LAME")
     func mp3MatchesWhatIsLinked() {
-        #if SAMI_ENABLE_MP3
-        #expect(AudioConversion.Format.available.contains(.mp3))
-        #else
-        #expect(!AudioConversion.Format.available.contains(.mp3),
-                "MP3 is in the picker but LAME is not linked")
-        #endif
+        // Asked of the app, not of this target's own compile flags — see
+        // `isMP3Linked` for why those disagree.
+        #expect(
+            AudioConversion.Format.available.contains(.mp3)
+                == AudioConversion.Format.isMP3Linked,
+            "the picker's MP3 option does not match whether LAME is linked")
 
         // Whatever the build, everything offered must be writable.
         #expect(AudioConversion.Format.available.contains(.aac))

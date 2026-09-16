@@ -119,10 +119,22 @@ enum AudioConversion {
         /// Until both happen the picker never shows MP3, so nobody can choose a
         /// format that cannot be written.
         nonisolated static var available: [Format] {
+            isMP3Linked ? allCases : allCases.filter { $0 != .mp3 }
+        }
+
+        /// Whether this binary was built with LAME.
+        ///
+        /// A runtime value rather than a bare `#if`, because the flag is set
+        /// on the APP target and the test target is compiled separately
+        /// without it. A test that checked `#if SAMI_ENABLE_MP3` itself always
+        /// took the "not linked" branch, whatever the app was built with — so
+        /// it asserted the wrong thing once MP3 shipped, and any MP3 test
+        /// gated the same way could never have run.
+        nonisolated static var isMP3Linked: Bool {
             #if SAMI_ENABLE_MP3
-            return allCases
+            return true
             #else
-            return allCases.filter { $0 != .mp3 }
+            return false
             #endif
         }
 

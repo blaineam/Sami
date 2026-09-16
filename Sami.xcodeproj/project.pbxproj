@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0D9F55163058995D00726EF8 /* Lathe in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55153058995D00726EF8 /* Lathe */; };
 		0D9F55173058995D00726EF9 /* LatheLookup in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55183058995D00726EF9 /* LatheLookup */; };
+		0D9F55193058995D00726EFA /* LatheMP3 in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F551A3058995D00726EFA /* LatheMP3 */; };
 		ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = F7664BB38AB80519F63D477C /* MillerKit */; };
 /* End PBXBuildFile section */
 
@@ -74,6 +75,7 @@
 				ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */,
 				0D9F55163058995D00726EF8 /* Lathe in Frameworks */,
 				0D9F55173058995D00726EF9 /* LatheLookup in Frameworks */,
+				0D9F55193058995D00726EFA /* LatheMP3 in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -137,6 +139,7 @@
 				F7664BB38AB80519F63D477C /* MillerKit */,
 				0D9F55153058995D00726EF8 /* Lathe */,
 				0D9F55183058995D00726EF9 /* LatheLookup */,
+				0D9F551A3058995D00726EFA /* LatheMP3 */,
 			);
 			productName = Sami;
 			productReference = 0DD0C55C2F2AFF5400BE6B9F /* Sami.app */;
@@ -484,6 +487,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.4.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blainemiller.Sami;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "SAMI_ENABLE_MP3 $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
@@ -560,6 +564,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.4.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blainemiller.Sami;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "SAMI_ENABLE_MP3 $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
@@ -735,7 +740,7 @@
 			repositoryURL = "https://github.com/blaineam/Lathe.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.9.4;
+				minimumVersion = 0.10.0;
 			};
 		};
 		A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */ = {
@@ -758,6 +763,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = LatheLookup;
+		};
+		0D9F551A3058995D00726EFA /* LatheMP3 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
+			productName = LatheMP3;
 		};
 		F7664BB38AB80519F63D477C /* MillerKit */ = {
 			isa = XCSwiftPackageProductDependency;

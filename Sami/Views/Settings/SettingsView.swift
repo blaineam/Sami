@@ -720,7 +720,18 @@ struct SettingsView: View {
                         // website links are the suite's canonical ones rather
                         // than the placeholder https://github.com this used
                         // to point at.
-                        AboutRows(app: .sami)
+                        VStack(alignment: .leading, spacing: 12) {
+                            AboutRows(app: .sami)
+                            // The open-source code inside the app. Required,
+                            // not courtesy: LAME's licence in particular asks
+                            // that users be told it can be replaced, and where
+                            // its source is.
+                            NavigationLink {
+                                AcknowledgementsView()
+                            } label: {
+                                Label("Acknowledgements", systemImage: "doc.text")
+                            }
+                        }
                     }
 
                     // Feedback & support. These are `SupportDisclosure` rows,
