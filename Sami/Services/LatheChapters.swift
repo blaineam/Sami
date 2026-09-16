@@ -8,24 +8,15 @@ import LatheCore
 
 /// Chapter markers: which files can have them, reading them, and writing them.
 ///
-/// # What Lathe offers, and what it does not
+/// # Who does the writing
 ///
-/// Lathe has no "put these chapters in this file" call. `MediaMetadata` has no
-/// chapter field, so `MetadataWriter` never writes any, and the transcoders
-/// only ever carry the *source's* chapters across. What Lathe does export is
-/// the part that is hard to get right: ``ChapterTrack``, whose `makeInput` and
-/// `beginWriting` build the `tx3g` text track, its sample description, and the
-/// `chap` track association that makes a text track a chapter list. That is
-/// public API, documented for exactly this, and it is what
-/// ``remux(_:to:chapters:)`` uses. The part written here is only the loop
-/// around it — the samples are copied, not encoded.
-///
-/// # Why this is a remux and not a metadata write
-///
-/// A chapter list is not metadata. It is a separate text track tied to the
-/// picture (or the sound) by a track reference, so changing it means writing a
-/// new container with a different set of tracks. The picture and sound are
-/// passed through bit for bit; only the container is rebuilt.
+/// Lathe's `ChapterWriter`. A chapter list is not a tag: it is a text track
+/// tied to the picture or the sound, so changing it means building a new
+/// container with every sample copied across. Lathe does that, carries the
+/// subtitles and tags along, and on macOS 26 writes an `.mp4` with the M4V
+/// brand when the MPEG-4 type would drop its tags. What stays here is the
+/// part that is Sami's: which files the editor offers chapters for, and the
+/// sentences it shows when it cannot.
 ///
 /// # Why every member here is `nonisolated`
 ///
@@ -144,178 +135,36 @@ enum LatheChapters {
     nonisolated static func remux(
         _ source: URL, to destination: URL, chapters: [Chapter]
     ) async throws {
-        let ext = source.pathExtension.lowercased()
-        guard let fileType = fileTypes[ext] else {
+        guard fileTypes[source.pathExtension.lowercased()] != nil else {
             throw Failure.unsupported(support(for: source).reason
                 ?? "Chapters can't be written into this file.")
         }
-
-        let asset = AVURLAsset(url: source)
-        let duration = try await asset.load(.duration)
-        let tracks = try await asset.load(.tracks)
-        let copied = tracks.filter {
-            [.video, .audio, .subtitle].contains($0.mediaType)
-        }
-        guard copied.contains(where: { $0.mediaType == .video || $0.mediaType == .audio })
-        else { throw Failure.nothingToCopy(source.lastPathComponent) }
-
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
         }
-
-        let reader = try AVAssetReader(asset: asset)
-        let writer = try AVAssetWriter(outputURL: destination, fileType: fileType)
-        // The tags that were written a moment ago, carried across. Without
-        // this a chapter edit would silently undo the title edit it was saved
-        // alongside.
-        writer.metadata = (try? await asset.load(.metadata)) ?? []
-
-        var pairs: [(AVAssetReaderTrackOutput, AVAssetWriterInput)] = []
-        var anchor: AVAssetWriterInput?
-        for track in copied {
-            let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-            output.alwaysCopiesSampleData = false
-            guard reader.canAdd(output) else { continue }
-
-            let hint = try await track.load(.formatDescriptions).first
-            let input = AVAssetWriterInput(
-                mediaType: track.mediaType, outputSettings: nil, sourceFormatHint: hint)
-            input.expectsMediaDataInRealTime = false
-            if track.mediaType == .video {
-                input.transform = try await track.load(.preferredTransform)
-            }
-            if let language = try? await track.load(.languageCode) {
-                input.languageCode = language
-            }
-            if let tag = try? await track.load(.extendedLanguageTag) {
-                input.extendedLanguageTag = tag
-            }
-            // A subtitle track that will not go in is dropped rather than
-            // failing the save; the picture and sound will.
-            guard writer.canAdd(input) else {
-                if track.mediaType == .subtitle { continue }
-                throw Failure.writerFailed(
-                    "\(fileType.rawValue) will not take this file's \(track.mediaType.rawValue)")
-            }
-            reader.add(output)
-            writer.add(input)
-            pairs.append((output, input))
-
-            // The chapter list hangs off the picture when there is one — a
-            // player looks for it on the track it is showing — and off the
-            // sound otherwise.
-            if anchor == nil || (track.mediaType == .video && anchor?.mediaType != .video) {
-                if track.mediaType != .subtitle { anchor = input }
-            }
-        }
-        guard let anchor else { throw Failure.nothingToCopy(source.lastPathComponent) }
-
-        let total = duration.isNumeric ? duration.seconds : nil
-        let list = chapters.normalisedChapters(totalDuration: total)
-        var chapterInput: AVAssetWriterInput?
-        if !list.isEmpty {
-            switch ChapterTrack.makeInput(for: list, writer: writer, associatedWith: anchor) {
-            case .attached(let input): chapterInput = input
-            case .refused(let reason): throw Failure.refused(reason)
-            }
-        }
-
-        guard reader.startReading() else {
-            throw Failure.writerFailed(reader.error?.localizedDescription ?? "the file could not be read")
-        }
-        guard writer.startWriting() else {
-            throw Failure.writerFailed(writer.error?.localizedDescription ?? "the writer would not start")
-        }
-        writer.startSession(atSourceTime: .zero)
-
-        // Started, not awaited: a writer drives its inputs together, and
-        // waiting for the chapter samples before feeding the media waits
-        // forever. See `ChapterTrack.beginWriting`.
-        let chapterWrite = chapterInput.map { ChapterTrack.beginWriting(list, to: $0) }
-
-        let boxes = pairs.map { PumpBox(output: $0.0, input: $0.1) }
-        let pumped = await withTaskGroup(of: Bool.self) { group in
-            for (index, box) in boxes.enumerated() {
-                group.addTask { await pump(box, label: "sami.chapters.\(index)") }
-            }
-            var all = true
-            for await ok in group { all = all && ok }
-            return all
-        }
-
-        let outcome = await chapterWrite?.value
-        guard pumped, reader.status != .failed else {
-            writer.cancelWriting()
-            throw Failure.writerFailed(
-                reader.error?.localizedDescription
-                    ?? writer.error?.localizedDescription
-                    ?? "a sample could not be copied")
-        }
-        await writer.finishWriting()
-        guard writer.status == .completed else {
-            throw Failure.writerFailed(writer.error?.localizedDescription ?? "the file did not finish")
-        }
-
-        let written = outcome?.written ?? 0
-        guard written == list.count else {
-            throw Failure.incomplete(written: written, expected: list.count, reason: outcome?.failure)
+        do {
+            _ = try await ChapterWriter().write(chapters, into: source, writingTo: destination)
+        } catch let error as ChapterError {
+            throw Failure(error, source: source)
         }
     }
+}
 
-    // MARK: - Pumping
-
-    /// One reader output and the input it feeds, carried onto the queue that
-    /// `requestMediaDataWhenReady` runs its block on — which is the crossing
-    /// that API exists for.
-    nonisolated private final class PumpBox: @unchecked Sendable {
-        let output: AVAssetReaderTrackOutput
-        let input: AVAssetWriterInput
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<Bool, Never>?
-
-        init(output: AVAssetReaderTrackOutput, input: AVAssetWriterInput) {
-            self.output = output
-            self.input = input
-        }
-
-        func arm(_ continuation: CheckedContinuation<Bool, Never>) {
-            lock.lock(); self.continuation = continuation; lock.unlock()
-        }
-
-        /// The block is re-entered, and resuming twice is a crash.
-        func finish(_ ok: Bool) {
-            lock.lock()
-            let pending = continuation
-            continuation = nil
-            lock.unlock()
-            pending?.resume(returning: ok)
-        }
-    }
-
-    /// Copies one track, driven by the writer rather than polled.
-    ///
-    /// Polling `isReadyForMoreMediaData` one track at a time stalls: the
-    /// writer interleaves, and will not take more video until it has had some
-    /// audio. One `requestMediaDataWhenReady` per input, all running at once,
-    /// is the arrangement that finishes.
-    private nonisolated static func pump(_ box: PumpBox, label: String) async -> Bool {
-        await withCheckedContinuation { continuation in
-            box.arm(continuation)
-            let queue = DispatchQueue(label: label)
-            box.input.requestMediaDataWhenReady(on: queue) {
-                while box.input.isReadyForMoreMediaData {
-                    guard let sample = box.output.copyNextSampleBuffer() else {
-                        box.input.markAsFinished()
-                        box.finish(true)
-                        return
-                    }
-                    guard box.input.append(sample) else {
-                        box.input.markAsFinished()
-                        box.finish(false)
-                        return
-                    }
-                }
-            }
+extension LatheChapters.Failure {
+    /// Lathe's reason, in the words the inspector shows.
+    nonisolated init(_ error: ChapterError, source: URL) {
+        switch error {
+        case .unsupportedContainer:
+            self = .unsupported(LatheChapters.support(for: source).reason
+                ?? "Chapters can't be written into this file.")
+        case .noMediaTrack:
+            self = .nothingToCopy(source.lastPathComponent)
+        case .refused(let reason):
+            self = .refused(reason)
+        case let .incomplete(written, expected, reason):
+            self = .incomplete(written: written, expected: expected, reason: reason)
+        default:
+            self = .writerFailed(error.localizedDescription)
         }
     }
 }
