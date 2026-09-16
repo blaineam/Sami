@@ -114,4 +114,4 @@ new_territories: yes
 
 ## price
 <!-- Base-territory (USA) customer price — applied by: rocket price "Sami" --apply -->
-4.99
+14.99
