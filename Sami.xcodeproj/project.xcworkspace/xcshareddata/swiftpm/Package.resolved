@@ -1,24 +1,24 @@
 {
-  "originHash" : "7d6d93a0440d8101756fde9fdcb40ef9518f4ea6534855d4422db7acb814e74e",
-  "pins" : [
+  "originHash": "7d6d93a0440d8101756fde9fdcb40ef9518f4ea6534855d4422db7acb814e74e",
+  "pins": [
     {
-      "identity" : "lathe",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/blaineam/Lathe.git",
-      "state" : {
-        "revision" : "00862fca1a322c59fcc11d3570f5ae25fbb709e6",
-        "version" : "0.8.4"
+      "identity": "lathe",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/blaineam/Lathe.git",
+      "state": {
+        "revision": "cf3148ee376014d726ff7fa90cac37fb203f1124",
+        "version": "0.9.4"
       }
     },
     {
-      "identity" : "millerkit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/blaineam/MillerKit",
-      "state" : {
-        "revision" : "d21d5744e3cabba1a21bc65be8c8fa0c50e78c1a",
-        "version" : "1.1.0"
+      "identity": "millerkit",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/blaineam/MillerKit",
+      "state": {
+        "revision": "d21d5744e3cabba1a21bc65be8c8fa0c50e78c1a",
+        "version": "1.1.0"
       }
     }
   ],
-  "version" : 3
+  "version": 3
 }
