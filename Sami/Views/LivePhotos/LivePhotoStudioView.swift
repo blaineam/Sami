@@ -24,10 +24,10 @@ struct LivePhotoStudioView: View {
 
         var title: String {
             switch self {
-            case .library: "From Library"
-            case .halves: "Photo + Video"
-            case .animation: "Animation → Live"
-            case .video: "Video → Animation"
+            case .library: "Take Apart"
+            case .halves: "Combine"
+            case .animation: "Make Live"
+            case .video: "Make Animation"
             }
         }
     }
@@ -53,6 +53,10 @@ struct LivePhotoStudioView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                // Short titles, and a control no wider than they need: the
+                // longer ones ran past both edges of the sheet.
+                .fixedSize()
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal)
                 .padding(.top, 12)
                 .disabled(studio.isWorking)
@@ -160,7 +164,7 @@ struct LivePhotoStudioView: View {
             }
             .disabled(!studio.canMakeFromHalves)
         } header: {
-            Text("Photo + Video → Live Photo")
+            Text("Combine a Photo and a Video into a Live Photo")
         } footer: {
             Text("The two are given a shared identifier and saved to your library as one "
                  + "Live Photo. The video should be a few seconds long.")
@@ -183,7 +187,7 @@ struct LivePhotoStudioView: View {
             }
             .disabled(!studio.canMakeFromAnimation)
         } header: {
-            Text("Animation → Live Photo")
+            Text("Make a Live Photo from an Animation")
         } footer: {
             Text("A GIF, animated PNG, animated WebP or HEIC sequence. The first frame is "
                  + "often a blank or a fade — pick the one that should show at rest.")
@@ -199,10 +203,10 @@ struct LivePhotoStudioView: View {
                 Label("Choose Videos…", systemImage: "film.stack")
             }
         } header: {
-            Text("Live Photo Video → Animation")
+            Text("Make an Animation from a Live Photo's Video")
         } footer: {
             Text("For a Live Photo's .mov that is already in Files. For ones still in your "
-                 + "library, use From Library and export as Animation.")
+                 + "library, use Take Apart and export as Animation.")
         }
     }
 
