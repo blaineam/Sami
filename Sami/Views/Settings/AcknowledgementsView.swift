@@ -55,6 +55,18 @@ struct AcknowledgementsView: View {
             note: nil
         ),
         Component(
+            id: "ruffle",
+            name: "Ruffle",
+            version: "0.6.0",
+            licence: "Apache License 2.0 or MIT, at your option",
+            purpose: "Playing Flash movies, to capture them as animations, video or pages.",
+            resource: "Ruffle-Apache-2.0-OR-MIT",
+            links: [("Ruffle project", URL(string: "https://ruffle.rs")!),
+                    ("Source", URL(string: "https://github.com/ruffle-rs/ruffle")!)],
+            note: "Copyright (c) 2018 Ruffle LLC and Ruffle contributors. Ruffle is a "
+                + "reimplementation of the Flash Player and contains no Adobe code."
+        ),
+        Component(
             id: "lathe",
             name: "Lathe",
             version: nil,
