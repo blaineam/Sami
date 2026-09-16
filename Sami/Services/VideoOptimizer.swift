@@ -61,8 +61,8 @@ actor VideoOptimizer {
             // Straight from the asset: exporting it first only to read it back
             // would be a full extra encode.
             let options = AV1EncodeOptions(
-                maxWidth: Int(targetResolution.width),
-                maxHeight: Int(targetResolution.height),
+                resize: .fit(PixelSize(
+                    width: Int(targetResolution.width), height: Int(targetResolution.height))),
                 frameRate: targetFrameRate > 0 ? Double(targetFrameRate) : nil,
                 bitrate: targetBitrate)
             let progress = ProgressHandle(sink: progressCallback.map { report in

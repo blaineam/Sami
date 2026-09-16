@@ -1,6 +1,40 @@
 # Changelog
 
-## Unreleased
+## v2.0.0 — Unreleased
+
+Sami becomes a media toolbox: the optimizer it was, plus conversion, tags, Live
+Photos and Flash movies, on a new engine.
+
+### Added
+- **Tools on the main screen.** Convert & Combine, Edit Tags, Live Photos and Flash
+  Movies each get a card, in one row on a wide window and two by two on a narrow one.
+- **Convert & Combine.** Drop files or folders and turn them into another format —
+  images, video, audio, animations, PDFs and comic archives — or combine a folder of
+  images into one animation, PDF or book.
+- **More formats.** WebP (still and animated) and AVIF images; AV1 video, encoded on
+  the device, with a progress bar and a clear note while a long encode runs; MP3
+  audio.
+- **Tag editor.** Titles, artists, artwork, TV and film details, chapters and
+  subtitles for video and music files, with online lookup using your own TMDb and
+  OpenSubtitles keys. On the Mac it fills its window, with details in an inspector.
+- **Live Photos.** Take a Live Photo apart, combine a photo and a video into one,
+  turn a video into a Live Photo, or turn one into an animation — each on its own tab.
+- **Flash movies.** Open a `.swf`, play it with its sound, and record it at up to 4K
+  at a high frame rate — even with the speakers muted — then save it or convert it.
+  The pictures and sounds a movie stores can also be extracted as files.
+
+### Changed
+- **The media engine is Lathe 1.0**, the open-source library Sami is built on.
+- **Optimizing shows its work.** The current step, the file and any note sit on their
+  own lines, and a run ends by saying what was skipped and why, and what failed.
+- **Statistics sync through iCloud per device**, count each file under the right
+  type, and survive a reset on another device.
+
+### Fixed
+- Saving tags to an MP4 no longer deletes its chapters.
+- File work no longer runs on the main thread, so large batches stay responsive.
+
+## Earlier unreleased fixes
 
 ### Fixed
 - **The folder-permission and settings text is no longer English-only.** Ten strings

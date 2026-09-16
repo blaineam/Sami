@@ -144,7 +144,7 @@ enum SWFConversion {
             lines.append("\(name) does contain media, but only in formats Sami cannot decode, "
                          + "so nothing was extracted. Capture can still record the movie as it "
                          + "plays.")
-        case .unrecognisedContent:
+        case .unrecognizedContent:
             lines.append("\(name) is mostly made of data the Flash specification does not "
                          + "describe, so nothing was extracted.")
         case .empty:
