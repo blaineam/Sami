@@ -69,6 +69,10 @@ enum MediaResourceType: String, CaseIterable, Identifiable, Sendable, Codable {
     case video = "Video"
     case pdf = "PDF"
     case unknown = "Unknown"
+    /// Appended rather than slotted in beside the other stills: raw values are
+    /// persisted, order is not, but a new case at the end is the one that
+    /// cannot be mistaken for a rename.
+    case webp = "WebP"
 
     var id: String { rawValue }
 
@@ -82,12 +86,13 @@ enum MediaResourceType: String, CaseIterable, Identifiable, Sendable, Codable {
         case .video: return "video"
         case .pdf: return "doc.richtext"
         case .unknown: return "questionmark.square"
+        case .webp: return "globe"
         }
     }
 
     var canOptimize: Bool {
         switch self {
-        case .raw, .jpeg, .png, .gif, .video, .pdf:
+        case .raw, .jpeg, .png, .gif, .video, .pdf, .webp:
             return true
         case .heif, .unknown:
             return false
@@ -103,6 +108,7 @@ enum MediaResourceType: String, CaseIterable, Identifiable, Sendable, Codable {
         case .gif: return "Optimize with gifski/palette reduction"
         case .video: return "Transcode with HEVC"
         case .pdf: return "Compress embedded images"
+        case .webp: return "Re-encode as WebP (animated WebP is kept as it is)"
         case .unknown: return "Cannot optimize"
         }
     }
@@ -141,6 +147,13 @@ enum MediaResourceType: String, CaseIterable, Identifiable, Sendable, Codable {
                 return .gif
             }
 
+            // Before the generic image fallback below, which used to catch it
+            // and send a WebP down the PNG path — out the other side as HEIF,
+            // a web file turned into one the web cannot show.
+            if utType.conforms(to: .webP) {
+                return .webp
+            }
+
             // Movie / video covers mp4, mov, m4v, avi, mkv, webm, etc. — this is the
             // fix for the reported MP4 bug.
             if utType.conforms(to: .movie) || utType.conforms(to: .video) {
@@ -173,6 +186,7 @@ enum MediaResourceType: String, CaseIterable, Identifiable, Sendable, Codable {
         if uti.contains("png") { return .png }
         if uti.contains("tiff") || uti.contains("bmp") { return .png }
         if uti.contains("gif") { return .gif }
+        if uti.contains("webp") { return .webp }
         if uti.contains("video") || uti.contains("movie") || uti.contains("mpeg") ||
            uti.contains("mp4") || uti.contains("mov") || uti.contains("m4v") ||
            uti.contains("avi") || uti.contains("mkv") || uti.contains("matroska") ||

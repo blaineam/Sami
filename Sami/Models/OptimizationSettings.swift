@@ -438,7 +438,10 @@ enum VideoCodec: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .h264: return "Widely compatible, larger files"
         case .hevc: return "Better compression, smaller files"
-        case .av1: return "Best compression, smallest files (newest)"
+        // Said here rather than hidden: no Apple chip encodes AV1 in hardware,
+        // so this is the CPU alone, and a batch that HEVC finishes in minutes
+        // can take this an hour.
+        case .av1: return "Smallest files, but slow: encoded on the CPU, many times longer than H.265. Plays on M3 / A17 Pro and later, and in browsers"
         }
     }
 
@@ -450,9 +453,22 @@ enum VideoCodec: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Available codecs for UI selection (excludes AV1 - not production ready)
+    /// The codecs a picker offers.
+    ///
+    /// All three. AV1 was hidden while its encoder was a Homebrew binary the
+    /// sandbox could not run; it is SVT-AV1 linked into the app now, and slow
+    /// rather than broken — which ``description`` says out loud.
     static var availableCases: [VideoCodec] {
-        [.h264, .hevc]
+        [.hevc, .h264, .av1]
+    }
+
+    /// A short name for a segmented control.
+    var shortLabel: String {
+        switch self {
+        case .h264: return "H.264"
+        case .hevc: return "H.265"
+        case .av1: return "AV1"
+        }
     }
 }
 

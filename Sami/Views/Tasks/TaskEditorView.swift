@@ -631,6 +631,11 @@ struct TaskEditorView: View {
                             Spacer()
                         }
 
+                        Text(videoCodec.description)
+                            .font(.caption)
+                            .foregroundStyle(videoCodec == .av1 ? .orange : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
                         HStack {
                             Text("Max Resolution")
                                 .frame(width: 120, alignment: .leading)

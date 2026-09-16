@@ -284,7 +284,7 @@ struct MediaTypeBadge: View {
 
     private var shouldShow: Bool {
         switch resourceType {
-        case .raw, .gif, .png:
+        case .raw, .gif, .png, .webp:
             return true
         default:
             return false
@@ -296,6 +296,7 @@ struct MediaTypeBadge: View {
         case .raw: return .orange
         case .gif: return .purple
         case .png: return .blue
+        case .webp: return .teal
         default: return .gray
         }
     }

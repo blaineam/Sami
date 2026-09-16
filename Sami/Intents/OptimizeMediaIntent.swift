@@ -56,7 +56,7 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
     @Parameter(
         title: "Media",
         description: "The files to optimize: images, videos, or PDFs.",
-        supportedContentTypes: [.image, .jpeg, .png, .gif, .rawImage, .movie, .mpeg4Movie, .quickTimeMovie, .pdf]
+        supportedContentTypes: [.image, .jpeg, .png, .gif, .webP, .rawImage, .movie, .mpeg4Movie, .quickTimeMovie, .pdf]
     )
     var media: [IntentFile]
 

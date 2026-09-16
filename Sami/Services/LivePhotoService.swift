@@ -192,7 +192,12 @@ enum LivePhotoService {
     /// The video is built at the animation's *own* timing rather than a fixed
     /// frame rate: an animated image stores a delay per frame and they are
     /// routinely unequal, so resampling to 30fps changes how it plays.
+    ///
+    /// `@concurrent` because it decodes every frame: under approachable
+    /// concurrency a plain `nonisolated async` function runs on its caller's
+    /// actor, which for the quick task is the main one.
     @discardableResult
+    @concurrent
     nonisolated static func makePair(
         fromAnimated url: URL,
         into directory: URL,
@@ -234,7 +239,10 @@ enum LivePhotoService {
     /// - Parameter frameRate: frames per second to sample at. `nil` uses the
     ///   video's own nominal rate, which is the point — a Live Photo is not
     ///   always 30fps, and assuming one speeds the result up or slows it down.
+    ///
+    /// `@concurrent` for the same reason as ``makePair(fromAnimated:into:stillFrameIndex:longestEdge:identifier:)``.
     @discardableResult
+    @concurrent
     nonisolated static func animatedImage(
         fromVideo url: URL,
         to destination: URL,

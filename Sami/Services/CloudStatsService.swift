@@ -79,7 +79,7 @@ final class CloudStatsService {
 
     /// Valid media type keys for stats tracking
     private static let validTypes: Set<String> = [
-        "raw", "heif", "jpeg", "png", "gif", "video", "pdf", "unknown"
+        "raw", "heif", "jpeg", "png", "gif", "video", "pdf", "webp", "unknown"
     ]
 
     func recordOptimization(itemsSaved: Int, originalSize: Int64, optimizedSize: Int64, type: String) {
