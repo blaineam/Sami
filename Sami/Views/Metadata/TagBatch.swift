@@ -240,6 +240,15 @@ final class TagBatch {
             guard let source = item.url else { completed += 1; continue }
             activity = "\(convert ? "Converting" : "Writing") \(item.displayName)"
 
+            // Checked before anything is copied or converted, so a list with a
+            // chapter past the end costs nothing but the message.
+            if let issue = item.chapterIssues.first {
+                item.reportFailure(issue.message)
+                report.append("\(item.displayName): \(issue.message)")
+                completed += 1
+                continue
+            }
+
             do {
                 let target = try await prepare(
                     item: item, source: source, destination: destination,
@@ -254,7 +263,9 @@ final class TagBatch {
                     // A copy, so the item's own save — which rewrites its
                     // original — is the wrong call. The edited tags go into
                     // the new file and the original is left untouched.
-                    try await LatheMetadata.write(item.edited, to: target)
+                    try await LatheMetadata.write(
+                        item.edited, to: target,
+                        chapters: item.chaptersToWrite(into: target))
                     item.markWritten(to: target)
                     report.append("\(item.displayName) → \(target.lastPathComponent)")
                 }

@@ -3,6 +3,7 @@ import Observation
 import Lathe
 import LatheLookup
 import LatheMeta
+import LatheCore
 
 /// The state behind the tag editor.
 ///
@@ -93,6 +94,34 @@ final class TagItem: Identifiable {
     var kind: MediaKind?
     var artwork: Artwork?
 
+    // MARK: - Chapters
+
+    /// Whether this file can have chapters, and why not. Nil until opened.
+    private(set) var chapterSupport: LatheChapters.Support?
+
+    /// The file's length, which is what chapter times are checked against.
+    private(set) var duration: Double?
+
+    /// The chapters the file had when it was opened.
+    private(set) var originalChapters: [ChapterDraft] = []
+
+    /// The chapters as edited. Written with the tags, not on their own.
+    var chapters: [ChapterDraft] = []
+
+    var canEditChapters: Bool { chapterSupport?.isSupported == true }
+
+    /// What is wrong with the edited list. A save is refused while this is
+    /// not empty — writing a chapter past the end of the file produces a list
+    /// a player shows and cannot seek to.
+    var chapterIssues: [ChapterList.Issue] {
+        ChapterList.issues(in: chapters, duration: duration)
+    }
+
+    var chaptersChanged: Bool {
+        chapters.count != originalChapters.count
+            || zip(chapters, originalChapters).contains { !$0.sameContent(as: $1) }
+    }
+
     // MARK: - Lookup
 
     var searchText = ""
@@ -114,7 +143,7 @@ final class TagItem: Identifiable {
     /// button, so that pressing it always does something.
     var hasChanges: Bool {
         guard let original else { return false }
-        return Self.normalized(edited) != Self.normalized(original)
+        return chaptersChanged || Self.normalized(edited) != Self.normalized(original)
     }
 
     /// Metadata with blank strings treated as absent.
@@ -179,6 +208,7 @@ final class TagItem: Identifiable {
         // form froze the whole application for as long as a network mount took
         // to answer.
         store = await LatheMetadata.store(of: fileURL)
+        await loadChapters(from: fileURL)
 
         do {
             let metadata = try await LatheMetadata.read(fileURL)
@@ -227,6 +257,10 @@ final class TagItem: Identifiable {
     func close() {
         url = nil
         store = nil
+        chapterSupport = nil
+        duration = nil
+        originalChapters = []
+        chapters = []
         original = nil
         candidates = []
         thumbnails = [:]
@@ -355,13 +389,17 @@ final class TagItem: Identifiable {
 
     func save() async {
         guard let url else { return }
+        if let issue = chapterIssues.first {
+            problem = issue.message
+            return
+        }
         isSaving = true
         problem = nil
         defer { isSaving = false }
 
         do {
             let metadata = edited
-            try await LatheMetadata.write(metadata, to: url)
+            try await LatheMetadata.write(metadata, to: url, chapters: chaptersToWrite(into: url))
             // Re-read rather than assume: a store drops fields it cannot
             // represent — an MP3 has nowhere to put a season number — and the
             // form should show what the file now actually says, not what was
@@ -369,6 +407,7 @@ final class TagItem: Identifiable {
             let written = (try? await LatheMetadata.read(url)) ?? metadata
             original = written
             fill(from: written)
+            await loadChapters(from: url)
             saved = true
         } catch {
             problem = error.localizedDescription
@@ -399,6 +438,7 @@ final class TagItem: Identifiable {
     func revert() {
         guard let original else { return }
         fill(from: original)
+        chapters = originalChapters
         selectedCandidate = nil
         saved = false
     }
@@ -452,6 +492,118 @@ final class TagItem: Identifiable {
     private func trimmedOrNil(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    // MARK: - Chapters
+
+    /// Reads what the file can hold and what it holds.
+    ///
+    /// Supported only when the name says MP4-family *and* the bytes agree:
+    /// a `.mp4` that is really something else has no atoms to hang a chapter
+    /// track on.
+    private func loadChapters(from fileURL: URL) async {
+        var support = LatheChapters.support(for: fileURL)
+        if support.isSupported, store != .iTunesAtoms {
+            support = .unsupported(reason: "This file's name says MP4 but its contents "
+                + "don't, so chapters can't be written into it.")
+        }
+        chapterSupport = support
+        guard support.isSupported else {
+            duration = nil
+            originalChapters = []
+            chapters = []
+            return
+        }
+        duration = await LatheChapters.duration(of: fileURL)
+        originalChapters = await LatheChapters.read(fileURL).map(ChapterDraft.init)
+        chapters = originalChapters
+    }
+
+    /// The chapter list a write into `target` should carry, or nil to leave
+    /// chapters alone.
+    ///
+    /// Sent whenever the file has or will have chapters — not only when they
+    /// were edited — because the tag write is a container rewrite and does
+    /// not reliably keep them. Measured, not assumed: Lathe 0.9.4's
+    /// passthrough export keeps a `.mov`'s or `.m4v`'s chapter track and
+    /// drops an `.mp4`'s, so before this a title fix on an MP4 silently
+    /// deleted its chapters. `tagOnlySaveKeepsChapters` guards it.
+    func chaptersToWrite(into target: URL) -> [Chapter]? {
+        guard canEditChapters, LatheChapters.support(for: target).isSupported,
+              chaptersChanged || !originalChapters.isEmpty
+        else { return nil }
+        return ChapterList.chapters(from: chapters, duration: duration)
+    }
+
+    func addChapter() {
+        let start = ChapterList.nextStart(after: chapters, duration: duration)
+        chapters.append(ChapterDraft(start: start, title: "Chapter \(chapters.count + 1)"))
+        saved = false
+    }
+
+    func removeChapters(at offsets: IndexSet) {
+        chapters = chapters.enumerated()
+            .filter { !offsets.contains($0.offset) }
+            .map(\.element)
+        saved = false
+    }
+
+    func removeChapter(_ id: ChapterDraft.ID) {
+        chapters.removeAll { $0.id == id }
+        saved = false
+    }
+
+    func removeAllChapters() {
+        chapters = []
+        saved = false
+    }
+
+    /// See ``ChapterList/moveTitles(in:fromOffsets:toOffset:)`` for why this
+    /// moves names and not times.
+    func moveChapterTitles(fromOffsets source: IndexSet, toOffset destination: Int) {
+        chapters = ChapterList.moveTitles(in: chapters, fromOffsets: source, toOffset: destination)
+        saved = false
+    }
+
+    func sortChapters() {
+        chapters = ChapterList.sorted(chapters)
+        saved = false
+    }
+
+    /// Sets a chapter's start from typed text. False, and nothing changed,
+    /// when the text is not a time.
+    @discardableResult
+    func setChapterStart(_ id: ChapterDraft.ID, from text: String) -> Bool {
+        guard let seconds = ChapterList.parseTime(text),
+              let index = chapters.firstIndex(where: { $0.id == id })
+        else { return false }
+        chapters[index].start = seconds
+        saved = false
+        return true
+    }
+
+    /// Replaces the list with a chapter every `minutes`.
+    ///
+    /// Replaces rather than adds: interleaving a regular grid with chapters
+    /// someone placed by hand gives a list that is neither.
+    func fillChapters(everyMinutes minutes: Double) {
+        guard let duration else {
+            problem = "This file's length couldn't be read, so chapters can't be spaced across it."
+            return
+        }
+        chapters = ChapterList.everyInterval(minutes: minutes, duration: duration)
+        saved = false
+    }
+
+    /// Replaces the list with one read from pasted text, and returns the lines
+    /// that could not be read. Nothing is replaced when no line could be.
+    @discardableResult
+    func importChapters(from text: String) -> [ChapterList.ParseError] {
+        let parsed = ChapterList.parse(text)
+        guard !parsed.drafts.isEmpty else { return parsed.errors }
+        chapters = parsed.drafts
+        saved = false
+        return parsed.errors
     }
 
     // MARK: - Artwork
