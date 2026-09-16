@@ -31,21 +31,28 @@ import LatheCore
 ///
 /// All of that is `LatheMeta`'s business; this is the part that knows which
 /// file to hand it and where the values came from.
-/// # Why every member here is `nonisolated`
+/// # Why the async members are `@concurrent`, not just `nonisolated`
 ///
 /// This target builds with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, so an
-/// unannotated function in it runs on the main actor — including the
-/// synchronous parts of one that is `async`. Every function below either reads
-/// a file, rewrites a file, or talks to the network, and doing any of that on
-/// the main actor freezes the interface for as long as it takes.
+/// unannotated function in it runs on the main actor. Every async function
+/// below reads a file, rewrites a file, or talks to the network, and doing any
+/// of that on the main actor freezes the interface for as long as it takes.
+///
+/// **`nonisolated` alone does not fix that here.** The target also builds with
+/// `SWIFT_APPROACHABLE_CONCURRENCY`, under which a `nonisolated async`
+/// function runs on its *caller's* actor. Called from a view or a main-actor
+/// model — which is every caller — it therefore ran on the main thread anyway,
+/// synchronous file calls and all. This file said `nonisolated` for a long
+/// time, and the freeze on a network share that it was meant to remove was
+/// still there. `@concurrent` is what actually moves the work to the pool;
+/// `LatheMetadataIsolationTests` pins that, by observing the thread from
+/// inside `withAccess`, which every file operation goes through.
 ///
 /// It is not hypothetical. `MetadataStore.detect(at:)` reads sixteen bytes; on
 /// a local disk that is instant and on a network volume it is however long the
-/// mount takes to answer, during which the whole application is unresponsive —
-/// which is exactly what opening a file on a network share used to do.
-/// `FileManager.replaceItemAt` is worse: it copies the whole rewritten file.
+/// mount takes to answer. `FileManager.replaceItemAt` copies the whole file.
 ///
-/// Adding a member here without `nonisolated` reintroduces the freeze.
+/// Adding an async member here without `@concurrent` reintroduces the freeze.
 enum LatheMetadata {
 
     // MARK: - The key
@@ -54,8 +61,42 @@ enum LatheMetadata {
     private static let keychainAccount = "api-key"
 
     /// The user's TMDb key, or nil if they have not given one.
+    /// The key as last read or written, so the keychain is asked once.
+    ///
+    /// `hasAPIKey` is read from view bodies — the lookup section decides what
+    /// to show from it — so an uncached getter ran a keychain query on the
+    /// main thread every time a tag editor redrew, and the system logged a
+    /// warning for each one. The keychain is still the store; this only
+    /// remembers the answer. `.some(nil)` means "looked, and there is none".
+    private static let keyCache = KeyCache()
+
+    private final class KeyCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: String?? = .none
+        func get(_ load: () -> String?) -> String? {
+            lock.lock(); defer { lock.unlock() }
+            if case .some(let cached) = value { return cached }
+            let loaded = load()
+            value = .some(loaded)
+            return loaded
+        }
+        func set(_ newValue: String?) {
+            lock.lock(); defer { lock.unlock() }
+            value = .some(newValue)
+        }
+    }
+
     nonisolated static var apiKey: String? {
-        get {
+        get { keyCache.get(loadKeyFromKeychain) }
+        set {
+            storeKeyInKeychain(newValue)
+            let trimmed = newValue.flatMap { $0.isEmpty ? nil : $0 }
+            keyCache.set(trimmed)
+        }
+    }
+
+    private nonisolated static func loadKeyFromKeychain() -> String? {
+        do {
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: keychainService,
@@ -71,7 +112,10 @@ enum LatheMetadata {
             else { return nil }
             return key
         }
-        set {
+    }
+
+    private nonisolated static func storeKeyInKeychain(_ newValue: String?) {
+        do {
             let base: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: keychainService,
@@ -97,7 +141,7 @@ enum LatheMetadata {
     // MARK: - Reading
 
     /// What a file already says about itself.
-    nonisolated static func read(_ url: URL) async throws -> MediaMetadata {
+    @concurrent nonisolated static func read(_ url: URL) async throws -> MediaMetadata {
         try await withAccess(to: url) {
             try await MetadataReader().read(MediaSource(url))
         }
@@ -108,7 +152,7 @@ enum LatheMetadata {
     /// Synchronous in Lathe, and it reads the file's first bytes, so it gets
     /// an `async` wrapper here purely to guarantee it is not called on the
     /// main actor by accident.
-    nonisolated static func store(of url: URL) async -> MetadataStore? {
+    @concurrent nonisolated static func store(of url: URL) async -> MetadataStore? {
         await withAccess(to: url) { try? MetadataStore.detect(at: url) }
     }
 
@@ -117,7 +161,7 @@ enum LatheMetadata {
     /// For a file with no poster anywhere — home video, a recording, anything
     /// a lookup will never find — the file itself is the only source of a
     /// picture there is.
-    nonisolated static func middleFrame(of url: URL) async throws -> Data {
+    @concurrent nonisolated static func middleFrame(of url: URL) async throws -> Data {
         try await withAccess(to: url) {
             let staging = FileManager.default.temporaryDirectory
                 .appendingPathComponent("sami-frame-\(UUID().uuidString)", isDirectory: true)
@@ -165,14 +209,14 @@ enum LatheMetadata {
     /// which `MediaTitleParser` already understands. It gets it right most of
     /// the time and wrong some of the time, which is exactly why the result is
     /// a *list* to choose from rather than an answer to apply.
-    nonisolated static func candidates(for url: URL) async throws -> [MetadataMatch] {
+    @concurrent nonisolated static func candidates(for url: URL) async throws -> [MetadataMatch] {
         guard let key = apiKey else { throw Failure.noAPIKey }
         let query = MediaTitleParser().parse(url.deletingPathExtension().lastPathComponent)
         return try await TMDbProvider(credentials: .init(apiKey: key)).search(query)
     }
 
     /// Candidates for something the user typed, when the filename was wrong.
-    nonisolated static func search(_ text: String, kind: LookupQuery.Kind = .unknown) async throws
+    @concurrent nonisolated static func search(_ text: String, kind: LookupQuery.Kind = .unknown) async throws
         -> [MetadataMatch]
     {
         guard let key = apiKey else { throw Failure.noAPIKey }
@@ -187,7 +231,7 @@ enum LatheMetadata {
     /// all is that the answer is not certain, and a write that happens before
     /// you have seen what it contains is a write you have to undo. This is the
     /// same fetch with the write left off.
-    nonisolated static func details(
+    @concurrent nonisolated static func details(
         for match: MetadataMatch, includeArtwork: Bool = true
     ) async throws -> MediaMetadata {
         guard let key = apiKey else { throw Failure.noAPIKey }
@@ -205,7 +249,7 @@ enum LatheMetadata {
     /// Deliberately the thumbnail size and not the embedded one: a list of ten
     /// candidates at embedding resolution is several megabytes fetched to draw
     /// something an inch tall.
-    nonisolated static func thumbnail(for match: MetadataMatch) async -> Data? {
+    @concurrent nonisolated static func thumbnail(for match: MetadataMatch) async -> Data? {
         guard let key = apiKey, match.artworkReference != nil else { return nil }
         let provider = TMDbProvider(credentials: .init(apiKey: key))
         return try? await provider.artwork(for: match, size: .thumbnail)?.data
@@ -219,7 +263,7 @@ enum LatheMetadata {
     ///   Off by default: the usual reason to be here is that what the file says
     ///   is wrong.
     @discardableResult
-    nonisolated static func apply(
+    @concurrent nonisolated static func apply(
         _ match: MetadataMatch,
         to url: URL,
         includeArtwork: Bool = true,
@@ -256,7 +300,7 @@ enum LatheMetadata {
     ///   the same staging directory and installed in the same single step as
     ///   the tags, so a save is one replacement of the original, not two. See
     ///   ``LatheChapters`` for why chapters are a second pass at all.
-    nonisolated static func write(
+    @concurrent nonisolated static func write(
         _ metadata: MediaMetadata, to url: URL, chapters: [Chapter]? = nil
     ) async throws {
         if chapters != nil, case .unsupported(let reason) = LatheChapters.support(for: url) {
@@ -347,9 +391,19 @@ enum LatheMetadata {
     /// it is switched off, and the file is unreachable outside that window.
     /// Reading a file at open time and then writing it several minutes later —
     /// which is exactly what a tag editor does — are two separate windows.
-    nonisolated static func withAccess<T>(
+    #if DEBUG
+    /// Told, for each file operation, whether it began on the main thread.
+    /// Tests only — it is how "this does not block the interface" becomes
+    /// something a test can fail.
+    nonisolated(unsafe) static var accessObserver: ((_ onMainThread: Bool) -> Void)?
+    #endif
+
+    @concurrent nonisolated static func withAccess<T>(
         to url: URL, _ body: () async throws -> T
     ) async rethrows -> T {
+        #if DEBUG
+        accessObserver?(pthread_main_np() != 0)
+        #endif
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         return try await body()
