@@ -197,11 +197,22 @@ struct TagEditorView: View {
                         }
                     }
                     .padding(.vertical)
+                    // Content hugs the top. Without this the grid is laid out
+                    // at its natural height and then centred in whatever space
+                    // it was given, so a handful of files float in the middle
+                    // of an empty window.
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             if !batch.report.isEmpty { reportFooter }
         }
+        // The whole pane, not just as much of it as the content needs. A VStack
+        // sizes to its content and is then centred by its parent, which is why
+        // the grid appeared squashed into a band until selecting something
+        // forced a re-layout.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             addDropped(providers)
         }
