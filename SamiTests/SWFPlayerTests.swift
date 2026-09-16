@@ -113,6 +113,49 @@ struct SWFPlayerTests {
         #expect(abs(Int(size.width) - 320) <= 2 && abs(Int(size.height) - 240) <= 2, "\(size)")
         #expect(!(try await asset.loadTracks(withMediaType: .audio)).isEmpty,
                 "the file has no sound although the speakers were only muted")
+
+        // What Convert does with it next. A recording from the web view is
+        // not shaped like a camera's file — variable frame timing, a
+        // fragmented layout — and has to go through every codec anyway.
+        // Off screen, WebKit composites the canvas once, so this recording
+        // holds very few frames; a window someone is looking at gives a full
+        // sequence. What is checked here is that conversion keeps whatever
+        // the recording has.
+        let sourceFrames = try await Self.frameCount(recording.url)
+        #expect(sourceFrames >= 1)
+        for codec in [VideoCodec.av1, .hevc, .h264] {
+            var settings = OptimizationSettings()
+            settings.videoCodec = codec
+            settings.autoVideoQuality = false
+            settings.videoQuality = 0.7
+            settings.maxVideoResolution = .uhd4k
+            let out = directory.appendingPathComponent("out-\(codec)", isDirectory: true)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+            do {
+                let converted = try await VideoOptimizer().optimizeVideo(
+                    at: recording.url, settings: settings, outputDirectory: out)
+                let tracks = try await AVURLAsset(url: converted).loadTracks(withMediaType: .video)
+                #expect(!tracks.isEmpty, "\(codec): no video in \(converted.lastPathComponent)")
+                let frames = try await Self.frameCount(converted)
+                #expect(frames >= sourceFrames, "\(codec): \(frames) frames from \(sourceFrames)")
+            } catch {
+                Issue.record("\(codec) conversion of a recording failed: \(error)")
+            }
+        }
+    }
+
+    private static func frameCount(_ url: URL) async throws -> Int {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { return 0 }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        reader.add(output)
+        reader.startReading()
+        var count = 0
+        while let sample = output.copyNextSampleBuffer() {
+            count += CMSampleBufferGetNumSamples(sample)
+        }
+        return count
     }
 
     private func wait(

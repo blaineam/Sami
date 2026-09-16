@@ -14,6 +14,23 @@ struct LivePhotoStudioView: View {
 
     @State private var importing: ImportTarget?
     @State private var showingShare = false
+    @State private var tab: Tab = .library
+
+    /// One job per tab. They share nothing but the results list, and all four
+    /// on one scrolling page read as a single form to fill in top to bottom.
+    enum Tab: String, CaseIterable, Identifiable {
+        case library, halves, animation, video
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .library: "From Library"
+            case .halves: "Photo + Video"
+            case .animation: "Animation → Live"
+            case .video: "Video → Animation"
+            }
+        }
+    }
 
     private enum ImportTarget: Identifiable {
         case still, video, animation, videosToAnimate
@@ -30,15 +47,28 @@ struct LivePhotoStudioView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                fromLibrary
-                intoLibrary
-                fromAnimation
-                videoFiles
-                if !studio.messages.isEmpty || studio.isWorking { status }
+            VStack(spacing: 0) {
+                Picker("Action", selection: $tab) {
+                    ForEach(Tab.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal)
+                .padding(.top, 12)
+                .disabled(studio.isWorking)
+
+                Form {
+                    switch tab {
+                    case .library: fromLibrary
+                    case .halves: intoLibrary
+                    case .animation: fromAnimation
+                    case .video: videoFiles
+                    }
+                    if !studio.messages.isEmpty || studio.isWorking { status }
+                }
+                .formStyle(.grouped)
+                .disabled(studio.isWorking)
             }
-            .formStyle(.grouped)
-            .disabled(studio.isWorking)
             .navigationTitle("Live Photos")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -99,6 +129,7 @@ struct LivePhotoStudioView: View {
 
             if studio.output == .animated { animationSettings }
 
+
             // `.shared()` so each item comes back with its library identifier,
             // which is what reaches the original still and video. Without it
             // the picker hands over only a rendered copy of the photo.
@@ -111,7 +142,10 @@ struct LivePhotoStudioView: View {
                 Label("Choose Live Photos…", systemImage: "livephoto")
             }
         } header: {
-            Text("From Your Library")
+            Text("Take Live Photos Apart")
+        } footer: {
+            Text("Choose Live Photos from your library and save their still, their video, "
+                 + "both, or an animation made from the video.")
         }
     }
 
@@ -158,7 +192,7 @@ struct LivePhotoStudioView: View {
 
     private var videoFiles: some View {
         Section {
-            if studio.output != .animated { animationSettings }
+            animationSettings
             Button {
                 importing = .videosToAnimate
             } label: {
@@ -168,7 +202,7 @@ struct LivePhotoStudioView: View {
             Text("Live Photo Video → Animation")
         } footer: {
             Text("For a Live Photo's .mov that is already in Files. For ones still in your "
-                 + "library, choose Animation above.")
+                 + "library, use From Library and export as Animation.")
         }
     }
 

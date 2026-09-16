@@ -17,6 +17,13 @@ struct QuickTaskView: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var isProcessing = false
+    // What an optimize run is doing, and what it could not do. A video
+    // encode can take minutes — AV1 especially — and a disabled button with
+    // nothing else on screen reads as a click that did nothing.
+    @State private var optimizeActivity: String?
+    @State private var optimizeProgress = CombineProgress()
+    @State private var failures: [String] = []
+    @State private var skipNotes: [String] = []
     @State private var completedFiles: [URL] = []
     @State private var skippedFiles: [URL] = []
     @State private var totalSavings: Int64 = 0
@@ -501,6 +508,22 @@ struct QuickTaskView: View {
                 )
             }
 
+            if mode == .optimize, isProcessing, let activity = optimizeActivity {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(activity)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let fraction = optimizeProgress.fraction {
+                        ProgressView(value: fraction)
+                    } else {
+                        ProgressView().progressViewStyle(.linear)
+                    }
+                }
+                .padding(10)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            }
+
             // Action buttons
             HStack {
                 Button("Cancel") {
@@ -558,6 +581,8 @@ struct QuickTaskView: View {
                 completedFiles: completedFiles,
                 skippedFiles: skippedFiles,
                 totalSavings: totalSavings,
+                skipNotes: skipNotes,
+                failures: failures,
                 onDismiss: {
                     showingExport = false
                     appState.showingQuickTask = false
@@ -864,7 +889,10 @@ struct QuickTaskView: View {
         isProcessing = true
         completedFiles.removeAll()
         skippedFiles.removeAll()
+        failures.removeAll()
+        skipNotes.removeAll()
         totalSavings = 0
+        defer { optimizeActivity = nil; optimizeProgress.fraction = nil }
 
         #if DEBUG
         print("🚀 Starting quick optimization for \(appState.temporaryFiles.count) files")
@@ -884,7 +912,12 @@ struct QuickTaskView: View {
         settings.pdfImageQuality = pdfQuality
         settings.createBackup = false
 
-        for fileURL in appState.temporaryFiles {
+        let files = appState.temporaryFiles
+        for (index, fileURL) in files.enumerated() {
+            optimizeActivity = files.count > 1
+                ? "\(index + 1) of \(files.count): \(fileURL.lastPathComponent)"
+                : "Optimizing \(fileURL.lastPathComponent)"
+            optimizeProgress.fraction = nil
             // Try to access as security-scoped resource (for "Open With" files)
             // Temp files from drag & drop don't need this and will return false
             let needsSecurityScope = fileURL.startAccessingSecurityScopedResource()
@@ -952,10 +985,18 @@ struct QuickTaskView: View {
                     }
 
                 } else if ["mov", "mp4", "m4v"].contains(pathExtension) {
+                    if settings.videoCodec == .av1 {
+                        optimizeActivity = (optimizeActivity ?? "")
+                            + " — AV1 is encoded on the CPU and can take several minutes"
+                    }
+                    let progress = optimizeProgress
                     let outputURL = try await videoOptimizer.optimizeVideo(
                         at: fileURL,
                         settings: settings,
-                        outputDirectory: fileURL.deletingLastPathComponent()
+                        outputDirectory: fileURL.deletingLastPathComponent(),
+                        progressCallback: { fraction in
+                            Task { @MainActor in progress.fraction = min(max(fraction, 0), 1) }
+                        }
                     )
 
                     // Check if optimized version is smaller
@@ -973,6 +1014,12 @@ struct QuickTaskView: View {
                             #endif
                             try? FileManager.default.removeItem(at: outputURL)
                             skippedFiles.append(fileURL)
+                            skipNotes.append(
+                                "\(fileURL.lastPathComponent): the \(settings.videoCodec.rawValue) version was "
+                                + ByteCountFormatter.string(fromByteCount: Int64(optimizedSize), countStyle: .file)
+                                + ", not smaller than the original's "
+                                + ByteCountFormatter.string(fromByteCount: Int64(originalSize), countStyle: .file)
+                                + ", so the original was kept.")
                             continue  // Skip - already optimized
                         }
                     }
@@ -1012,9 +1059,7 @@ struct QuickTaskView: View {
                 AppStoreRatingManager.shared.incrementSignificantActionCount()
 
             } catch {
-                #if DEBUG
-                print("❌ Failed to optimize \(fileURL.lastPathComponent): \(error.localizedDescription)")
-                #endif
+                failures.append("\(fileURL.lastPathComponent): \(error.localizedDescription)")
             }
         }
 
@@ -1022,7 +1067,7 @@ struct QuickTaskView: View {
 
         // Show completion or export
         await MainActor.run {
-            if !completedFiles.isEmpty || !skippedFiles.isEmpty {
+            if !completedFiles.isEmpty || !skippedFiles.isEmpty || !failures.isEmpty {
                 showingExport = true
 
                 // Request review if appropriate (after successful optimizations)
@@ -1054,21 +1099,30 @@ struct ExportCompletionView: View {
     let completedFiles: [URL]
     let skippedFiles: [URL]
     let totalSavings: Int64
+    var skipNotes: [String] = []
+    var failures: [String] = []
     let onDismiss: () -> Void
 
     @State private var showingShareSheet = false
+
+    private var title: String {
+        if !completedFiles.isEmpty { return "Optimization Complete!" }
+        if !failures.isEmpty { return "Couldn't Optimize" }
+        return "Already Optimized"
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
                 // Success icon
-                Image(systemName: completedFiles.isEmpty ? "info.circle.fill" : "checkmark.circle.fill")
+                Image(systemName: !completedFiles.isEmpty ? "checkmark.circle.fill"
+                      : failures.isEmpty ? "info.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 60))
-                    .foregroundStyle(completedFiles.isEmpty ? .blue : .green)
+                    .foregroundStyle(!completedFiles.isEmpty ? .green : failures.isEmpty ? .blue : .orange)
 
                 // Summary
                 VStack(spacing: 8) {
-                    Text(completedFiles.isEmpty ? "Already Optimized" : "Optimization Complete!")
+                    Text(title)
                         .font(.title2.bold())
 
                     if !completedFiles.isEmpty {
@@ -1085,6 +1139,14 @@ struct ExportCompletionView: View {
                         Text("\(skippedFiles.count) file\(skippedFiles.count == 1 ? "" : "s") already optimized")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(skipNotes + failures, id: \.self) { line in
+                        Text(line)
+                            .font(.caption)
+                            .foregroundStyle(failures.contains(line) ? .orange : .secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 

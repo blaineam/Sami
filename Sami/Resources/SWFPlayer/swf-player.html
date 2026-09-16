@@ -38,6 +38,24 @@ try {
   // Leaves the display's own ratio in place; `ready` reports the real size.
 }
 
+// ## Frames
+//
+// A WebGL canvas keeps its picture only until the frame that drew it ends,
+// and Ruffle does not redraw every frame. A canvas stream left to notice
+// changes on its own caught Ruffle's first frame and nothing after it — a
+// recording of one still. So every WebGL context keeps its buffer, and the
+// recorder asks for frames itself, on a clock, from a picture that is
+// always there to read.
+(function preserveDrawingBuffers() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, attributes) {
+    if (type === "webgl" || type === "webgl2" || type === "experimental-webgl") {
+      attributes = Object.assign({}, attributes, { preserveDrawingBuffer: true });
+    }
+    return getContext.call(this, type, attributes);
+  };
+})();
+
 // ## Sound
 //
 // Ruffle plays through Web Audio. Every connection to a context's speakers is
@@ -298,7 +316,11 @@ const recorder = {
     if (!source) { fail("There's no picture to record yet."); return; }
     if (this.media) return;
 
-    const stream = source.captureStream(settings.framesPerSecond);
+    // Zero: no frames of its own accord. `requestFrame` on a timer instead,
+    // so the file has a steady rate whatever Ruffle's drawing does.
+    const stream = source.captureStream(0);
+    const videoTrack = stream.getVideoTracks()[0];
+    const interval = 1000 / settings.framesPerSecond;
     let hasAudio = false;
     for (const tap of window.samiAudio.taps) {
       if (tap.context.state === "suspended") tap.context.resume();
@@ -348,6 +370,13 @@ const recorder = {
     };
 
     media.start(1000);
+    let paused = () => media.state !== "recording";
+    const tick = () => {
+      if (media.state === "inactive") return;
+      if (!paused() && videoTrack && typeof videoTrack.requestFrame === "function") videoTrack.requestFrame();
+      setTimeout(tick, interval);
+    };
+    tick();
     post({ type: "recording", mimeType: media.mimeType || mimeType, size, hasAudio });
   },
 
