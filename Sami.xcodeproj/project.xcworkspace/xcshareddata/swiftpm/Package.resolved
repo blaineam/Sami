@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/blaineam/Lathe.git",
       "state" : {
-        "revision" : "d5db67d0fe22fd60b11879ce3a678ac4a7281ed4",
-        "version" : "0.12.0"
+        "revision" : "9de794c9073ff8664c3d7eb05b4751c1d1c56c3a",
+        "version" : "0.13.0"
       }
     },
     {

@@ -13,7 +13,7 @@
 		0D9F551B3058995D00726EFB /* LatheSWF in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F551C3058995D00726EFB /* LatheSWF */; };
 		0D9F551D3058995D00726EFC /* LatheSWFRender in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F551E3058995D00726EFC /* LatheSWFRender */; };
 		ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = F7664BB38AB80519F63D477C /* MillerKit */; };
-		5A11AF0200000000000000A1 /* SvtAv1Enc.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A11AF0100000000000000A1 /* SvtAv1Enc.xcframework */; };
+		0D9F55213058995D00726EFD /* LatheAV1 in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55223058995D00726EFD /* LatheAV1 */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,7 +37,6 @@
 		0DD0C55C2F2AFF5400BE6B9F /* Sami.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sami.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DD0C56B2F2AFF5500BE6B9F /* SamiTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SamiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DD0C5752F2AFF5500BE6B9F /* SamiUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SamiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		5A11AF0100000000000000A1 /* SvtAv1Enc.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = SvtAv1Enc.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -80,7 +79,7 @@
 				0D9F55163058995D00726EF8 /* Lathe in Frameworks */,
 				0D9F55173058995D00726EF9 /* LatheLookup in Frameworks */,
 				0D9F55193058995D00726EFA /* LatheMP3 in Frameworks */,
-				5A11AF0200000000000000A1 /* SvtAv1Enc.xcframework in Frameworks */,
+				0D9F55213058995D00726EFD /* LatheAV1 in Frameworks */,
 				0D9F551B3058995D00726EFB /* LatheSWF in Frameworks */,
 				0D9F551D3058995D00726EFC /* LatheSWFRender in Frameworks */,
 			);
@@ -109,17 +108,8 @@
 				0DD0C55E2F2AFF5400BE6B9F /* Sami */,
 				0DD0C56E2F2AFF5500BE6B9F /* SamiTests */,
 				0DD0C5782F2AFF5500BE6B9F /* SamiUITests */,
-				5A11AF0300000000000000A1 /* Vendor */,
 				0DD0C55D2F2AFF5400BE6B9F /* Products */,
 			);
-			sourceTree = "<group>";
-		};
-		5A11AF0300000000000000A1 /* Vendor */ = {
-			isa = PBXGroup;
-			children = (
-				5A11AF0100000000000000A1 /* SvtAv1Enc.xcframework */,
-			);
-			path = Vendor;
 			sourceTree = "<group>";
 		};
 		0DD0C55D2F2AFF5400BE6B9F /* Products */ = {
@@ -158,6 +148,7 @@
 				0D9F551A3058995D00726EFA /* LatheMP3 */,
 				0D9F551C3058995D00726EFB /* LatheSWF */,
 				0D9F551E3058995D00726EFC /* LatheSWFRender */,
+				0D9F55223058995D00726EFD /* LatheAV1 */,
 			);
 			productName = Sami;
 			productReference = 0DD0C55C2F2AFF5400BE6B9F /* Sami.app */;
@@ -760,7 +751,7 @@
 			repositoryURL = "https://github.com/blaineam/Lathe.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.12.0;
+				minimumVersion = 0.13.0;
 			};
 		};
 		A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */ = {
@@ -793,6 +784,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = LatheSWF;
+		};
+		0D9F55223058995D00726EFD /* LatheAV1 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
+			productName = LatheAV1;
 		};
 		0D9F551E3058995D00726EFC /* LatheSWFRender */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -1,5 +1,7 @@
 import Foundation
 @preconcurrency import AVFoundation
+import LatheAV1
+import LatheCore
 import CoreMedia
 import CoreVideo
 import VideoToolbox
@@ -53,23 +55,23 @@ actor VideoOptimizer {
         // Determine HDR status
         let preserveHDR = settings.preserveVideoHDR && videoInfo.isHDR
 
-        // SVT-AV1 for AV1 (no Apple encoder exists), AVAssetWriter for the rest.
+        // AV1 through Lathe's SVT-AV1 (no Apple device encodes AV1 in
+        // hardware), AVAssetWriter for the rest.
         if settings.videoCodec == .av1 {
-            // Straight from the asset. This used to export a full
-            // highest-quality copy first — an entire extra encode — only to
-            // read it back.
-            let config = SVTAV1Encoder.Configuration(
-                width: Int(targetResolution.width),
-                height: Int(targetResolution.height),
-                frameRate: targetFrameRate,
-                bitrate: targetBitrate
-            )
-            try await SVTAV1Encoder().encode(
-                asset: asset,
-                to: outputURL,
-                config: config,
-                progressCallback: progressCallback
-            )
+            // Straight from the asset: exporting it first only to read it back
+            // would be a full extra encode.
+            let options = AV1EncodeOptions(
+                maxWidth: Int(targetResolution.width),
+                maxHeight: Int(targetResolution.height),
+                frameRate: targetFrameRate > 0 ? Double(targetFrameRate) : nil,
+                bitrate: targetBitrate)
+            let progress = ProgressHandle(sink: progressCallback.map { report in
+                ObservingProgressSink { update in
+                    if let fraction = update.fraction { report(fraction) }
+                }
+            })
+            try await AV1Encoder().encode(
+                asset: asset, to: outputURL, options: options, progress: progress)
         } else {
             // Transcode with AVAssetWriter
             try await transcodeVideo(

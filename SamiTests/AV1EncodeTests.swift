@@ -2,7 +2,7 @@
 //  AV1EncodeTests.swift
 //  SamiTests
 //
-//  AV1 is encoded in software by the linked SVT-AV1, so these run a real
+//  AV1 is encoded in software by Lathe's SVT-AV1, so these run a real
 //  encode and then *decode the result*. A file that AVAssetWriter accepted is
 //  not evidence of anything: a track without a correct `av1C` box finishes
 //  writing cleanly and decodes to nothing.
@@ -98,44 +98,8 @@ struct AV1EncodeTests {
         #expect(config.count > 4 && config[config.startIndex + 2] & 0x40 != 0)
     }
 
-    // MARK: - The bitstream details, without an encoder
-
-    @Test("Temporal delimiters are stripped and everything else is kept, in order")
-    func stripsTemporalDelimiters() {
-        // TD (type 2, size 0), sequence header (type 1, 2 bytes), frame (type 6, 3 bytes)
-        let td: [UInt8] = [0x12, 0x00]
-        let seq: [UInt8] = [0x0A, 0x02, 0xAA, 0xBB]
-        let frame: [UInt8] = [0x32, 0x03, 0x01, 0x02, 0x03]
-        let stripped = AV1Bitstream.strippingTemporalDelimiters(Data(td + seq + frame))
-        #expect(stripped == Data(seq + frame))
-        #expect(AV1Bitstream.obus(in: stripped).map(\.type) == [1, 6])
-    }
-
-    @Test("av1C carries profile, level and 10-bit flag from the sequence header")
-    func configurationRecord() {
-        // seq_profile 0, still 0, reduced 0, timing 0, display_delay 0,
-        // op count 0, idc 0 (12 bits), level 8 (5 bits), tier 1.
-        // Bits: 000 0 0 0 0 00000 000000000000 01000 1
-        var bits = "000" + "0" + "0" + "0" + "0" + "00000" + String(repeating: "0", count: 12) + "01000" + "1"
-        while bits.count % 8 != 0 { bits += "0" }
-        var payload: [UInt8] = []
-        var index = bits.startIndex
-        while index < bits.endIndex {
-            let next = bits.index(index, offsetBy: 8)
-            payload.append(UInt8(bits[index..<next], radix: 2)!)
-            index = next
-        }
-        let header = Data([0x0A, UInt8(payload.count)] + payload)
-
-        let info = AV1Bitstream.sequenceInfo(from: header)
-        #expect(info == .init(profile: 0, level: 8, tier: 1))
-
-        let record = AV1Bitstream.configurationRecord(sequenceHeader: header, tenBit: true)
-        #expect(record[0] == 0x81)
-        #expect(record[1] == 8)
-        #expect(record[2] == 0x80 | 0x40 | 0x08 | 0x04)
-        #expect(record.suffix(from: 4) == header)
-    }
+    // The bitstream details — temporal-delimiter stripping, the av1C box —
+    // are tested in Lathe, beside the encoder that owns them.
 
     @Test("The codec is offered, and says it is slow")
     func av1IsOffered() {
