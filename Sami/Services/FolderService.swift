@@ -85,7 +85,7 @@ actor FolderService {
             print("❌ FolderService: Cannot save bookmark - URL is not a directory: \(url.path)")
             #endif
             throw NSError(domain: "FolderService", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "The selected item must be a folder, not a file"
+                NSLocalizedDescriptionKey: String(localized: "The selected item must be a folder, not a file")
             ])
         }
 
@@ -202,7 +202,7 @@ actor FolderService {
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw NSError(domain: "FolderService", code: Int(status), userInfo: [
-                NSLocalizedDescriptionKey: "Failed to save bookmark to Keychain (status: \(status))"
+                NSLocalizedDescriptionKey: String(localized: "Failed to save bookmark to Keychain (status: \(status))")
             ])
         }
     }
@@ -481,7 +481,7 @@ actor FolderService {
                     originalSize: originalSize,
                     optimizedSize: originalSize,
                     success: false,
-                    errorMessage: "File too large for this device's memory (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)))",
+                    errorMessage: String(localized: "File too large for this device's memory (\(ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)))"),
                     backupPath: nil
                 )
             }
@@ -617,7 +617,7 @@ actor FolderService {
                 originalSize: originalSize,
                 optimizedSize: originalSize,
                 success: true,
-                errorMessage: "Already HEIF — no optimization needed",
+                errorMessage: String(localized: "Already HEIF — no optimization needed"),
                 backupPath: nil
             )
 
@@ -633,7 +633,7 @@ actor FolderService {
                 originalSize: originalSize,
                 optimizedSize: originalSize,
                 success: true,
-                errorMessage: "Unrecognized format — skipped",
+                errorMessage: String(localized: "Unrecognized format — skipped"),
                 backupPath: nil
             )
         }

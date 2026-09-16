@@ -199,7 +199,7 @@ struct DeliveryReport: Equatable, Sendable {
 /// to its user-visible destination.
 @MainActor
 final class OutputDeliveryService {
-    static let optimizedFolderName = "Optimized"
+    static let optimizedFolderName = String(localized: "Optimized")
 
     private let photoAdder: any PhotoLibraryAdding
     private let documentsRoot: URL

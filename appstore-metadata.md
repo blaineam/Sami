@@ -16,6 +16,7 @@ Is your device running out of space? Sami helps you optimize photos, videos, and
 NEW IN SAMI 2: A MEDIA TOOLBOX
 
 - Convert & Combine: turn images, video, audio, animations, PDFs and comic archives into other formats, or combine a folder of images into one animation or PDF
+- Visually lossless: Sami picks the smallest quality for each photo and video that still looks the same as the original
 - New formats: WebP and AVIF images, AV1 video encoded on your device, and MP3 audio
 - Edit Tags: titles, artwork, chapters and subtitles for video and music, with optional online lookup using your own keys
 - Live Photos: take them apart, make new ones, or turn them into animations
@@ -68,7 +69,7 @@ FEATURES
 - Drag and drop files
 - Storage savings estimation
 - Batch processing
-- Quality control settings
+- Quality control settings, or visually lossless per file
 - Universal app (iOS + macOS)
 - No subscription required
 
@@ -98,6 +99,7 @@ Sami 2 is a media toolbox.
 
 • New tools on the main screen: Convert & Combine, Edit Tags, Live Photos and Flash Movies.
 • Convert images, video, audio, animations, PDFs and comic archives, or combine a folder of images into one animation or PDF.
+• Visually lossless: let Sami pick the smallest quality for each photo and video that still looks the same as the original.
 • New formats: WebP and AVIF images, AV1 video encoded on your device, and MP3 audio.
 • Edit titles, artwork, chapters and subtitles for video and music, with optional online lookup.
 • Take Live Photos apart, make new ones, or turn them into animations.

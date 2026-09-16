@@ -138,7 +138,7 @@ struct MainTabView: View {
                 appState.clearError()
             }
         } message: {
-            Text(appState.errorMessage ?? "An unknown error occurred")
+            Text(appState.errorMessage ?? String(localized: "An unknown error occurred"))
         }
     }
 
@@ -269,7 +269,7 @@ struct MainTabView: View {
             appState.quickTaskPrefersCombine = droppedFolder
                 && fileURLs.filter(MediaTypes.isImage).count > 1
             appState.temporaryTask = TaskDefinition(
-                name: droppedFolder ? "Quick Task" : "Quick Optimization",
+                name: droppedFolder ? String(localized: "Quick Task") : String(localized: "Quick Optimization"),
                 sourceType: .localFolder(bookmark: nil)
             )
             appState.showingQuickTask = true
@@ -304,12 +304,12 @@ struct MainTabView: View {
 
     /// What to call the task, so its origin is visible rather than implied.
     private func taskName(for request: Handoff?) -> String {
-        guard let request else { return "Quick Optimization" }
+        guard let request else { return String(localized: "Quick Optimization") }
         let verb: String
         switch request.intent {
-        case .compress: verb = "Compress"
-        case .convert: verb = "Convert"
-        case .ask: verb = "Optimize"
+        case .compress: verb = String(localized: "Compress")
+        case .convert: verb = String(localized: "Convert")
+        case .ask: verb = String(localized: "Optimize")
         }
         if let preset = request.preset, !preset.isEmpty {
             return "\(verb) — \(preset) (from \(request.origin))"

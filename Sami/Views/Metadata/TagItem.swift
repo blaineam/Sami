@@ -260,8 +260,7 @@ final class TagItem: Identifiable {
 
     /// Said when a drop could only be taken as a copy.
     func reportDropNotInPlace() {
-        problem = "That file could only be read as a copy, so tagging it would "
-            + "change nothing. Use Choose File instead."
+        problem = String(localized: "That file could only be read as a copy, so tagging it would change nothing. Use Choose File instead.")
     }
 
     func close() {
@@ -305,7 +304,7 @@ final class TagItem: Identifiable {
         do {
             candidates = try await work()
             if candidates.isEmpty {
-                problem = "Nothing matched. Try editing the search text."
+                problem = String(localized: "Nothing matched. Try editing the search text.")
             }
             await loadThumbnails()
         } catch {
@@ -514,8 +513,7 @@ final class TagItem: Identifiable {
     private func loadChapters(from fileURL: URL) async {
         var support = LatheChapters.support(for: fileURL)
         if support.isSupported, store != .iTunesAtoms {
-            support = .unsupported(reason: "This file's name says MP4 but its contents "
-                + "don't, so chapters can't be written into it.")
+            support = .unsupported(reason: String(localized: "This file's name says MP4 but its contents don't, so chapters can't be written into it."))
         }
         chapterSupport = support
         guard support.isSupported else {
@@ -547,7 +545,7 @@ final class TagItem: Identifiable {
 
     func addChapter() {
         let start = ChapterList.nextStart(after: chapters, duration: duration)
-        chapters.append(ChapterDraft(start: start, title: "Chapter \(chapters.count + 1)"))
+        chapters.append(ChapterDraft(start: start, title: String(localized: "Chapter \(chapters.count + 1)")))
         saved = false
     }
 
@@ -598,7 +596,7 @@ final class TagItem: Identifiable {
     /// someone placed by hand gives a list that is neither.
     func fillChapters(everyMinutes minutes: Double) {
         guard let duration else {
-            problem = "This file's length couldn't be read, so chapters can't be spaced across it."
+            problem = String(localized: "This file's length couldn't be read, so chapters can't be spaced across it.")
             return
         }
         chapters = ChapterList.everyInterval(minutes: minutes, duration: duration)
@@ -620,7 +618,7 @@ final class TagItem: Identifiable {
 
     func setArtwork(from data: Data) {
         guard let art = Artwork(sniffing: data) else {
-            problem = "That file is not an image any player would show."
+            problem = String(localized: "That file is not an image any player would show.")
             return
         }
         artwork = art

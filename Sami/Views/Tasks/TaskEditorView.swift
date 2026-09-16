@@ -89,6 +89,7 @@ struct TaskEditorView: View {
     // Image settings
     @State private var rawOutputFormat: OutputFormat = .heifMax
     @State private var imageQuality: Double = 0.85
+    @State private var visuallyLosslessImages = false
     @State private var preserveImageHDR: Bool = true
 
     // Video settings
@@ -97,6 +98,7 @@ struct TaskEditorView: View {
     @State private var maxFrameRate: MaxFrameRate = .unlimited
     @State private var autoVideoQuality: Bool = true
     @State private var videoQuality: Double = 0.7
+    @State private var visuallyLosslessVideo = false
     @State private var preserveVideoHDR: Bool = true
 
     // PDF settings
@@ -165,12 +167,14 @@ struct TaskEditorView: View {
             let config = task.optimizationConfig
             _rawOutputFormat = State(initialValue: config.rawOutputFormat)
             _imageQuality = State(initialValue: config.imageQuality)
+            _visuallyLosslessImages = State(initialValue: config.visuallyLosslessImages ?? false)
             _preserveImageHDR = State(initialValue: config.preserveImageHDR)
             _videoCodec = State(initialValue: config.videoCodec)
             _maxVideoResolution = State(initialValue: config.maxVideoResolution)
             _maxFrameRate = State(initialValue: config.maxFrameRate)
             _autoVideoQuality = State(initialValue: config.autoVideoQuality)
             _videoQuality = State(initialValue: config.videoQuality)
+            _visuallyLosslessVideo = State(initialValue: config.visuallyLosslessVideo ?? false)
             _preserveVideoHDR = State(initialValue: config.preserveVideoHDR)
             _pdfImageQuality = State(initialValue: config.pdfImageQuality)
             _createBackup = State(initialValue: config.createBackup)
@@ -212,7 +216,7 @@ struct TaskEditorView: View {
                 // Bottom navigation bar
                 bottomNavigationBar
             }
-            .navigationTitle(existingTask == nil ? "New Task" : "Edit Task")
+            .navigationTitle(existingTask == nil ? String(localized: "New Task") : String(localized: "Edit Task"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -279,8 +283,8 @@ struct TaskEditorView: View {
             VStack(alignment: .leading, spacing: 24) {
                 stepHeader(
                     icon: "pencil.and.list.clipboard",
-                    title: "Name & Source",
-                    subtitle: "Give your task a name and choose where to find media."
+                    title: String(localized: "Name & Source"),
+                    subtitle: String(localized: "Give your task a name and choose where to find media.")
                 )
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -311,7 +315,7 @@ struct TaskEditorView: View {
                             HStack {
                                 Image(systemName: "folder")
                                     .foregroundStyle(.secondary)
-                                Text(folderBookmark != nil ? "Folder Selected" : "Choose Folder...")
+                                Text(folderBookmark != nil ? String(localized: "Folder Selected") : String(localized: "Choose Folder..."))
                                     .foregroundStyle(folderBookmark != nil ? .primary : .secondary)
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -326,8 +330,8 @@ struct TaskEditorView: View {
                     }
 
                     Text(sourceType == .photosLibrary
-                         ? "Scan your Photos library for optimizable media."
-                         : "Scan a local folder for media files to optimize.")
+                         ? String(localized: "Scan your Photos library for optimizable media.")
+                         : String(localized: "Scan a local folder for media files to optimize."))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -343,8 +347,8 @@ struct TaskEditorView: View {
             VStack(alignment: .leading, spacing: 24) {
                 stepHeader(
                     icon: "photo.on.rectangle.angled",
-                    title: "What to Optimize",
-                    subtitle: "Choose which media types to include."
+                    title: String(localized: "What to Optimize"),
+                    subtitle: String(localized: "Choose which media types to include.")
                 )
 
                 // Main toggles with prominent icons
@@ -352,7 +356,7 @@ struct TaskEditorView: View {
                     mediaTypeToggle(
                         icon: "photo.fill",
                         iconColor: .blue,
-                        title: "Photos",
+                        title: String(localized: "Photos"),
                         subtitle: "JPEG, PNG, RAW, GIF images",
                         isOn: $includePhotos
                     )
@@ -360,8 +364,8 @@ struct TaskEditorView: View {
                     mediaTypeToggle(
                         icon: "video.fill",
                         iconColor: .purple,
-                        title: "Videos",
-                        subtitle: "Transcode and compress video files",
+                        title: String(localized: "Videos"),
+                        subtitle: String(localized: "Transcode and compress video files"),
                         isOn: $includeVideos
                     )
 
@@ -369,7 +373,7 @@ struct TaskEditorView: View {
                         icon: "doc.richtext.fill",
                         iconColor: .orange,
                         title: "PDFs",
-                        subtitle: "Compress PDF document images",
+                        subtitle: String(localized: "Compress PDF document images"),
                         isOn: $includePDFs
                     )
                 }
@@ -377,7 +381,7 @@ struct TaskEditorView: View {
                 // Advanced photo sub-types
                 if includePhotos {
                     expandableSection(
-                        title: "Advanced Options",
+                        title: String(localized: "Advanced Options"),
                         icon: "slider.horizontal.3",
                         isExpanded: $expandedPhotoAdvanced
                     ) {
@@ -415,8 +419,8 @@ struct TaskEditorView: View {
             VStack(alignment: .leading, spacing: 14) {
                 stepHeader(
                     icon: "scope",
-                    title: "Targeting Rules",
-                    subtitle: "Filter which files get optimized."
+                    title: String(localized: "Targeting Rules"),
+                    subtitle: String(localized: "Filter which files get optimized.")
                 )
 
                 VStack(spacing: 8) {
@@ -458,7 +462,7 @@ struct TaskEditorView: View {
 
                 // Advanced targeting
                 expandableSection(
-                    title: "Advanced Options",
+                    title: String(localized: "Advanced Options"),
                     icon: "slider.horizontal.3",
                     isExpanded: $expandedTargetingAdvanced
                 ) {
@@ -544,8 +548,8 @@ struct TaskEditorView: View {
             VStack(alignment: .leading, spacing: 24) {
                 stepHeader(
                     icon: "slider.horizontal.below.rectangle",
-                    title: "Quality Settings",
-                    subtitle: "Configure compression quality for each media type."
+                    title: String(localized: "Quality Settings"),
+                    subtitle: String(localized: "Configure compression quality for each media type.")
                 )
 
                 // Image settings
@@ -553,6 +557,8 @@ struct TaskEditorView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Label("Image Quality", systemImage: "photo")
                             .font(.headline)
+
+                        VisuallyLosslessToggle(isOn: $visuallyLosslessImages, kind: .images)
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
@@ -569,13 +575,15 @@ struct TaskEditorView: View {
                                 Text("Higher Quality").font(.caption2).foregroundStyle(.secondary)
                             }
                         }
+                        .disabled(visuallyLosslessImages)
+                        .opacity(visuallyLosslessImages ? 0.4 : 1)
                     }
                     .padding()
                     .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
 
                     // Advanced image options
                     expandableSection(
-                        title: "Advanced Image Options",
+                        title: String(localized: "Advanced Image Options"),
                         icon: "slider.horizontal.3",
                         isExpanded: $expandedImageAdvanced
                     ) {
@@ -653,7 +661,7 @@ struct TaskEditorView: View {
 
                     // Advanced video options
                     expandableSection(
-                        title: "Advanced Video Options",
+                        title: String(localized: "Advanced Video Options"),
                         icon: "slider.horizontal.3",
                         isExpanded: $expandedVideoAdvanced
                     ) {
@@ -664,9 +672,13 @@ struct TaskEditorView: View {
                                 }
                             }
 
-                            Toggle("Auto Quality", isOn: $autoVideoQuality)
+                            VisuallyLosslessToggle(isOn: $visuallyLosslessVideo, kind: .video)
 
-                            if !autoVideoQuality {
+                            if !visuallyLosslessVideo {
+                                Toggle("Auto Quality", isOn: $autoVideoQuality)
+                            }
+
+                            if !visuallyLosslessVideo && !autoVideoQuality {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
                                         Text("Video Quality")
@@ -730,8 +742,8 @@ struct TaskEditorView: View {
             VStack(alignment: .leading, spacing: 24) {
                 stepHeader(
                     icon: "shield.checkered",
-                    title: "Safety & Automation",
-                    subtitle: "Configure safeguards and scheduling."
+                    title: String(localized: "Safety & Automation"),
+                    subtitle: String(localized: "Configure safeguards and scheduling.")
                 )
 
                 // Backup toggle
@@ -778,7 +790,7 @@ struct TaskEditorView: View {
 
                 // Automation
                 expandableSection(
-                    title: "Automation",
+                    title: String(localized: "Automation"),
                     icon: "clock.arrow.2.circlepath",
                     isExpanded: $expandedAutomation
                 ) {
@@ -802,7 +814,7 @@ struct TaskEditorView: View {
 
                 // Notifications Section
                 expandableSection(
-                    title: "Notifications",
+                    title: String(localized: "Notifications"),
                     icon: "bell.badge",
                     isExpanded: $expandedNotifications
                 ) {
@@ -1327,12 +1339,14 @@ struct TaskEditorView: View {
         var config = TaskOptimizationConfig()
         config.rawOutputFormat = rawOutputFormat
         config.imageQuality = imageQuality
+        config.visuallyLosslessImages = visuallyLosslessImages
         config.preserveImageHDR = preserveImageHDR
         config.videoCodec = videoCodec
         config.maxVideoResolution = maxVideoResolution
         config.maxFrameRate = maxFrameRate
         config.autoVideoQuality = autoVideoQuality
         config.videoQuality = videoQuality
+        config.visuallyLosslessVideo = visuallyLosslessVideo
         config.preserveVideoHDR = preserveVideoHDR
         config.pdfImageQuality = pdfImageQuality
         config.createBackup = createBackup
@@ -1382,8 +1396,8 @@ struct AlbumPickerView: View {
                     .pickerStyle(.segmented)
                 } footer: {
                     Text(selectedRuleType == .include
-                         ? "Only process media from selected albums."
-                         : "Skip media from selected albums.")
+                         ? String(localized: "Only process media from selected albums.")
+                         : String(localized: "Skip media from selected albums."))
                 }
 
                 Section("Albums") {

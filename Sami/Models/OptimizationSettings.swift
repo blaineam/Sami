@@ -19,6 +19,14 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
     var rawOutputFormat: OutputFormat = .heifMax
     var imageQuality: Double = 0.85  // 0.5 - 1.0
     var preserveImageHDR: Bool = true
+    /// Stored as optional so settings saved before this existed still decode.
+    var visuallyLosslessImagesStored: Bool?
+    /// Pick each picture's quality by eye instead of `imageQuality`: the
+    /// lowest one whose result cannot be told apart from the original.
+    nonisolated var visuallyLosslessImages: Bool {
+        get { visuallyLosslessImagesStored ?? false }
+        set { visuallyLosslessImagesStored = newValue }
+    }
 
     // MARK: - Video Settings
     var videoCodec: VideoCodec = .hevc
@@ -27,6 +35,14 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
     var autoVideoQuality: Bool = true
     var videoQuality: Double = 0.7  // 0.3 - 1.0, used when autoVideoQuality is false
     var preserveVideoHDR: Bool = true
+    /// Stored as optional so settings saved before this existed still decode.
+    var visuallyLosslessVideoStored: Bool?
+    /// Pick each video's bitrate by eye, overriding `autoVideoQuality` and
+    /// `videoQuality`.
+    nonisolated var visuallyLosslessVideo: Bool {
+        get { visuallyLosslessVideoStored ?? false }
+        set { visuallyLosslessVideoStored = newValue }
+    }
 
     // MARK: - PDF Settings
     var pdfImageQuality: Double = 0.80

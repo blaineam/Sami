@@ -113,13 +113,13 @@ enum AnimatedImage {
         nonisolated var summary: String {
             switch self {
             case .gif:
-                return "Plays everywhere, 256 colours, and large. The safe choice."
+                return String(localized: "Plays everywhere, 256 colours, and large. The safe choice.")
             case .apng:
-                return "Full colour and transparency, and about half a GIF's size."
+                return String(localized: "Full colour and transparency, and about half a GIF's size.")
             case .webp:
-                return "Full colour and transparency, far smaller than GIF, and plays in every browser."
+                return String(localized: "Full colour and transparency, far smaller than GIF, and plays in every browser.")
             case .heics:
-                return "Much smaller than either, and read mainly by Apple software."
+                return String(localized: "Much smaller than either, and read mainly by Apple software.")
             }
         }
     }
@@ -306,7 +306,7 @@ enum AnimatedImage {
             case let .noFrames(name):
                 return "\(name) has no frames in it."
             case let .cannotWrite(format):
-                return "This system cannot write \(format.label) files."
+                return String(localized: "This system cannot write \(format.label) files.")
             }
         }
     }

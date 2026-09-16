@@ -37,24 +37,23 @@ final class LivePhotoStudio {
 
         var label: String {
             switch self {
-            case .still: return "Photo"
-            case .video: return "Video"
-            case .both: return "Both"
-            case .animated: return "Animation"
+            case .still: return String(localized: "Photo")
+            case .video: return String(localized: "Video")
+            case .both: return String(localized: "Both")
+            case .animated: return String(localized: "Animation")
             }
         }
 
         var summary: String {
             switch self {
             case .still:
-                return "The still, as it was taken — HEIC or JPEG, with its camera data."
+                return String(localized: "The still, as it was taken — HEIC or JPEG, with its camera data.")
             case .video:
-                return "The moving part, as a .mov, sound included."
+                return String(localized: "The moving part, as a .mov, sound included.")
             case .both:
-                return "The still and the video as a matching pair. They still carry the "
-                    + "identifier that links them, so they can be imported as a Live Photo again."
+                return String(localized: "The still and the video as a matching pair. They still carry the identifier that links them, so they can be imported as a Live Photo again.")
             case .animated:
-                return "The video as an animated image that plays anywhere, at its own frame rate."
+                return String(localized: "The video as an animated image that plays anywhere, at its own frame rate.")
             }
         }
     }
@@ -135,7 +134,7 @@ final class LivePhotoStudio {
     ///   reported, not skipped.
     func export(identifiers: [String?]) async {
         guard !identifiers.isEmpty else { return }
-        activity = "Asking for access to your library"
+        activity = String(localized: "Asking for access to your library")
         defer { activity = nil }
 
         // Reading a Live Photo's files needs full read access; the picker
@@ -156,12 +155,12 @@ final class LivePhotoStudio {
         let assets = Self.fetch(known)
 
         for (offset, identifier) in known.enumerated() {
-            activity = "Exporting \(offset + 1) of \(known.count)"
+            activity = String(localized: "Exporting \(offset + 1) of \(known.count)")
             guard let asset = assets[identifier] else {
                 report("A picked Live Photo is no longer in your library.", failed: true)
                 continue
             }
-            let name = Self.displayName(of: asset, fallback: "Live Photo \(offset + 1)")
+            let name = Self.displayName(of: asset, fallback: String(localized: "Live Photo \(offset + 1)"))
             do {
                 let directory = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 let pair = try await LivePhotoService.exportComponents(of: asset, into: directory)
@@ -233,7 +232,7 @@ final class LivePhotoStudio {
         named name: String,
         _ build: @escaping (URL) async throws -> LivePhotoService.Pair
     ) async {
-        activity = "Asking for access to your library"
+        activity = String(localized: "Asking for access to your library")
         defer { activity = nil }
 
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
@@ -243,11 +242,11 @@ final class LivePhotoStudio {
             return
         }
 
-        activity = "Making a Live Photo from \(name)"
+        activity = String(localized: "Making a Live Photo from \(name)")
         let directory = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             let pair = try await build(directory)
-            activity = "Saving to your library"
+            activity = String(localized: "Saving to your library")
             try await LivePhotoService.saveVerified(pair)
             report("\(name) is in your library as a Live Photo.")
         } catch {
@@ -268,7 +267,7 @@ final class LivePhotoStudio {
         let format = animatedFormat
         let edge = Int(longestEdge)
         for url in urls {
-            activity = "Animating \(url.lastPathComponent)"
+            activity = String(localized: "Animating \(url.lastPathComponent)")
             let directory = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
             do {
                 let staged = try await Self.copy(url, into: directory)
@@ -290,7 +289,7 @@ final class LivePhotoStudio {
     // MARK: - Staging
 
     private func stage(_ url: URL, then assign: (URL) -> Void) async {
-        activity = "Reading \(url.lastPathComponent)"
+        activity = String(localized: "Reading \(url.lastPathComponent)")
         defer { activity = nil }
         do {
             let directory = staging.appendingPathComponent("picked-\(UUID().uuidString)",

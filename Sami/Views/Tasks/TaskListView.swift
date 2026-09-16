@@ -156,7 +156,7 @@ struct TaskListView: View {
                 allowsMultipleSelection: true
             ) { result in
                 guard case .success(let urls) = result else { return }
-                appState.beginQuickTask(copying: urls, named: "Quick Task")
+                appState.beginQuickTask(copying: urls, named: String(localized: "Quick Task"))
             }
             .sheet(isPresented: $showingRunHistory) {
                 if let taskId = runHistoryTaskId,
@@ -327,13 +327,13 @@ struct TaskListView: View {
 
     private var tools: [ToolCardsView.Tool] {
         [
-            .init(id: "convert", title: "Convert & Combine",
-                  detail: "Convert audio, pull out frames, or combine images into a GIF, WebP, PDF, CBZ or video.",
+            .init(id: "convert", title: String(localized: "Convert & Combine"),
+                  detail: String(localized: "Convert audio, pull out frames, or combine images into a GIF, WebP, PDF, CBZ or video."),
                   symbol: "square.stack.3d.down.right", tint: .cyan) {
                 showingConvertImporter = true
             },
-            .init(id: "tags", title: "Edit Tags",
-                  detail: "Tag films and whole seasons at once — artwork, chapters and TMDb lookup.",
+            .init(id: "tags", title: String(localized: "Edit Tags"),
+                  detail: String(localized: "Tag films and whole seasons at once — artwork, chapters and TMDb lookup."),
                   symbol: "tag", tint: .orange) {
                 #if os(macOS)
                 openWindow(id: "tag-editor")
@@ -341,13 +341,13 @@ struct TaskListView: View {
                 showingMetadata = true
                 #endif
             },
-            .init(id: "live", title: "Live Photos",
-                  detail: "Make Live Photos from videos and animations, or turn them back.",
+            .init(id: "live", title: String(localized: "Live Photos"),
+                  detail: String(localized: "Make Live Photos from videos and animations, or turn them back."),
                   symbol: "livephoto", tint: .yellow) {
                 showingLivePhotos = true
             },
-            .init(id: "swf", title: "Flash Movies",
-                  detail: "Play and record SWF movies and games in up to 4K, sound included.",
+            .init(id: "swf", title: String(localized: "Flash Movies"),
+                  detail: String(localized: "Play and record SWF movies and games in up to 4K, sound included."),
                   symbol: "play.rectangle.on.rectangle", tint: .pink) {
                 #if os(macOS)
                 openWindow(id: "swf-player")
@@ -858,7 +858,7 @@ struct TaskListView: View {
         guard let bookmarkKeyData = bookmark,
               let bookmarkKey = String(data: bookmarkKeyData, encoding: .utf8) else {
             throw NSError(domain: "Sami", code: -1, userInfo: [
-                NSLocalizedDescriptionKey: "No folder selected for this task"
+                NSLocalizedDescriptionKey: String(localized: "No folder selected for this task")
             ])
         }
 
@@ -877,7 +877,7 @@ struct TaskListView: View {
             UserDefaults.standard.removeObject(forKey: bookmarkKey)
         } else {
             throw NSError(domain: "Sami", code: -1, userInfo: [
-                NSLocalizedDescriptionKey: "Folder bookmark not found. Please re-select the folder in task settings."
+                NSLocalizedDescriptionKey: String(localized: "Folder bookmark not found. Please re-select the folder in task settings.")
             ])
         }
 
@@ -930,7 +930,7 @@ struct TaskListView: View {
         // CRITICAL: Must call this before any file operations on the folder
         guard url.startAccessingSecurityScopedResource() else {
             throw NSError(domain: "Sami", code: -1, userInfo: [
-                NSLocalizedDescriptionKey: "Failed to access folder. Please grant permission and try again."
+                NSLocalizedDescriptionKey: String(localized: "Failed to access folder. Please grant permission and try again.")
             ])
         }
         #if DEBUG
@@ -1218,7 +1218,7 @@ struct TaskListView: View {
     private func pauseForCondition(task: TaskDefinition, reason: String, startingFresh: Bool = false) async {
         await MainActor.run {
             if startingFresh {
-                appState.setTaskStatus(.failed(error: "Paused — \(reason)"), for: task.id)
+                appState.setTaskStatus(.failed(error: String(localized: "Paused — \(reason)")), for: task.id)
             } else {
                 let snapshot = appState.optimizationProgress
                 appState.setTaskStatus(.paused(progress: snapshot), for: task.id)
@@ -1475,7 +1475,7 @@ struct TaskListView: View {
             }
         }
 
-        throw NSError(domain: "Sami", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unsupported asset type"])
+        throw NSError(domain: "Sami", code: -1, userInfo: [NSLocalizedDescriptionKey: String(localized: "Unsupported asset type")])
     }
 
     private func persistRunRecord(task: TaskDefinition, store: OptimizedAssetStore) async {
@@ -1810,8 +1810,8 @@ struct TaskRowView: View {
     private var filterSummaryRow: some View {
         HStack(spacing: 12) {
             let types = [
-                task.mediaTypeFilter.includePhotos ? "Photos" : nil,
-                task.mediaTypeFilter.includeVideos ? "Videos" : nil,
+                task.mediaTypeFilter.includePhotos ? String(localized: "Photos") : nil,
+                task.mediaTypeFilter.includeVideos ? String(localized: "Videos") : nil,
                 task.mediaTypeFilter.includePDFs ? "PDFs" : nil,
             ].compactMap { $0 }
 
@@ -1837,7 +1837,7 @@ struct TaskRowView: View {
             }
 
             Label(
-                task.mediaTypeFilter.olderThan.isImmediate ? "Any age" : task.mediaTypeFilter.olderThan.rawValue,
+                task.mediaTypeFilter.olderThan.isImmediate ? String(localized: "Any age") : task.mediaTypeFilter.olderThan.rawValue,
                 systemImage: "calendar"
             )
                 .font(.caption2)
@@ -1969,12 +1969,12 @@ struct StatisticsSheetView: View {
                 } else if let stats = statistics, stats.totalOptimized > 0 {
                     List {
                         Section("Overview") {
-                            StatRow(label: "Total Optimized", value: "\(stats.totalOptimized) items")
-                            StatRow(label: "Total Savings", value: stats.formattedSavings, valueColor: .green)
+                            StatRow(label: String(localized: "Total Optimized"), value: "\(stats.totalOptimized) items")
+                            StatRow(label: String(localized: "Total Savings"), value: stats.formattedSavings, valueColor: .green)
                             if stats.totalOriginalSize > 0 {
-                                StatRow(label: "Compression Ratio", value: "\(Int(stats.savingsPercentage))%")
-                                StatRow(label: "Original Size", value: ByteCountFormatter.string(fromByteCount: stats.totalOriginalSize, countStyle: .file))
-                                StatRow(label: "Optimized Size", value: ByteCountFormatter.string(fromByteCount: stats.totalOptimizedSize, countStyle: .file))
+                                StatRow(label: String(localized: "Compression Ratio"), value: "\(Int(stats.savingsPercentage))%")
+                                StatRow(label: String(localized: "Original Size"), value: ByteCountFormatter.string(fromByteCount: stats.totalOriginalSize, countStyle: .file))
+                                StatRow(label: String(localized: "Optimized Size"), value: ByteCountFormatter.string(fromByteCount: stats.totalOptimizedSize, countStyle: .file))
                             }
                         }
 

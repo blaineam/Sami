@@ -194,10 +194,9 @@ enum LatheMetadata {
         var errorDescription: String? {
             switch self {
             case .noAPIKey:
-                return "Add your own TMDb API key in Settings to look up artwork "
-                    + "and episode information."
+                return String(localized: "Add your own TMDb API key in Settings to look up artwork and episode information.")
             case .noFrame:
-                return "No frame could be read out of that video."
+                return String(localized: "No frame could be read out of that video.")
             }
         }
     }

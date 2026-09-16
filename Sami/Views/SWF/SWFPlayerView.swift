@@ -35,7 +35,7 @@ struct SWFPlayerView: View {
                 if session.webView != nil { controls }
             }
             .background(Color.black)
-            .navigationTitle(session.movieName ?? "Flash Player")
+            .navigationTitle(session.movieName ?? String(localized: "Flash Player"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -144,7 +144,7 @@ struct SWFPlayerView: View {
             Circle()
                 .fill(session.phase == .paused ? Color.orange : Color.red)
                 .frame(width: 10, height: 10)
-            Text(session.phase == .paused ? "Paused" : "Recording")
+            Text(session.phase == .paused ? String(localized: "Paused") : String(localized: "Recording"))
                 .font(.caption.weight(.semibold))
             Text(Self.clock(session.elapsed))
                 .font(.caption.monospacedDigit())
@@ -236,7 +236,7 @@ struct SWFPlayerView: View {
             .fixedSize()
 
             Toggle(isOn: $session.speakersOn) {
-                Label(session.speakersOn ? "Sound On" : "Sound Muted",
+                Label(session.speakersOn ? String(localized: "Sound On") : String(localized: "Sound Muted"),
                       systemImage: session.speakersOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
             }
             .toggleStyle(.button)
@@ -305,7 +305,7 @@ struct SWFPlayerView: View {
     /// video opens — where it can become HEVC, AV1, a GIF, WebP, frames or
     /// just its audio.
     private func convert(_ recording: SWFPlayerSession.Recording) {
-        guard appState.beginQuickTask(copying: [recording.url], named: "Flash Capture") else { return }
+        guard appState.beginQuickTask(copying: [recording.url], named: String(localized: "Flash Capture")) else { return }
         #if os(macOS)
         NSApp.activate(ignoringOtherApps: true)
         if let main = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) {
@@ -354,7 +354,7 @@ struct SWFPlayerView: View {
             await studio.runExtraction()
             extracting = false
             if studio.results.isEmpty {
-                let reason = studio.messages.first?.text ?? "Nothing could be extracted."
+                let reason = studio.messages.first?.text ?? String(localized: "Nothing could be extracted.")
                 session.report(reason)
             } else {
                 sharing = studio.results

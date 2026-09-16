@@ -73,11 +73,11 @@ nonisolated enum FrameComposition {
             switch self {
             case .gif: return "GIF"
             case .apng: return "APNG"
-            case .webp: return "Animated WebP"
+            case .webp: return String(localized: "Animated WebP")
             case .heics: return "HEIC Sequence"
-            case .video: return "Video"
+            case .video: return String(localized: "Video")
             case .pdf: return "PDF"
-            case .cbz: return "Comic (CBZ)"
+            case .cbz: return String(localized: "Comic (CBZ)")
             }
         }
 
@@ -93,17 +93,17 @@ nonisolated enum FrameComposition {
         var summary: String {
             switch self {
             case .gif:
-                return "Plays everywhere. 256 colours, so photos band and files are large."
+                return String(localized: "Plays everywhere. 256 colours, so photos band and files are large.")
             case .apng:
-                return "Full colour and transparency. Plays in browsers and on Apple devices."
+                return String(localized: "Full colour and transparency. Plays in browsers and on Apple devices.")
             case .webp:
-                return "Full colour and transparency at a fraction of GIF's size. Plays in every current browser."
+                return String(localized: "Full colour and transparency at a fraction of GIF's size. Plays in every current browser.")
             case .heics:
-                return "Much smaller than GIF or APNG, but read mainly by Apple software."
+                return String(localized: "Much smaller than GIF or APNG, but read mainly by Apple software.")
             case .video:
-                return "The smallest by far for long or large sequences. No transparency."
+                return String(localized: "The smallest by far for long or large sequences. No transparency.")
             case .pdf:
-                return "One page per image, in order. Opens anywhere."
+                return String(localized: "One page per image, in order. Opens anywhere.")
             case .cbz:
                 return "A comic archive: the images themselves, in order, for comic readers."
             }
@@ -205,7 +205,7 @@ nonisolated enum FrameComposition {
 
         var label: String {
             switch self {
-            case .imagePixels: return "Image Size"
+            case .imagePixels: return String(localized: "Image Size")
             case .print300: return "300 DPI"
             case .letter: return "US Letter"
             case .a4: return "A4"
@@ -214,10 +214,10 @@ nonisolated enum FrameComposition {
 
         var summary: String {
             switch self {
-            case .imagePixels: return "Each page is exactly as large as its image, at 72 DPI."
-            case .print300: return "Each page is its image printed at 300 DPI."
-            case .letter: return "Every page 8.5 × 11 in, each image fitted and centred."
-            case .a4: return "Every page 210 × 297 mm, each image fitted and centred."
+            case .imagePixels: return String(localized: "Each page is exactly as large as its image, at 72 DPI.")
+            case .print300: return String(localized: "Each page is its image printed at 300 DPI.")
+            case .letter: return String(localized: "Every page 8.5 × 11 in, each image fitted and centred.")
+            case .a4: return String(localized: "Every page 210 × 297 mm, each image fitted and centred.")
             }
         }
 
@@ -238,13 +238,13 @@ nonisolated enum FrameComposition {
         case refuse
 
         var id: String { rawValue }
-        var label: String { self == .fitToFirst ? "Fit to First" : "Must Match" }
+        var label: String { self == .fitToFirst ? String(localized: "Fit to First") : String(localized: "Must Match") }
         var summary: String {
             switch self {
             case .fitToFirst:
-                return "Images of another size are scaled to fit the first and centred, never cropped."
+                return String(localized: "Images of another size are scaled to fit the first and centred, never cropped.")
             case .refuse:
-                return "Stop if any image is a different size from the first."
+                return String(localized: "Stop if any image is a different size from the first.")
             }
         }
     }
@@ -283,7 +283,7 @@ nonisolated enum FrameComposition {
         var errorDescription: String? {
             switch self {
             case .nothingToCombine:
-                return "There are no images to combine."
+                return String(localized: "There are no images to combine.")
             case .unreadable(let name):
                 return "\(name) is not an image this app can read."
             }

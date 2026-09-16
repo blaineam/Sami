@@ -214,13 +214,13 @@ enum SWFConversion {
         nonisolated var label: String {
             switch self {
             case .gif: return "GIF"
-            case .apng: return "Animated PNG"
+            case .apng: return String(localized: "Animated PNG")
             case .heics: return "HEIC Sequence"
-            case .webp: return "Animated WebP"
-            case .h264: return "Video (H.264)"
-            case .hevc: return "Video (HEVC)"
+            case .webp: return String(localized: "Animated WebP")
+            case .h264: return String(localized: "Video (H.264)")
+            case .hevc: return String(localized: "Video (HEVC)")
             case .pdf: return "PDF (a page per frame)"
-            case .cbz: return "Comic Archive (CBZ)"
+            case .cbz: return String(localized: "Comic Archive (CBZ)")
             }
         }
 
@@ -358,13 +358,11 @@ enum SWFConversion {
                 return reason
             case let .frozen(name, observed, count):
                 let cause = observed
-                    ? "The movie may simply not move during this stretch — try a longer length."
-                    : "The system was not drawing the hidden player while it ran, so the movie "
-                        + "probably never advanced. Keep Sami open and in front, and try again."
-                return "All \(count) frames captured from \(name) are the same picture, so no "
-                    + "animation was written. \(cause)"
+                    ? String(localized: "The movie may simply not move during this stretch — try a longer length.")
+                    : String(localized: "The system was not drawing the hidden player while it ran, so the movie probably never advanced. Keep Sami open and in front, and try again.")
+                return String(localized: "All \(count) frames captured from \(name) are the same picture, so no animation was written. \(cause)")
             case .unavailable(let output):
-                return "This device cannot write \(output.label)."
+                return String(localized: "This device cannot write \(output.label).")
             }
         }
     }
@@ -376,15 +374,13 @@ enum SWFConversion {
     static func renderingProblem() async -> String? {
         let readiness = await SWFRenderer().readiness()
         guard readiness.runtimeInstalled else {
-            return "The Flash player is missing from this copy of Sami. Reinstalling should fix it."
+            return String(localized: "The Flash player is missing from this copy of Sami. Reinstalling should fix it.")
         }
         switch readiness.webAssembly {
         case .available:
             return nil
         default:
-            return "This device's web engine is not running WebAssembly, which the Flash "
-                + "player needs. If Lockdown Mode is on, it turns this off. "
-                + "(\(readiness.webAssembly))"
+            return String(localized: "This device's web engine is not running WebAssembly, which the Flash player needs. If Lockdown Mode is on, it turns this off. (\(String(describing: readiness.webAssembly)))")
         }
     }
 

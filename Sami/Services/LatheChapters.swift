@@ -56,20 +56,16 @@ enum LatheChapters {
 
         switch ext {
         case "m4b":
-            return .unsupported(reason: "Chapters can't be written into .m4b files yet. "
-                + "Rename it to .m4a to edit its chapters.")
+            return .unsupported(reason: String(localized: "Chapters can't be written into .m4b files yet. Rename it to .m4a to edit its chapters."))
         case "mp3":
             return .unsupported(reason: "MP3 files store chapters differently, and Sami "
                 + "can only write them into MP4, M4V, MOV and M4A files.")
         case "mkv", "webm", "avi":
-            return .unsupported(reason: "Sami can only write chapters into MP4, M4V, "
-                + "MOV and M4A files. Convert this one first.")
+            return .unsupported(reason: String(localized: "Sami can only write chapters into MP4, M4V, MOV and M4A files. Convert this one first."))
         case "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "pdf":
-            return .unsupported(reason: "Only video and audio have chapters — "
-                + "there is no timeline in this file to mark.")
+            return .unsupported(reason: String(localized: "Only video and audio have chapters — there is no timeline in this file to mark."))
         default:
-            return .unsupported(reason: "Chapters can only be written into MP4, M4V, "
-                + "MOV and M4A files.")
+            return .unsupported(reason: String(localized: "Chapters can only be written into MP4, M4V, MOV and M4A files."))
         }
     }
 
@@ -111,12 +107,12 @@ enum LatheChapters {
             case .nothingToCopy(let name):
                 return "\(name) has no video or audio to hang chapters on."
             case .refused(let reason):
-                return "The chapters could not be added: \(reason)."
+                return String(localized: "The chapters could not be added: \(reason).")
             case let .incomplete(written, expected, reason):
-                return "Only \(written) of \(expected) chapters could be written"
+                return String(localized: "Only \(written) of \(expected) chapters could be written")
                     + (reason.map { " — \($0)" } ?? "") + "."
             case .writerFailed(let reason):
-                return "The file could not be rewritten with its chapters: \(reason)"
+                return String(localized: "The file could not be rewritten with its chapters: \(reason)")
             }
         }
     }
@@ -137,7 +133,7 @@ enum LatheChapters {
     ) async throws {
         guard fileTypes[source.pathExtension.lowercased()] != nil else {
             throw Failure.unsupported(support(for: source).reason
-                ?? "Chapters can't be written into this file.")
+                ?? String(localized: "Chapters can't be written into this file."))
         }
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
@@ -156,7 +152,7 @@ extension LatheChapters.Failure {
         switch error {
         case .unsupportedContainer:
             self = .unsupported(LatheChapters.support(for: source).reason
-                ?? "Chapters can't be written into this file.")
+                ?? String(localized: "Chapters can't be written into this file."))
         case .noMediaTrack:
             self = .nothingToCopy(source.lastPathComponent)
         case .refused(let reason):

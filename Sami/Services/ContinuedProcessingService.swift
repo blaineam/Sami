@@ -462,7 +462,7 @@ final class ContinuedOptimizationRunner {
             ShortcutJobActivityBoard.shared.update(
                 jobID: job.id, name: job.name, state: .resumable,
                 progressFraction: 0, fileCount: remaining,
-                detail: "Paused by the system — resumes when you open Sami"
+                detail: String(localized: "Paused by the system — resumes when you open Sami")
             )
         },
         deliver: @escaping @MainActor (URL) async -> DeliveryReport = { folder in
@@ -487,8 +487,8 @@ final class ContinuedOptimizationRunner {
     /// encode runs in the task's launch handler.
     func start(job: TaskDefinition, folder: URL, files: [String], settings: OptimizationSettings) throws {
         let title = files.count == 1
-            ? "Optimizing \(files[0])"
-            : "Optimizing \(files.count) files"
+            ? String(localized: "Optimizing \(files[0])")
+            : String(localized: "Optimizing \(files.count) files")
 
         try scheduler.start(
             identifier: Self.identifierPrefix + job.id.uuidString,
@@ -501,7 +501,7 @@ final class ContinuedOptimizationRunner {
         board.update(
             jobID: job.id, name: job.name, state: .running,
             progressFraction: 0, fileCount: files.count,
-            detail: "Waiting to start"
+            detail: String(localized: "Waiting to start")
         )
     }
 
@@ -597,7 +597,7 @@ final class ContinuedOptimizationRunner {
             cursor.index = index
 
             let base = Int64(index) * ResumableEncodePolicy.progressUnitsPerFile
-            handle.updateTitle("Optimizing \(filename)", subtitle: files.count == 1 ? "Sami" : "File \(index + 1) of \(files.count) — Sami")
+            handle.updateTitle(String(localized: "Optimizing \(filename)"), subtitle: files.count == 1 ? "Sami" : String(localized: "File \(index + 1) of \(files.count) — Sami"))
             board.update(
                 jobID: job.id, name: job.name, state: .running,
                 progressFraction: Double(base) / Double(handle.progress.totalUnitCount),
@@ -653,9 +653,9 @@ final class ContinuedOptimizationRunner {
                 board.update(
                     jobID: job.id, name: job.name, state: .failed,
                     progressFraction: 0, fileCount: files.count,
-                    detail: "Couldn't optimize \(filename)"
+                    detail: String(localized: "Couldn't optimize \(filename)")
                 )
-                await notifier.notifyFailed(jobName: job.name, reason: "Couldn't optimize \(filename).")
+                await notifier.notifyFailed(jobName: job.name, reason: String(localized: "Couldn't optimize \(filename)."))
                 handle.setTaskCompleted(success: false)
                 return
             }
@@ -756,7 +756,7 @@ extension ContinuedOptimizationRunner {
             ShortcutJobActivityBoard.shared.update(
                 jobID: job.id, name: job.name, state: .resumable,
                 progressFraction: 0, fileCount: remaining,
-                detail: "Paused by the system — resumes when you open Sami"
+                detail: String(localized: "Paused by the system — resumes when you open Sami")
             )
             // The build-34 queued path is ALSO scheduled as a belt-and-braces
             // fallback (BGProcessing) in case the user never reopens Sami —
