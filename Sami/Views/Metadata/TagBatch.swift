@@ -98,6 +98,20 @@ final class TagBatch {
         total = fresh.count
         completed = 0
 
+        // Ask for anything that is not on this machine yet, all at once and
+        // before reading a single file.
+        //
+        // A file provider — iCloud Drive, or any other — hands out URLs for
+        // files whose bytes are still on a server. Reading one blocks until it
+        // has been fetched, so opening two dozen episodes one after another is
+        // two dozen downloads in a queue, and the window sits there looking
+        // hung because the first one is still arriving. Requesting them
+        // up-front lets the provider fetch in parallel while this loop works
+        // through whatever has landed.
+        for url in fresh {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        }
+
         for url in fresh {
             activity = "Reading \(url.lastPathComponent)"
             let item = TagItem()
@@ -111,6 +125,12 @@ final class TagBatch {
                 items.append(item)
             }
             completed += 1
+            // Hand the run loop a turn between files. Every iteration of this
+            // loop ends by mutating observed state, and without a suspension
+            // SwiftUI coalesces the lot into one update at the end — which is
+            // why the progress bar only appeared once the work was nearly
+            // done, making a slow job look like a frozen one.
+            await Task.yield()
         }
     }
 

@@ -32,8 +32,13 @@ struct TagItemCard: View {
                             }
                     }
                 }
-                .frame(height: 150)
                 .frame(maxWidth: .infinity)
+                .frame(height: 150)
+                // `.fill` deliberately makes the image bigger than its frame —
+                // that is how it covers a cell of a different aspect ratio —
+                // so without clipping it draws right over the neighbouring
+                // cards. A rounded clip shape alone does not stop that.
+                .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
                 statusBadge
@@ -46,11 +51,14 @@ struct TagItemCard: View {
                 .font(.callout.weight(.medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if let episode = episodeLabel {
                 Text(episode)
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Text(item.displayName)
@@ -58,7 +66,13 @@ struct TagItemCard: View {
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Every label is pinned to the cell's width. A Text left to size
+        // itself takes its natural width, which for a long episode title is
+        // wider than the column — and it then overflows on BOTH sides,
+        // colliding with the cards either side of it.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
         .background(
             RoundedRectangle(cornerRadius: 10)
@@ -171,6 +185,7 @@ struct TagInspector: View {
             }
 
             TagFields(item: item)
+            ArtworkSection(item: item)
 
             Section {
                 HStack {
@@ -182,6 +197,94 @@ struct TagInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// The cover.
+///
+/// Its own section because it is the one tag that is a file rather than a
+/// string: it comes from a lookup, from another image on disk, or from a frame
+/// of the video itself — and that last one is the option people actually want
+/// for something with no poster anywhere.
+struct ArtworkSection: View {
+    @Bindable var item: TagItem
+    @State private var isImporting = false
+    @State private var isGrabbingFrame = false
+
+    var body: some View {
+        Section("Artwork") {
+            HStack(alignment: .top, spacing: 16) {
+                Group {
+                    if let artwork = item.artwork, let image = platformImage(artwork.data) {
+                        image.resizable().aspectRatio(contentMode: .fit)
+                    } else {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(.quaternary)
+                            .overlay {
+                                Image(systemName: "photo").foregroundStyle(.tertiary)
+                            }
+                    }
+                }
+                .frame(width: 84, height: 126)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    if let artwork = item.artwork {
+                        Text("\(artwork.format.rawValue.uppercased()) · \(byteCount(artwork.data.count))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("No artwork").font(.caption).foregroundStyle(.secondary)
+                    }
+
+                    Button("Choose Image…") { isImporting = true }
+
+                    if item.canGrabFrame {
+                        Button {
+                            isGrabbingFrame = true
+                            Task {
+                                await item.useFrameAsArtwork()
+                                isGrabbingFrame = false
+                            }
+                        } label: {
+                            if isGrabbingFrame {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text("Use a Frame")
+                            }
+                        }
+                        .disabled(isGrabbingFrame)
+                    }
+
+                    if item.artwork != nil {
+                        Button("Remove", role: .destructive) { item.removeArtwork() }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            // The picker's grant covers this URL while it is held, so the
+            // bytes have to be read now rather than remembered as a path.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) { item.setArtwork(from: data) }
+        }
+    }
+
+    private func byteCount(_ count: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
+    }
+
+    private func platformImage(_ data: Data) -> Image? {
+        #if os(macOS)
+        guard let image = NSImage(data: data) else { return nil }
+        return Image(nsImage: image)
+        #else
+        guard let image = UIImage(data: data) else { return nil }
+        return Image(uiImage: image)
+        #endif
     }
 }
 

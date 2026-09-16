@@ -127,19 +127,26 @@ struct TagEditorView: View {
             }
             .disabled(batch.items.isEmpty || batch.isWorking || !batch.hasAPIKey)
 
+            // `square.and.arrow.down` and `square.and.arrow.down.on.square`
+            // are all but indistinguishable at toolbar size, and these two do
+            // opposite things — one reads tags from another file, the other
+            // writes tags into these ones. Different symbols, and the titles
+            // stay visible rather than hiding behind a hover.
             Button {
                 isImportingTagSource = true
             } label: {
-                Label("Import Tags", systemImage: "square.and.arrow.down")
+                Label("Copy From File…", systemImage: "arrow.down.doc")
             }
             .disabled(batch.items.isEmpty || batch.isWorking)
+            .help("Copies the descriptive tags out of another file into these.")
 
             Button {
                 showingWrite = true
             } label: {
-                Label("Write…", systemImage: "square.and.arrow.down.on.square")
+                Label("Write Tags…", systemImage: "tray.and.arrow.down.fill")
             }
             .disabled(batch.items.isEmpty || batch.isWorking)
+            .help("Writes the edited tags into the files.")
 
             // Removing takes files OUT OF THE LIST. It never deletes anything
             // from disk, which is why it is not styled as destructive — a red
@@ -178,6 +185,11 @@ struct TagEditorView: View {
                                         )
                                         .onTapGesture { select(item) }
                                         .contextMenu {
+                                            Button("Write Tags to This File") {
+                                                Task { await item.save() }
+                                            }
+                                            .disabled(!item.hasChanges)
+                                            Divider()
                                             Button("Remove from List") { remove(item) }
                                             #if os(macOS)
                                             if let url = item.url {

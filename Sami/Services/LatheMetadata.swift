@@ -111,16 +111,48 @@ enum LatheMetadata {
         await withAccess(to: url) { try? MetadataStore.detect(at: url) }
     }
 
+    /// A single frame from the middle of a video, as JPEG bytes.
+    ///
+    /// For a file with no poster anywhere — home video, a recording, anything
+    /// a lookup will never find — the file itself is the only source of a
+    /// picture there is.
+    nonisolated static func middleFrame(of url: URL) async throws -> Data {
+        try await withAccess(to: url) {
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("sami-frame-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: staging, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: staging) }
+
+            let duration = try await MediaProbe().probe(url: url).duration
+            let extractor = FrameExtractor()
+            let frames = try await extractor.frames(
+                from: url, into: staging,
+                selection: .atSeconds([max(duration / 2, 0)]),
+                format: .jpeg, basename: "cover",
+                // Capped: artwork embedded at full frame size makes the file
+                // meaningfully larger for a picture shown an inch tall.
+                maxWidth: 1000)
+            guard let first = frames.first else {
+                throw Failure.noFrame
+            }
+            return try Data(contentsOf: first)
+        }
+    }
+
     // MARK: - Looking up
 
     enum Failure: LocalizedError {
         case noAPIKey
+        case noFrame
 
         var errorDescription: String? {
             switch self {
             case .noAPIKey:
                 return "Add your own TMDb API key in Settings to look up artwork "
                     + "and episode information."
+            case .noFrame:
+                return "No frame could be read out of that video."
             }
         }
     }

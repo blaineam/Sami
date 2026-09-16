@@ -86,7 +86,12 @@ struct SamiApp: App {
         Window("Tag Editor", id: "tag-editor") {
             TagEditorView()
                 .environment(appState)
-                .frame(minWidth: 880, minHeight: 560)
+                // maxima as well as minima: a `minHeight` alone lets the view
+                // settle at its ideal size and sit centred in a window that is
+                // taller than it asked for.
+                .frame(
+                    minWidth: 880, maxWidth: .infinity,
+                    minHeight: 560, maxHeight: .infinity)
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 1100, height: 720)

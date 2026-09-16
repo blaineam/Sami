@@ -467,6 +467,32 @@ final class TagItem: Identifiable {
     func removeArtwork() {
         artwork = nil
     }
+
+    /// Whether a frame of this file could stand in as its cover.
+    ///
+    /// Only for video: an image is already its own picture, and pulling a
+    /// "frame" out of a PDF or an MP3 means nothing.
+    var canGrabFrame: Bool {
+        guard let url, store == .iTunesAtoms else { return false }
+        return ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased())
+    }
+
+    /// Takes a frame from the middle of the video and uses it as the cover.
+    ///
+    /// The middle rather than the start, because the first seconds of a film
+    /// are black, a logo, or a title card — none of which is a picture of the
+    /// thing. It is the same default a video player uses for its scrubber
+    /// thumbnail, and for the same reason.
+    func useFrameAsArtwork() async {
+        guard let url else { return }
+        problem = nil
+        do {
+            let data = try await LatheMetadata.middleFrame(of: url)
+            setArtwork(from: data)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
 }
 
 
