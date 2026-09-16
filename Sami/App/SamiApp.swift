@@ -79,6 +79,16 @@ struct SamiApp: App {
         .modelContainer(sharedModelContainer)
 
         #if os(macOS)
+        // The Flash player is a window of its own: a game wants to be resized
+        // and played beside other things, not held in a sheet over the main
+        // window.
+        Window("Flash Player", id: "swf-player") {
+            SWFPlayerView()
+                .environment(appState)
+                .frame(minWidth: 640, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+        }
+        .defaultSize(width: 1000, height: 760)
+
         // Its own window rather than a sheet: tagging a pile of files is a
         // session, not an interruption. It wants to stay open beside the
         // Finder window the files are being dragged from, and to be resized to

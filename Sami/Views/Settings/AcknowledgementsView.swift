@@ -59,7 +59,7 @@ struct AcknowledgementsView: View {
             name: "Ruffle",
             version: "0.6.0",
             licence: "Apache License 2.0 or MIT, at your option",
-            purpose: "Playing Flash movies, to capture them as animations, video or pages.",
+            purpose: "Playing Flash movies and games, and recording them.",
             resource: "Ruffle-Apache-2.0-OR-MIT",
             links: [("Ruffle project", URL(string: "https://ruffle.rs")!),
                     ("Source", URL(string: "https://github.com/ruffle-rs/ruffle")!)],

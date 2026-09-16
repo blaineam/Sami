@@ -20,7 +20,27 @@ struct ToolCardsView: View {
 
     let tools: [Tool]
 
-    private let columns = [GridItem(.adaptive(minimum: 220), spacing: 12)]
+    @State private var width: CGFloat = 0
+
+    /// Below this, a row of four is too tight to read.
+    static let minimumCardWidth: CGFloat = 200
+    static let spacing: CGFloat = 12
+
+    /// All in one row when they fit, otherwise two to a row.
+    ///
+    /// Never an adaptive grid: with four cards it settles on three columns at
+    /// in-between widths and leaves one card alone on a second row, with a
+    /// row's worth of empty space beside it.
+    static func columnCount(for width: CGFloat, tools: Int) -> Int {
+        guard tools > 2 else { return max(tools, 1) }
+        let all = CGFloat(tools) * minimumCardWidth + CGFloat(tools - 1) * spacing
+        return width >= all ? tools : 2
+    }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Self.spacing),
+              count: Self.columnCount(for: width, tools: tools.count))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -28,7 +48,7 @@ struct ToolCardsView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            LazyVGrid(columns: columns, spacing: 12) {
+            LazyVGrid(columns: columns, spacing: Self.spacing) {
                 ForEach(tools) { tool in
                     Button(action: tool.action) {
                         card(tool)
@@ -37,6 +57,7 @@ struct ToolCardsView: View {
                     .accessibilityHint(tool.detail)
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
     }
 

@@ -62,3 +62,15 @@ struct QuickTaskHandoffTests {
         #expect(!state.showingQuickTask)
     }
 }
+
+@Suite("Tool card layout")
+struct ToolCardLayoutTests {
+    @Test("four cards are one row when they fit, and two by two when they do not")
+    func columns() {
+        #expect(ToolCardsView.columnCount(for: 1200, tools: 4) == 4)
+        #expect(ToolCardsView.columnCount(for: 836, tools: 4) == 4)
+        #expect(ToolCardsView.columnCount(for: 835, tools: 4) == 2)
+        #expect(ToolCardsView.columnCount(for: 700, tools: 4) == 2)
+        #expect(ToolCardsView.columnCount(for: 360, tools: 4) == 2)
+    }
+}

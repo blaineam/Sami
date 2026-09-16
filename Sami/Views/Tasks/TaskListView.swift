@@ -144,9 +144,12 @@ struct TaskListView: View {
             .sheet(isPresented: $showingLivePhotos) {
                 LivePhotoStudioView()
             }
-            .sheet(isPresented: $showingSWF) {
-                SWFStudioView()
+            #if os(iOS)
+            .fullScreenCover(isPresented: $showingSWF) {
+                SWFPlayerView()
+                    .environment(appState)
             }
+            #endif
             .fileImporter(
                 isPresented: $showingConvertImporter,
                 allowedContentTypes: MediaTypes.importTypes + [.folder],
@@ -344,9 +347,13 @@ struct TaskListView: View {
                 showingLivePhotos = true
             },
             .init(id: "swf", title: "Flash Movies",
-                  detail: "Play SWF files and capture them as video, an animation or pages.",
+                  detail: "Play and record SWF movies and games in up to 4K, sound included.",
                   symbol: "play.rectangle.on.rectangle", tint: .pink) {
+                #if os(macOS)
+                openWindow(id: "swf-player")
+                #else
                 showingSWF = true
+                #endif
             },
         ]
     }
