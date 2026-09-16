@@ -157,7 +157,7 @@ struct LicenceTextView: View {
         guard let url = Bundle.main.url(forResource: resource, withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8)
         else {
-            return "The licence text (\(resource).txt) is missing from this build."
+            return String(localized: "The licence text (\(resource).txt) is missing from this build.")
         }
         return text
     }

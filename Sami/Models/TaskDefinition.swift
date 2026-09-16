@@ -468,6 +468,8 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
     var rawOutputFormat: OutputFormat = .heifMax
     var imageQuality: Double = 0.85
     var preserveImageHDR: Bool = true
+    /// Optional so tasks saved before this existed still decode.
+    var visuallyLosslessImages: Bool?
 
     // Video settings
     var videoCodec: VideoCodec = .hevc
@@ -476,6 +478,7 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
     var autoVideoQuality: Bool = true
     var videoQuality: Double = 0.7
     var preserveVideoHDR: Bool = true
+    var visuallyLosslessVideo: Bool?
 
     // PDF settings
     var pdfImageQuality: Double = 0.80
@@ -491,6 +494,7 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
         settings.rawOutputFormat = rawOutputFormat
         settings.imageQuality = imageQuality
         settings.preserveImageHDR = preserveImageHDR
+        settings.visuallyLosslessImagesStored = visuallyLosslessImages
 
         settings.videoCodec = videoCodec
         settings.maxVideoResolution = maxVideoResolution
@@ -498,6 +502,7 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
         settings.autoVideoQuality = autoVideoQuality
         settings.videoQuality = videoQuality
         settings.preserveVideoHDR = preserveVideoHDR
+        settings.visuallyLosslessVideoStored = visuallyLosslessVideo
 
         settings.pdfImageQuality = pdfImageQuality
 
@@ -513,12 +518,14 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
             rawOutputFormat: settings.rawOutputFormat,
             imageQuality: settings.imageQuality,
             preserveImageHDR: settings.preserveImageHDR,
+            visuallyLosslessImages: settings.visuallyLosslessImagesStored,
             videoCodec: settings.videoCodec,
             maxVideoResolution: settings.maxVideoResolution,
             maxFrameRate: settings.maxFrameRate,
             autoVideoQuality: settings.autoVideoQuality,
             videoQuality: settings.videoQuality,
             preserveVideoHDR: settings.preserveVideoHDR,
+            visuallyLosslessVideo: settings.visuallyLosslessVideoStored,
             pdfImageQuality: settings.pdfImageQuality,
             createBackup: settings.createBackup,
             backupFolderBookmark: settings.backupFolderBookmark

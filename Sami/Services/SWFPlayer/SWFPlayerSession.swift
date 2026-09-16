@@ -55,11 +55,11 @@ final class SWFPlayerSession: NSObject {
 
         var title: String {
             switch self {
-            case .original: "Movie's Size"
+            case .original: String(localized: "Movie's Size")
             case .double: "2×"
             case .triple: "3×"
             case .quadruple: "4×"
-            case .fourK: "Fit 4K"
+            case .fourK: String(localized: "Fit 4K")
             }
         }
 
@@ -369,7 +369,7 @@ final class SWFPlayerSession: NSObject {
             phase = webView == nil ? .empty : .playing
 
         case "error":
-            let text = message["message"] as? String ?? "The movie stopped with an error."
+            let text = message["message"] as? String ?? String(localized: "The movie stopped with an error.")
             fail(text)
 
         default:

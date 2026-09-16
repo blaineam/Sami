@@ -89,7 +89,7 @@ struct SettingsView: View {
                         title: "File Size Thresholds",
                         icon: "doc.badge.gearshape",
                         isExpanded: $isFileSizeExpanded,
-                        summary: "Images: \(formatSize(appState.settings.minImageSizeBytes)), Videos: \(formatSize(appState.settings.minVideoSizeBytes))"
+                        summary: String(localized: "Images: \(formatSize(appState.settings.minImageSizeBytes)), Videos: \(formatSize(appState.settings.minVideoSizeBytes))")
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Only files larger than these sizes will be optimized.")
@@ -149,7 +149,9 @@ struct SettingsView: View {
                         title: "Image Compression",
                         icon: "photo",
                         isExpanded: $isImageCompressionExpanded,
-                        summary: "Quality: \(Int(appState.settings.imageQuality * 100))%"
+                        summary: appState.settings.visuallyLosslessImages
+                            ? String(localized: "Visually Lossless")
+                            : String(localized: "Quality: \(Int(appState.settings.imageQuality * 100))%")
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Configure how images are compressed. Higher quality means larger file sizes.")
@@ -171,6 +173,14 @@ struct SettingsView: View {
                                 }
                                 .pickerStyle(.segmented)
                             }
+
+                            VisuallyLosslessToggle(
+                                isOn: Binding(
+                                    get: { appState.settings.visuallyLosslessImages },
+                                    set: { appState.settings.visuallyLosslessImages = $0; saveSettings() }
+                                ),
+                                kind: .images
+                            )
 
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
@@ -201,6 +211,8 @@ struct SettingsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
+                            .disabled(appState.settings.visuallyLosslessImages)
+                            .opacity(appState.settings.visuallyLosslessImages ? 0.4 : 1)
                         }
                     }
 
@@ -209,7 +221,7 @@ struct SettingsView: View {
                         title: "Video Compression",
                         icon: "video",
                         isExpanded: $isVideoCompressionExpanded,
-                        summary: "Max: \(appState.settings.maxVideoResolution.rawValue), HDR: \(appState.settings.preserveVideoHDR ? "On" : "Off")"
+                        summary: String(localized: "Max: \(appState.settings.maxVideoResolution.rawValue), HDR: \(appState.settings.preserveVideoHDR ? ")On" : "Off")"
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Configure how videos are transcoded. Videos will be converted to HEVC for better compression.")
@@ -232,12 +244,22 @@ struct SettingsView: View {
                                 .pickerStyle(.segmented)
                             }
 
-                            Toggle("Auto Quality", isOn: Binding(
-                                get: { appState.settings.autoVideoQuality },
-                                set: { appState.settings.autoVideoQuality = $0; saveSettings() }
-                            ))
+                            VisuallyLosslessToggle(
+                                isOn: Binding(
+                                    get: { appState.settings.visuallyLosslessVideo },
+                                    set: { appState.settings.visuallyLosslessVideo = $0; saveSettings() }
+                                ),
+                                kind: .video
+                            )
 
-                            if !appState.settings.autoVideoQuality {
+                            if !appState.settings.visuallyLosslessVideo {
+                                Toggle("Auto Quality", isOn: Binding(
+                                    get: { appState.settings.autoVideoQuality },
+                                    set: { appState.settings.autoVideoQuality = $0; saveSettings() }
+                                ))
+                            }
+
+                            if !appState.settings.visuallyLosslessVideo && !appState.settings.autoVideoQuality {
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack {
                                         Text("Video Quality")
@@ -281,13 +303,21 @@ struct SettingsView: View {
                         title: "PDF Compression",
                         icon: "doc.richtext",
                         isExpanded: $isPDFCompressionExpanded,
-                        summary: "Image Quality: \(Int(appState.settings.pdfImageQuality * 100))%"
+                        summary: String(localized: "Image Quality: \(Int(appState.settings.pdfImageQuality * 100))%")
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Quality of images embedded in PDF files. Text remains sharp regardless of this setting.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+
+                            VisuallyLosslessToggle(
+                                isOn: Binding(
+                                    get: { appState.settings.visuallyLosslessImages },
+                                    set: { appState.settings.visuallyLosslessImages = $0; saveSettings() }
+                                ),
+                                kind: .images
+                            )
 
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
@@ -412,7 +442,7 @@ struct SettingsView: View {
                                     ),
                                     in: 0...16
                                 ) {
-                                    Text(appState.settings.maxConcurrencyCap == 0 ? "Auto" : "\(appState.settings.maxConcurrencyCap)")
+                                    Text(appState.settings.maxConcurrencyCap == 0 ? String(localized: "Auto") : "\(appState.settings.maxConcurrencyCap)")
                                         .font(.subheadline.monospacedDigit())
                                         .frame(minWidth: 40, alignment: .trailing)
                                 }
@@ -437,7 +467,7 @@ struct SettingsView: View {
                         title: "Background Processing",
                         icon: "clock.arrow.circlepath",
                         isExpanded: $isBackgroundExpanded,
-                        summary: appState.settings.enableBackgroundOptimization ? "Enabled" : "Disabled"
+                        summary: appState.settings.enableBackgroundOptimization ? String(localized: "Enabled") : String(localized: "Disabled")
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("When enabled, Sami will automatically optimize media in the background when conditions are met.")
@@ -571,7 +601,7 @@ struct SettingsView: View {
                             }
 
                             HStack {
-                                Button(sharedFolder.url == nil ? "Choose Folder…" : "Change Folder…") {
+                                Button(sharedFolder.url == nil ? String(localized: "Choose Folder…") : String(localized: "Change Folder…")) {
                                     chooseSharedFolder()
                                 }
                                 if sharedFolder.url != nil {
@@ -601,7 +631,7 @@ struct SettingsView: View {
                         title: "Tagging",
                         icon: "tag",
                         isExpanded: $isTaggingExpanded,
-                        summary: apiKeyStored ? "TMDb key saved" : "No key"
+                        summary: apiKeyStored ? "TMDb key saved" : String(localized: "No key")
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Edit Tags can look up titles, episode numbers and artwork from The Movie Database. That needs an API key, which is free and yours — Sami does not ship one.")
@@ -664,11 +694,11 @@ struct SettingsView: View {
                             summary: "\(stats.totalOptimized) items optimized"
                         ) {
                             VStack(alignment: .leading, spacing: 12) {
-                                StatRow(label: "Total Optimized", value: "\(stats.totalOptimized) items")
-                                StatRow(label: "Total Savings", value: stats.formattedSavings, valueColor: .green)
+                                StatRow(label: String(localized: "Total Optimized"), value: "\(stats.totalOptimized) items")
+                                StatRow(label: String(localized: "Total Savings"), value: stats.formattedSavings, valueColor: .green)
 
                                 if stats.totalOriginalSize > 0 {
-                                    StatRow(label: "Compression Ratio", value: "\(Int(stats.savingsPercentage))%")
+                                    StatRow(label: String(localized: "Compression Ratio"), value: "\(Int(stats.savingsPercentage))%")
                                 }
 
                                 Divider()
@@ -712,7 +742,7 @@ struct SettingsView: View {
                         title: "About",
                         icon: "info.circle",
                         isExpanded: $isAboutExpanded,
-                        summary: "Version \(AppVersion.short())"
+                        summary: String(localized: "Version \(AppVersion.short())")
                     ) {
                         // MillerKit's About block: the version comes from the
                         // app bundle via AppVersion, so it can't rot the way
@@ -781,7 +811,7 @@ struct SettingsView: View {
         if appState.settings.excludeAlbumMembers {
             parts.append("Albums excluded")
         }
-        return parts.isEmpty ? "No exclusions" : parts.joined(separator: ", ")
+        return parts.isEmpty ? String(localized: "No exclusions") : parts.joined(separator: ", ")
     }
 
     // MARK: - Helper Methods
@@ -803,7 +833,7 @@ struct SettingsView: View {
         if appState.settings.requireExternalPowerToRun { gates.append("power") }
         if appState.settings.skipOnExpensiveNetwork { gates.append("metered") }
         if appState.settings.skipOnConstrainedNetwork { gates.append("low data") }
-        return gates.isEmpty ? "No gates" : gates.joined(separator: ", ")
+        return gates.isEmpty ? String(localized: "No gates") : gates.joined(separator: ", ")
     }
 
     /// One-line summary of the resource-usage configuration.
@@ -817,7 +847,7 @@ struct SettingsView: View {
     private var sharedFolder: SharedDownloadFolder { SharedDownloadFolder.shared }
 
     private var sharedFolderSummary: String {
-        guard let url = sharedFolder.url else { return "Not shared" }
+        guard let url = sharedFolder.url else { return String(localized: "Not shared") }
         return url.lastPathComponent
     }
 
@@ -834,7 +864,7 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         panel.title = String(localized: "Choose Downloads Folder")
         panel.message = String(localized: "Downloads from Lathe will be saved here, and Sami will be able to read them.")
-        panel.prompt = "Choose"
+        panel.prompt = String(localized: "Choose")
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -850,14 +880,14 @@ struct SettingsView: View {
     /// doesn't need to expand the section to see their setup.
     private var presenceSummary: String {
         #if os(macOS)
-        guard appState.settings.keepRunningInBackground else { return "Quits with window" }
+        guard appState.settings.keepRunningInBackground else { return String(localized: "Quits with window") }
         let menuBar = appState.settings.showMenuBarExtra
         let dockHidden = appState.settings.hideDockIconWhenBackgrounded
         switch (menuBar, dockHidden) {
-        case (true, true): return "Menu bar only"
-        case (true, false): return "Menu bar + Dock"
-        case (false, true): return "Invisible"
-        case (false, false): return "Dock only"
+        case (true, true): return String(localized: "Menu bar only")
+        case (true, false): return String(localized: "Menu bar + Dock")
+        case (false, true): return String(localized: "Invisible")
+        case (false, false): return String(localized: "Dock only")
         }
         #else
         return ""

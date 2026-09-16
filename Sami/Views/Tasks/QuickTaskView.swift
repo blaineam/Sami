@@ -33,9 +33,11 @@ struct QuickTaskView: View {
 
     // Quality settings
     @State private var imageQuality: Double = 0.85
+    @State private var visuallyLosslessImages = false
     @State private var videoCodec: VideoCodec = .hevc
     @State private var maxVideoResolution: VideoResolution = .fhd1080
     @State private var videoQuality: Double = 0.7
+    @State private var visuallyLosslessVideo = false
     @State private var pdfQuality: Double = 0.8
 
     // What to do with the files. Extraction is a different *kind* of
@@ -85,25 +87,25 @@ struct QuickTaskView: View {
 
         var label: String {
             switch self {
-            case .optimize: return "Optimize"
-            case .frames: return "Frames"
-            case .audio: return "Extract"
-            case .convertAudio: return "Convert"
-            case .livePhoto: return "Live Photo"
-            case .animate: return "Animate"
-            case .combine: return "Combine"
+            case .optimize: return String(localized: "Optimize")
+            case .frames: return String(localized: "Frames")
+            case .audio: return String(localized: "Extract")
+            case .convertAudio: return String(localized: "Convert")
+            case .livePhoto: return String(localized: "Live Photo")
+            case .animate: return String(localized: "Animate")
+            case .combine: return String(localized: "Combine")
             }
         }
 
         var action: String {
             switch self {
-            case .optimize: return "Optimize"
-            case .frames: return "Extract Frames"
-            case .audio: return "Extract Audio"
-            case .convertAudio: return "Convert Audio"
-            case .livePhoto: return "Make Live Photos"
-            case .animate: return "Make Animation"
-            case .combine: return "Combine"
+            case .optimize: return String(localized: "Optimize")
+            case .frames: return String(localized: "Extract Frames")
+            case .audio: return String(localized: "Extract Audio")
+            case .convertAudio: return String(localized: "Convert Audio")
+            case .livePhoto: return String(localized: "Make Live Photos")
+            case .animate: return String(localized: "Make Animation")
+            case .combine: return String(localized: "Combine")
             }
         }
     }
@@ -203,7 +205,7 @@ struct QuickTaskView: View {
                 // from somewhere says so. A hand-off from Lathe carries what
                 // was asked for and which preset; showing "Quick Optimization"
                 // over it throws that away at the last step.
-                Text(appState.temporaryTask?.name ?? "Quick Optimization")
+                Text(appState.temporaryTask?.name ?? String(localized: "Quick Optimization"))
                     .font(.headline)
                     .lineLimit(1)
 
@@ -408,13 +410,18 @@ struct QuickTaskView: View {
 
                     if hasImages {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Image Quality")
-                                Spacer()
-                                Text("\(Int(imageQuality * 100))%")
-                                    .foregroundStyle(.secondary)
+                            VisuallyLosslessToggle(isOn: $visuallyLosslessImages, kind: .images)
+                            Group {
+                                HStack {
+                                    Text("Image Quality")
+                                    Spacer()
+                                    Text("\(Int(imageQuality * 100))%")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: $imageQuality, in: 0.3...1.0)
                             }
-                            Slider(value: $imageQuality, in: 0.3...1.0)
+                            .disabled(visuallyLosslessImages)
+                            .opacity(visuallyLosslessImages ? 0.4 : 1)
                         }
                     }
 
@@ -452,13 +459,18 @@ struct QuickTaskView: View {
                                 .frame(maxWidth: 200)
                             }
 
-                            HStack {
-                                Text("Video Quality")
-                                Spacer()
-                                Text("\(Int(videoQuality * 100))%")
-                                    .foregroundStyle(.secondary)
+                            VisuallyLosslessToggle(isOn: $visuallyLosslessVideo, kind: .video)
+                            Group {
+                                HStack {
+                                    Text("Video Quality")
+                                    Spacer()
+                                    Text("\(Int(videoQuality * 100))%")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: $videoQuality, in: 0.3...1.0)
                             }
-                            Slider(value: $videoQuality, in: 0.3...1.0)
+                            .disabled(visuallyLosslessVideo)
+                            .opacity(visuallyLosslessVideo ? 0.4 : 1)
                         }
                     }
 
@@ -935,14 +947,16 @@ struct QuickTaskView: View {
         settings.videoCodec = videoCodec
         settings.videoQuality = videoQuality
         settings.autoVideoQuality = false
+        settings.visuallyLosslessImages = visuallyLosslessImages
+        settings.visuallyLosslessVideo = visuallyLosslessVideo
         settings.pdfImageQuality = pdfQuality
         settings.createBackup = false
 
         let files = appState.temporaryFiles
         for (index, fileURL) in files.enumerated() {
             optimizeActivity = files.count > 1
-                ? "Optimizing \(index + 1) of \(files.count)"
-                : "Optimizing"
+                ? String(localized: "Optimizing \(index + 1) of \(files.count)")
+                : String(localized: "Optimizing")
             optimizeFile = fileURL.lastPathComponent
             optimizeNote = nil
             optimizeProgress.fraction = nil
@@ -1135,9 +1149,9 @@ struct ExportCompletionView: View {
     @State private var showingShareSheet = false
 
     private var title: String {
-        if !completedFiles.isEmpty { return "Optimization Complete!" }
-        if !failures.isEmpty { return "Couldn't Optimize" }
-        return "Already Optimized"
+        if !completedFiles.isEmpty { return String(localized: "Optimization Complete!") }
+        if !failures.isEmpty { return String(localized: "Couldn't Optimize") }
+        return String(localized: "Already Optimized")
     }
 
     var body: some View {

@@ -113,7 +113,7 @@ final class TagBatch {
         }
 
         for url in fresh {
-            activity = "Reading \(url.lastPathComponent)"
+            activity = String(localized: "Reading \(url.lastPathComponent)")
             let item = TagItem()
             await item.open(url)
             // A file with no tag store at all is not something this screen can
@@ -156,7 +156,7 @@ final class TagBatch {
     /// next.
     func findTags() async {
         guard hasAPIKey else {
-            problem = "Add a TMDb API key to look anything up."
+            problem = String(localized: "Add a TMDb API key to look anything up.")
             return
         }
 
@@ -173,7 +173,7 @@ final class TagBatch {
         for (name, groupItems) in byGroup {
             var seriesMatch: MetadataMatch?
             if name != TagItem.filmsGroup {
-                activity = "Identifying \(name)"
+                activity = String(localized: "Identifying \(name)")
                 seriesMatch = try? await groupItems.first?.identifySeries()
                 if seriesMatch == nil {
                     report.append("\(name): no series matched, falling back to per-file search")
@@ -181,7 +181,7 @@ final class TagBatch {
             }
 
             for item in groupItems {
-                activity = "Looking up \(item.displayName)"
+                activity = String(localized: "Looking up \(item.displayName)")
                 await item.autoTag(seriesMatch: seriesMatch)
                 if item.problem != nil {
                     report.append("\(item.displayName): \(item.problem ?? "")")
@@ -198,7 +198,7 @@ final class TagBatch {
         defer { isWorking = false; activity = nil }
 
         do {
-            activity = "Reading \(url.lastPathComponent)"
+            activity = String(localized: "Reading \(url.lastPathComponent)")
             let metadata = try await LatheMetadata.read(url)
             for item in targets { item.importTags(from: metadata) }
         } catch {

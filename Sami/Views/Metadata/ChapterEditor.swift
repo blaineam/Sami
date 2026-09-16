@@ -256,7 +256,7 @@ private struct ChapterPasteSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(errors.isEmpty ? "Cancel" : "Done") { dismiss() }
+                    Button(errors.isEmpty ? String(localized: "Cancel") : String(localized: "Done")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Import") {

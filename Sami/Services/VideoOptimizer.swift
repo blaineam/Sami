@@ -1,5 +1,6 @@
 import Foundation
 @preconcurrency import AVFoundation
+import Lathe
 import LatheAV1
 import LatheCore
 import CoreMedia
@@ -41,7 +42,7 @@ actor VideoOptimizer {
         )
 
         // Calculate target bitrate
-        let targetBitrate = calculateTargetBitrate(
+        var targetBitrate = calculateTargetBitrate(
             sourceResolution: videoInfo.resolution,
             targetResolution: targetResolution,
             sourceFrameRate: videoInfo.frameRate,
@@ -54,17 +55,67 @@ actor VideoOptimizer {
 
         // Determine HDR status
         let preserveHDR = settings.preserveVideoHDR && videoInfo.isHDR
+        var encodeProgress = progressCallback
 
-        // AV1 through Lathe's SVT-AV1 (no Apple device encodes AV1 in
-        // hardware), AVAssetWriter for the rest.
+        if settings.visuallyLosslessVideo {
+            // The search is about a third of the work; the full encode the rest.
+            let ceiling = visuallyLosslessCeiling(
+                info: videoInfo, targetResolution: targetResolution,
+                targetFrameRate: targetFrameRate, fallback: targetBitrate, codec: settings.videoCodec)
+            let searchProgress = ProgressHandle(sink: progressCallback.map { report in
+                ObservingProgressSink { update in
+                    if let fraction = update.fraction { report(fraction * 0.3) }
+                }
+            })
+            let outcome = try await VideoQualitySearch(
+                search: QualitySearch(range: 0...1, maximumAttempts: 6)
+            ).run(
+                asset: asset, outputExtension: fileExtension,
+                scratchDirectory: outputDirectory, progress: searchProgress
+            ) { sample, value, output in
+                try await self.encode(
+                    asset: AVURLAsset(url: sample), to: output, settings: settings,
+                    resolution: targetResolution, frameRate: targetFrameRate,
+                    bitrate: Self.bitrate(for: value, ceiling: ceiling), preserveHDR: preserveHDR,
+                    progressCallback: nil)
+            }
+            guard let value = outcome.value else {
+                // Nothing looked the same. An unchanged copy is "not smaller",
+                // which every caller already answers by keeping the original.
+                return try unchangedCopy(of: asset, at: outputURL)
+            }
+            targetBitrate = Self.bitrate(for: value, ceiling: ceiling)
+            encodeProgress = progressCallback.map { report in { fraction in report(0.3 + fraction * 0.7) } }
+        }
+
+        try await encode(
+            asset: asset, to: outputURL, settings: settings,
+            resolution: targetResolution, frameRate: targetFrameRate,
+            bitrate: targetBitrate, preserveHDR: preserveHDR,
+            progressCallback: encodeProgress)
+
+        return outputURL
+    }
+
+    /// One encode at a fixed bitrate: SVT-AV1 through Lathe (no Apple device
+    /// encodes AV1 in hardware), AVAssetWriter for the rest.
+    private func encode(
+        asset: AVAsset,
+        to outputURL: URL,
+        settings: OptimizationSettings,
+        resolution: CGSize,
+        frameRate: Float,
+        bitrate: Int,
+        preserveHDR: Bool,
+        progressCallback: (@Sendable (Double) -> Void)?
+    ) async throws {
         if settings.videoCodec == .av1 {
             // Straight from the asset: exporting it first only to read it back
             // would be a full extra encode.
             let options = AV1EncodeOptions(
-                resize: .fit(PixelSize(
-                    width: Int(targetResolution.width), height: Int(targetResolution.height))),
-                frameRate: targetFrameRate > 0 ? Double(targetFrameRate) : nil,
-                bitrate: targetBitrate)
+                resize: .fit(PixelSize(width: Int(resolution.width), height: Int(resolution.height))),
+                frameRate: frameRate > 0 ? Double(frameRate) : nil,
+                bitrate: bitrate)
             let progress = ProgressHandle(sink: progressCallback.map { report in
                 ObservingProgressSink { update in
                     if let fraction = update.fraction { report(fraction) }
@@ -73,20 +124,55 @@ actor VideoOptimizer {
             try await AV1Encoder().encode(
                 asset: asset, to: outputURL, options: options, progress: progress)
         } else {
-            // Transcode with AVAssetWriter
             try await transcodeVideo(
                 asset: asset,
                 to: outputURL,
                 codec: settings.videoCodec,
-                resolution: targetResolution,
-                frameRate: targetFrameRate,
-                bitrate: targetBitrate,
+                resolution: resolution,
+                frameRate: frameRate,
+                bitrate: bitrate,
                 preserveHDR: preserveHDR,
-                sourceInfo: videoInfo,
+                sourceInfo: try await getVideoInfo(from: asset),
                 progressCallback: progressCallback
             )
         }
+    }
 
+    // MARK: - Visually Lossless
+
+    /// The most a visually lossless encode may spend: what the source itself
+    /// spends per pixel and per frame, at the output's size and rate.
+    private nonisolated func visuallyLosslessCeiling(
+        info: VideoInfo, targetResolution: CGSize, targetFrameRate: Float,
+        fallback: Int, codec: VideoCodec
+    ) -> Int {
+        guard info.bitrate > 0, info.resolution.width > 0, info.resolution.height > 0 else {
+            return max(fallback * 2, 1_000_000)
+        }
+        let pixels = Double(targetResolution.width * targetResolution.height)
+            / Double(info.resolution.width * info.resolution.height)
+        let rate = info.frameRate > 0 && targetFrameRate > 0
+            ? min(1, Double(targetFrameRate) / Double(info.frameRate)) : 1
+        return max(Int(Double(info.bitrate) * min(pixels, 1) * max(rate, 0.6)), 500_000)
+    }
+
+    /// Maps a search value in `0...1` onto a bitrate, logarithmically: from
+    /// 5% of the ceiling up to all of it. Bits matter in ratios, not steps.
+    static func bitrate(for value: Double, ceiling: Int) -> Int {
+        let floor = max(Double(ceiling) * 0.05, 300_000)
+        guard Double(ceiling) > floor else { return ceiling }
+        let clamped = min(max(value, 0), 1)
+        return Int(floor * pow(Double(ceiling) / floor, clamped))
+    }
+
+    /// A copy of the source at `outputURL`, for when nothing smaller looked the
+    /// same. A clone on the same volume, so it costs no space.
+    private func unchangedCopy(of asset: AVAsset, at outputURL: URL) throws -> URL {
+        guard let source = (asset as? AVURLAsset)?.url else {
+            throw VideoOptimizerError.notVisuallyLossless
+        }
+        try? FileManager.default.removeItem(at: outputURL)
+        try FileManager.default.copyItem(at: source, to: outputURL)
         return outputURL
     }
 
@@ -654,6 +740,7 @@ enum VideoOptimizerError: LocalizedError {
     case readerConfigurationFailed
     case writerConfigurationFailed
     case encodingFailed(String)
+    case notVisuallyLossless
 
     var errorDescription: String? {
         switch self {
@@ -673,6 +760,8 @@ enum VideoOptimizerError: LocalizedError {
             return String(localized: "Failed to configure video writer")
         case .encodingFailed(let details):
             return String(localized: "Video encoding failed: \(details)")
+        case .notVisuallyLossless:
+            return String(localized: "No smaller version of this video looked the same, so the original was kept.")
         }
     }
 }

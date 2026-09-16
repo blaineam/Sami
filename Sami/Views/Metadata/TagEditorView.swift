@@ -162,7 +162,7 @@ struct TagEditorView: View {
                 removeSelection()
             } label: {
                 Label(
-                    batch.selection.isEmpty ? "Clear List" : "Remove",
+                    batch.selection.isEmpty ? String(localized: "Clear List") : String(localized: "Remove"),
                     systemImage: batch.selection.isEmpty ? "xmark.circle" : "minus.circle")
             }
             .disabled(batch.items.isEmpty || batch.isWorking)
@@ -176,7 +176,7 @@ struct TagEditorView: View {
             } label: {
                 Label("Inspector", systemImage: "sidebar.trailing")
             }
-            .help(showingInspector ? "Hides the tag inspector." : "Shows the tag inspector.")
+            .help(showingInspector ? String(localized: "Hides the tag inspector.") : String(localized: "Shows the tag inspector."))
         }
         #endif
     }
@@ -331,7 +331,7 @@ struct TagEditorView: View {
     private var progressBar: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(batch.activity ?? "Working…")
+                Text(batch.activity ?? String(localized: "Working…"))
                     .font(.caption)
                 Spacer(minLength: 0)
                 if batch.total > 0 {

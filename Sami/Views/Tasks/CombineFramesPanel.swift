@@ -32,9 +32,9 @@ struct CombineFramesPanel: View {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .rate: return "Frame Rate"
-            case .delay: return "Delay"
-            case .source: return "Original"
+            case .rate: return String(localized: "Frame Rate")
+            case .delay: return String(localized: "Delay")
+            case .source: return String(localized: "Original")
             }
         }
     }
@@ -170,7 +170,7 @@ struct CombineFramesPanel: View {
             Spacer()
             Picker("", selection: $options.loopCount) {
                 ForEach(Self.loopChoices, id: \.self) { count in
-                    Text(count == 0 ? "Forever" : count == 1 ? "Once" : "\(count) times").tag(count)
+                    Text(count == 0 ? String(localized: "Forever") : count == 1 ? String(localized: "Once") : "\(count) times").tag(count)
                 }
             }
             .labelsHidden()
@@ -207,7 +207,7 @@ struct CombineFramesPanel: View {
                 Spacer()
                 Picker("", selection: $options.longestEdge) {
                     ForEach(Self.edgeChoices, id: \.self) { edge in
-                        Text(edge.map { "\($0) px" } ?? "Original").tag(edge)
+                        Text(edge.map { "\($0) px" } ?? String(localized: "Original")).tag(edge)
                     }
                 }
                 .labelsHidden()

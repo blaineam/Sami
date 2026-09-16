@@ -193,17 +193,13 @@ enum AudioConversion {
         nonisolated var summary: String {
             switch self {
             case .mp3:
-                return "Plays on anything. Choose it for hardware that accepts "
-                    + "nothing else — AAC sounds better at the same size."
+                return String(localized: "Plays on anything. Choose it for hardware that accepts nothing else — AAC sounds better at the same size.")
             case .aac:
-                return "Smaller than MP3 at the same quality, and understood by "
-                    + "every Apple device."
+                return String(localized: "Smaller than MP3 at the same quality, and understood by every Apple device.")
             case .appleLossless:
-                return "Every bit of the original, about half the size. Larger "
-                    + "than the file you started with unless that was lossless too."
+                return String(localized: "Every bit of the original, about half the size. Larger than the file you started with unless that was lossless too.")
             case .wav:
-                return "Uncompressed, and large. Tags are not carried — WAV has "
-                    + "nowhere dependable to put them."
+                return String(localized: "Uncompressed, and large. Tags are not carried — WAV has nowhere dependable to put them.")
             }
         }
     }

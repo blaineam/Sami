@@ -527,11 +527,11 @@ enum SamiScreenshotMode {
 
     static func demoTaskDefinitions() -> [TaskDefinition] {
         var t1 = TaskDefinition(name: "Photo Library Cleanup", sourceType: .photosLibrary)
-        t1.description = "Recompress large photos older than a month"
+        t1.description = String(localized: "Recompress large photos older than a month")
         var t2 = TaskDefinition(name: "Video Compression", sourceType: .photosLibrary)
-        t2.description = "Convert 4K clips to HEVC"
+        t2.description = String(localized: "Convert 4K clips to HEVC")
         var t3 = TaskDefinition(name: "Screenshots & Exports", sourceType: .photosLibrary)
-        t3.description = "Shrink PNG screenshots and shared exports"
+        t3.description = String(localized: "Shrink PNG screenshots and shared exports")
         return [t1, t2, t3]
     }
 

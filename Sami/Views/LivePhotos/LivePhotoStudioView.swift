@@ -24,10 +24,10 @@ struct LivePhotoStudioView: View {
 
         var title: String {
             switch self {
-            case .library: "Take Apart"
-            case .halves: "Combine"
-            case .animation: "Make Live"
-            case .video: "Make Animation"
+            case .library: String(localized: "Take Apart")
+            case .halves: String(localized: "Combine")
+            case .animation: String(localized: "Make Live")
+            case .video: String(localized: "Make Animation")
             }
         }
     }
@@ -258,7 +258,7 @@ struct LivePhotoStudioView: View {
     private func fileRow(_ label: String, file: URL?, target: ImportTarget) -> some View {
         LabeledContent(label) {
             HStack {
-                Text(file?.lastPathComponent ?? "None")
+                Text(file?.lastPathComponent ?? String(localized: "None"))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(file == nil ? .secondary : .primary)

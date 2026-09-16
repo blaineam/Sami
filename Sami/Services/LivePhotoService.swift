@@ -741,7 +741,7 @@ enum LivePhotoService {
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "Live Photo" : cleaned
+        return cleaned.isEmpty ? String(localized: "Live Photo") : cleaned
     }
 
     // MARK: - What to take out of a pair
@@ -856,21 +856,20 @@ enum LivePhotoService {
             case let .noVideoTrack(name):
                 return "\(name) has no video in it."
             case .cannotWriteStill:
-                return "The Live Photo's still could not be written."
+                return String(localized: "The Live Photo's still could not be written.")
             case .cannotWriteVideo:
-                return "The Live Photo's video could not be written."
+                return String(localized: "The Live Photo's video could not be written.")
             case .notALivePhoto:
-                return "That asset is not a Live Photo."
+                return String(localized: "That asset is not a Live Photo.")
             case .notAuthorized:
-                return "Sami needs permission to add to your photo library."
+                return String(localized: "Sami needs permission to add to your photo library.")
             case .saveFailed:
-                return "The Live Photo could not be saved to your library."
+                return String(localized: "The Live Photo could not be saved to your library.")
             case let .resourceUnavailable(name):
                 return "\(name) could not be read out of your library. If it is "
                     + "stored in iCloud, check that you are online and try again."
             case .notAPair:
-                return "The photo and video were written, but the system does not "
-                    + "accept them as one Live Photo, so nothing was saved."
+                return String(localized: "The photo and video were written, but the system does not accept them as one Live Photo, so nothing was saved.")
             }
         }
     }

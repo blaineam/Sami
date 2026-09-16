@@ -120,7 +120,7 @@ struct FolderScanView: View {
         panel.canCreateDirectories = false
         panel.title = String(localized: "Select Folder to Optimize")
         panel.message = String(localized: "Choose a folder containing media files to compress")
-        panel.prompt = "Select"
+        panel.prompt = String(localized: "Select")
 
         let response = await panel.begin()
 

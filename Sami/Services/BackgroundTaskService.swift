@@ -87,6 +87,11 @@ final class BackgroundTaskService: Sendable {
                 settings: settings.forPhotosLibrary
             )
 
+            // Only a smaller result replaces the photo — the same rule every
+            // foreground path follows. Unchanged bytes come back when nothing
+            // smaller looked the same.
+            guard Int64(optimizedData.count) < originalSize else { return }
+
             // Replace in Photos library
             try await photosService.replaceAsset(asset.phAsset, withImageData: optimizedData)
 
@@ -113,6 +118,11 @@ final class BackgroundTaskService: Sendable {
             // Get optimized size
             let optimizedAttributes = try FileManager.default.attributesOfItem(atPath: optimizedURL.path)
             let optimizedSize = optimizedAttributes[.size] as? Int64 ?? 0
+
+            guard optimizedSize < originalSize else {
+                try? FileManager.default.removeItem(at: optimizedURL)
+                return
+            }
 
             // Replace in Photos library
             try await photosService.replaceAsset(asset.phAsset, withVideoURL: optimizedURL)

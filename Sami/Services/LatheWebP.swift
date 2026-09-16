@@ -123,7 +123,7 @@ enum LatheWebPError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "WebP encoding is not available in this build"
+            return String(localized: "WebP encoding is not available in this build")
         }
     }
 }

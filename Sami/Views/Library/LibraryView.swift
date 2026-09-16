@@ -91,7 +91,7 @@ struct LibraryView: View {
             // Stats row
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(showManualReview ? "Manual Review" : "Ready to Optimize")
+                    Text(showManualReview ? String(localized: "Manual Review") : String(localized: "Ready to Optimize"))
                         .font(.headline)
                     Text("\(currentAssets.count) items • \(formattedTotalSize(currentAssets))")
                         .font(.caption)
@@ -475,11 +475,11 @@ struct ScanningProgressView: View {
     private var phaseText: String {
         switch progress?.phase {
         case .scanning:
-            return "Scanning Library..."
+            return String(localized: "Scanning Library...")
         case .loadingManualReview:
-            return "Loading Manual Review Items..."
+            return String(localized: "Loading Manual Review Items...")
         case nil:
-            return "Starting Scan..."
+            return String(localized: "Starting Scan...")
         }
     }
 }

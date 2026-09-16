@@ -563,7 +563,7 @@ struct AssetComparisonView: View {
                         .foregroundStyle(.secondary)
                     let savings = originalSize - optimizedSize
                     let pct = Double(savings) / Double(originalSize) * 100
-                    Text(savings > 0 ? "-\(Int(pct))%" : "No change")
+                    Text(savings > 0 ? "-\(Int(pct))%" : String(localized: "No change"))
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(savings > 0 ? .green : .secondary)
                 }
@@ -596,7 +596,7 @@ struct AssetComparisonView: View {
             await generateVideoPreview()
         } else {
             await MainActor.run {
-                errorMessage = "Preview not available for this file type."
+                errorMessage = String(localized: "Preview not available for this file type.")
                 isLoading = false
             }
         }
@@ -649,7 +649,7 @@ struct AssetComparisonView: View {
             #endif
         } catch {
             await MainActor.run {
-                errorMessage = "Could not load image: \(error.localizedDescription)"
+                errorMessage = String(localized: "Could not load image: \(error.localizedDescription)")
                 isLoading = false
             }
         }
@@ -699,7 +699,7 @@ struct AssetComparisonView: View {
             }
         } catch {
             await MainActor.run {
-                errorMessage = "Could not generate video preview: \(error.localizedDescription)"
+                errorMessage = String(localized: "Could not generate video preview: \(error.localizedDescription)")
                 isLoading = false
             }
         }
@@ -714,7 +714,7 @@ struct AssetComparisonView: View {
             .appendingPathComponent("original_sample_\(UUID().uuidString).mov")
 
         guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
-            throw NSError(domain: "Sami", code: -1, userInfo: [NSLocalizedDescriptionKey: "Could not create export session"])
+            throw NSError(domain: "Sami", code: -1, userInfo: [NSLocalizedDescriptionKey: String(localized: "Could not create export session")])
         }
 
         exportSession.outputURL = outputURL

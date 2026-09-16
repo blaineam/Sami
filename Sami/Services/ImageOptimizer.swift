@@ -71,28 +71,109 @@ actor ImageOptimizer {
         sourceType: MediaResourceType,
         settings: OptimizationSettings
     ) async throws -> Output {
+        if settings.visuallyLosslessImages, Self.canSearchQuality(data: data, sourceType: sourceType) {
+            return try await optimizeVisuallyLossless(data: data, sourceType: sourceType, settings: settings)
+        }
+        return try await optimize(data: data, sourceType: sourceType, settings: settings, quality: nil)
+    }
+
+    /// The pipeline at one quality. `quality` replaces both the image quality
+    /// and a RAW format's fixed one; `nil` uses the settings.
+    private func optimize(
+        data: Data,
+        sourceType: MediaResourceType,
+        settings: OptimizationSettings,
+        quality: Double?
+    ) async throws -> Output {
         switch sourceType {
         case .raw:
             return try await encodeStill(
-                data: data, quality: settings.rawOutputFormat.quality, settings: settings,
-                fallback: { try await self.convertRAWToHEIF(data: data, settings: settings) })
+                data: data, quality: quality ?? settings.rawOutputFormat.quality, settings: settings,
+                fallback: { try await self.convertRAWToHEIF(data: data, settings: settings, quality: quality) })
         case .jpeg:
+            let quality = quality ?? settings.imageQuality
             return try await encodeStill(
-                data: data, quality: settings.imageQuality, settings: settings,
-                fallback: { try self.optimizeJPEG(data: data, quality: settings.imageQuality) })
+                data: data, quality: quality, settings: settings,
+                fallback: { try self.optimizeJPEG(data: data, quality: quality) })
         case .png:
             // Alpha and animation both have to survive, and neither WebP (this
             // build encodes stills only) nor the HEIF path can promise that —
             // so PNG keeps its own pipeline, which already chooses per image
             // and now says which way it went.
+            var settings = settings
+            if let quality { settings.imageQuality = quality }
             return try await optimizePNGReporting(data: data, settings: settings)
         case .gif:
             return Output(
                 data: try optimizeGIF(data: data, settings: settings), fileExtension: "gif")
         case .webp:
-            return try await optimizeWebP(data: data, quality: settings.imageQuality)
+            return try await optimizeWebP(data: data, quality: quality ?? settings.imageQuality)
         default:
             throw ImageOptimizerError.unsupportedFormat
+        }
+    }
+
+    // MARK: - Visually Lossless
+
+    private static let logger = Logger(subsystem: "com.blainemiller.Sami", category: "VisuallyLossless")
+
+    /// The qualities searched. Below 0.3 no still codec here is anywhere near
+    /// invisible, so trying there only spends time.
+    static let visuallyLosslessSearch = QualitySearch(range: 0.3...0.98, maximumAttempts: 6)
+
+    /// Whether a quality search means anything for this file: a lossy re-encode
+    /// of a single still. A GIF is palette work, and an animated or transparent
+    /// PNG is kept lossless, so neither has a quality to search.
+    static func canSearchQuality(data: Data, sourceType: MediaResourceType) -> Bool {
+        switch sourceType {
+        case .raw, .jpeg:
+            return true
+        case .png, .webp:
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceGetCount(source) == 1 else { return false }
+            if sourceType == .webp { return true }
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            return (properties?[kCGImagePropertyHasAlpha] as? Bool) != true
+        default:
+            return false
+        }
+    }
+
+    /// Encodes at the lowest quality whose result looks the same as the
+    /// original, chosen for this picture alone.
+    ///
+    /// When nothing in range passes, the original comes back unchanged — and
+    /// unchanged bytes are "not smaller", so every caller keeps the file.
+    private func optimizeVisuallyLossless(
+        data: Data,
+        sourceType: MediaResourceType,
+        settings: OptimizationSettings
+    ) async throws -> Output {
+        // A RAW file's pixels depend on how it is developed, so it is compared
+        // with its own development at full quality rather than with ImageIO's.
+        let reference = sourceType == .raw
+            ? try await optimize(data: data, sourceType: sourceType, settings: settings, quality: 1).data
+            : data
+        let prepared = try VisualComparison.Reference(data: reference)
+        let outcome = try await Self.visuallyLosslessSearch.run { quality in
+            let output = try await self.optimize(
+                data: data, sourceType: sourceType, settings: settings, quality: quality)
+            return (output, try prepared.similarity(ofImageData: output.data))
+        }
+        if let output = outcome.output {
+            Self.logger.info(
+                "visually lossless at \(outcome.value ?? 0, privacy: .public) after \(outcome.attempts.count) tries")
+            return output
+        }
+        return Output(data: data, fileExtension: Self.unchangedExtension(for: sourceType))
+    }
+
+    private static func unchangedExtension(for sourceType: MediaResourceType) -> String {
+        switch sourceType {
+        case .png: return "png"
+        case .webp: return "webp"
+        case .raw: return "dng"
+        default: return "jpg"
         }
     }
 
@@ -194,7 +275,9 @@ actor ImageOptimizer {
     // MARK: - RAW to HEIF Conversion
 
     /// Convert RAW image data to HEIF with HDR preservation
-    func convertRAWToHEIF(data: Data, settings: OptimizationSettings) async throws -> Data {
+    func convertRAWToHEIF(
+        data: Data, settings: OptimizationSettings, quality: Double? = nil
+    ) async throws -> Data {
         // RAW decoding yields a full uncompressed bitmap that easily runs tens of MB
         // per image. Wrap the entire encode pipeline in an autoreleasepool so the
         // CIImage/CGImage pair is dropped the instant we return, rather than lingering
@@ -229,7 +312,7 @@ actor ImageOptimizer {
             }
 
             var options: [CFString: Any] = [
-                kCGImageDestinationLossyCompressionQuality: settings.rawOutputFormat.quality
+                kCGImageDestinationLossyCompressionQuality: quality ?? settings.rawOutputFormat.quality
             ]
 
             // CIImage with .applyOrientationProperty already rotates the pixel data to

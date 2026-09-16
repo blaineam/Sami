@@ -298,8 +298,8 @@ struct TaskPreviewView: View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 let types = [
-                    task.mediaTypeFilter.includePhotos ? "Photos" : nil,
-                    task.mediaTypeFilter.includeVideos ? "Videos" : nil,
+                    task.mediaTypeFilter.includePhotos ? String(localized: "Photos") : nil,
+                    task.mediaTypeFilter.includeVideos ? String(localized: "Videos") : nil,
                     task.mediaTypeFilter.includePDFs ? "PDFs" : nil,
                 ].compactMap { $0 }
                 Text(types.joined(separator: ", "))
@@ -334,9 +334,9 @@ struct TaskPreviewView: View {
 
     private var runButtonTitle: String {
         if selectionMode {
-            return "Run \(selectedIDs.count) Selected"
+            return String(localized: "Run \(selectedIDs.count) Selected")
         }
-        return "Run All (\(totalCount))"
+        return String(localized: "Run All (\(totalCount))")
     }
 
     private func performRun() {

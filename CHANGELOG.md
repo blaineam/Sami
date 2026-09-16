@@ -11,6 +11,11 @@ Photos and Flash movies, on a new engine.
 - **Convert & Combine.** Drop files or folders and turn them into another format —
   images, video, audio, animations, PDFs and comic archives — or combine a folder of
   images into one animation, PDF or book.
+- **Visually lossless.** A checkbox beside each quality slider — images and video —
+  that lets Sami choose the quality per file: the smallest result that still looks
+  the same as the original, measured against it rather than guessed. Photos are
+  tried at several qualities; videos at several bitrates on a few short clips, then
+  encoded once. When nothing smaller looks the same, the original is kept.
 - **More formats.** WebP (still and animated) and AVIF images; AV1 video, encoded on
   the device, with a progress bar and a clear note while a long encode runs; MP3
   audio.
@@ -30,8 +35,14 @@ Photos and Flash movies, on a new engine.
 - **Statistics sync through iCloud per device**, count each file under the right
   type, and survive a reset on another device.
 
+- **Every screen is translated.** The new tools, and a number of older labels,
+  settings summaries and messages that reached the screen in English, are now in all
+  nine languages.
+
 ### Fixed
 - Saving tags to an MP4 no longer deletes its chapters.
+- Background optimization no longer rewrites a photo or video in the library when
+  the result is not smaller.
 - File work no longer runs on the main thread, so large batches stay responsive.
 
 ## Earlier unreleased fixes

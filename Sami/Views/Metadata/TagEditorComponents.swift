@@ -464,7 +464,7 @@ struct MultipleSelectionInspector: View {
                 }
                 // Per file, because every file is a different length.
                 Text(chapterable.count == items.count
-                     ? "Replaces each file's chapters with evenly spaced ones, across its own length."
+                     ? String(localized: "Replaces each file's chapters with evenly spaced ones, across its own length.")
                      : "\(chapterable.count) of \(items.count) files can have chapters — only MP4, M4V, MOV and M4A files can.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -525,7 +525,7 @@ struct WriteOptionsSheet: View {
 
             if !overwriteOriginals {
                 HStack {
-                    Text(destination?.path ?? "No folder chosen")
+                    Text(destination?.path ?? String(localized: "No folder chosen"))
                         .font(.caption.monospaced())
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -577,7 +577,7 @@ struct WriteOptionsSheet: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "Choose"
+        panel.prompt = String(localized: "Choose")
         if panel.runModal() == .OK { destination = panel.url }
         #endif
     }
