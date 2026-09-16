@@ -13,6 +13,14 @@ RECLAIM YOUR STORAGE SPACE
 
 Is your device running out of space? Sami helps you optimize photos, videos, and PDFs with intelligent compression keeping the memories while freeing up gigabytes of storage.
 
+NEW IN SAMI 2: A MEDIA TOOLBOX
+
+- Convert & Combine: turn images, video, audio, animations, PDFs and comic archives into other formats, or combine a folder of images into one animation or PDF
+- New formats: WebP and AVIF images, AV1 video encoded on your device, and MP3 audio
+- Edit Tags: titles, artwork, chapters and subtitles for video and music, with optional online lookup using your own keys
+- Live Photos: take them apart, make new ones, or turn them into animations
+- Flash Movies: play .swf files with sound and record them at up to 4K
+
 PREVIEW BEFORE YOU COMMIT
 
 Never guess about quality. See exactly how your optimized media will look with side-by-side comparisons. Inspect details before saving. Your photos, your control.
@@ -54,6 +62,9 @@ FEATURES
 - Full Apple Shortcuts & Siri integration
 - Tasks searchable from Spotlight
 - PDF compression support
+- Format conversion and combining
+- Tag, chapter and subtitle editing
+- Live Photo and Flash movie tools
 - Drag and drop files
 - Storage savings estimation
 - Batch processing
