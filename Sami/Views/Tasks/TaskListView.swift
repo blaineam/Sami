@@ -23,6 +23,7 @@ struct TaskListView: View {
     @State private var showingSettings = false
     @State private var showingMetadata = false
     @State private var showingLivePhotos = false
+    @State private var showingSWF = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -97,6 +98,12 @@ struct TaskListView: View {
                             Label("Live Photos…", systemImage: "livephoto")
                         }
 
+                        Button {
+                            showingSWF = true
+                        } label: {
+                            Label("Flash Movies (SWF)…", systemImage: "film")
+                        }
+
                         Divider()
 
                         Button(role: .destructive) {
@@ -157,6 +164,9 @@ struct TaskListView: View {
             #endif
             .sheet(isPresented: $showingLivePhotos) {
                 LivePhotoStudioView()
+            }
+            .sheet(isPresented: $showingSWF) {
+                SWFStudioView()
             }
             .sheet(isPresented: $showingRunHistory) {
                 if let taskId = runHistoryTaskId,

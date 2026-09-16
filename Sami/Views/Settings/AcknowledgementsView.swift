@@ -55,6 +55,29 @@ struct AcknowledgementsView: View {
             note: nil
         ),
         Component(
+            id: "ruffle",
+            name: "Ruffle",
+            version: "0.6.0",
+            licence: "Apache License 2.0 or MIT, at your option",
+            purpose: "Playing Flash movies, to capture them as animations, video or pages.",
+            resource: "Ruffle-Apache-2.0-OR-MIT",
+            links: [("Ruffle project", URL(string: "https://ruffle.rs")!),
+                    ("Source", URL(string: "https://github.com/ruffle-rs/ruffle")!)],
+            note: "Copyright (c) 2018 Ruffle LLC and Ruffle contributors. Ruffle is a "
+                + "reimplementation of the Flash Player and contains no Adobe code."
+        ),
+        Component(
+            id: "svt-av1",
+            name: "SVT-AV1",
+            version: "4.2.0",
+            licence: "BSD 3-Clause Clear, with the Alliance for Open Media Patent License 1.0",
+            purpose: "AV1 video encoding.",
+            resource: "SVT-AV1-BSD-3-Clause-Clear",
+            links: [("SVT-AV1 project", URL(string: "https://gitlab.com/AOMediaCodec/SVT-AV1")!)],
+            note: "The AV1 patent licence that comes with SVT-AV1 ends for anyone who brings "
+                + "a patent claim over AV1 against its licensors. It grants no other patent rights."
+        ),
+        Component(
             id: "lathe",
             name: "Lathe",
             version: nil,
