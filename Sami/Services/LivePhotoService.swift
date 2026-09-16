@@ -156,13 +156,26 @@ enum LivePhotoService {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
 
-        let stillOut = directory.appendingPathComponent("\(identifier).heic")
+        // The still keeps its own format — `writeStill(copying:)` copies the
+        // encoded image rather than converting it — so it keeps its own
+        // extension too. A JPEG named `.heic` is a file that lies about itself.
+        let stillOut = directory.appendingPathComponent(identifier)
+            .appendingPathExtension(stillExtension(of: still))
         let videoOut = directory.appendingPathComponent("\(identifier).mov")
 
         try writeStill(copying: still, to: stillOut, identifier: identifier)
         try await writeVideo(copying: video, to: videoOut, identifier: identifier)
 
         return Pair(still: stillOut, video: videoOut, identifier: identifier)
+    }
+
+    /// The extension for a still's actual encoded type, HEIC when unknown.
+    nonisolated static func stillExtension(of url: URL) -> String {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let type = CGImageSourceGetType(source),
+              let ext = UTType(type as String)?.preferredFilenameExtension
+        else { return "heic" }
+        return ext
     }
 
     // MARK: - Animated image → Live Photo
@@ -600,12 +613,26 @@ enum LivePhotoService {
         }
     }
 
+    /// Saves a pair only once the system has agreed it is one.
+    ///
+    /// ``save(_:)`` alone would put a mismatched pair into the library as a
+    /// photo and a video without a word — the silent failure this type exists
+    /// to avoid. Asking first turns it into an error someone can read.
+    @discardableResult
+    nonisolated static func saveVerified(_ pair: Pair) async throws -> String {
+        guard await isValidPair(pair) else { throw Failure.notAPair }
+        return try await save(pair)
+    }
+
     /// Exports a Live Photo already in the library back into two files.
     ///
-    /// Both halves come from `PHAssetResource` rather than from
-    /// `requestImageDataAndOrientation`: that returns a rendered still with the
-    /// maker note stripped, which is to say a still that is no longer half of a
-    /// Live Photo. The resource is the file as stored.
+    /// Deliberately thin: it checks the asset is a Live Photo, wraps its
+    /// resources, and hands them to
+    /// ``exportComponents(from:named:into:)``, which is where every decision
+    /// is made and which the tests drive with resources that are files on disk.
+    /// What is left here — `PHAsset`, `PHAssetResource`,
+    /// `PHAssetResourceManager` — needs a real photo library with a real Live
+    /// Photo in it, and there is no honest way to fake one.
     @discardableResult
     nonisolated static func exportComponents(
         of asset: PHAsset, into directory: URL
@@ -613,38 +640,138 @@ enum LivePhotoService {
         guard asset.mediaSubtypes.contains(.photoLive) else {
             throw Failure.notALivePhoto
         }
+        let resources = PHAssetResource.assetResources(for: asset)
+            .map(LibraryResource.init)
+        return try await exportComponents(
+            from: resources, named: asset.localIdentifier, into: directory)
+    }
+
+    /// Writes the still and video halves out of a set of resources.
+    ///
+    /// Both halves come from the resources rather than from
+    /// `requestImageDataAndOrientation`: that returns a rendered still with
+    /// the maker note stripped, which is to say a still that is no longer half
+    /// of a Live Photo. A resource is the file as stored.
+    ///
+    /// The **original** still and video are preferred over the full-size
+    /// (edited) ones. The identifiers that pair the two halves are written at
+    /// capture, into the originals; an edit renders new files that are not
+    /// guaranteed to carry them, and a pair that has lost them exports as a
+    /// photo and a video that no longer know each other. The edited versions
+    /// are used only when there is no original.
+    ///
+    /// - Parameter name: the basis for both filenames. A library identifier
+    ///   contains slashes, which are replaced.
+    @discardableResult
+    nonisolated static func exportComponents(
+        from resources: [any LivePhotoResource], named name: String, into directory: URL
+    ) async throws -> Pair {
+        func first(_ kinds: [LivePhotoResourceKind]) -> (any LivePhotoResource)? {
+            for kind in kinds {
+                if let match = resources.first(where: { $0.kind == kind }) { return match }
+            }
+            return nil
+        }
+        guard let photo = first([.photo, .fullSizePhoto]),
+              let video = first([.pairedVideo, .fullSizePairedVideo])
+        else { throw Failure.notALivePhoto }
+
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
 
-        let resources = PHAssetResource.assetResources(for: asset)
-        guard let photo = resources.first(where: {
-            $0.type == .photo || $0.type == .fullSizePhoto
-        }), let video = resources.first(where: {
-            $0.type == .pairedVideo || $0.type == .fullSizePairedVideo
-        }) else { throw Failure.notALivePhoto }
-
-        let base = asset.localIdentifier
-            .replacingOccurrences(of: "/", with: "-")
+        let base = fileSafe(name)
         let stillOut = directory.appendingPathComponent(base)
-            .appendingPathExtension(URL(fileURLWithPath: photo.originalFilename).pathExtension)
-        let videoOut = directory.appendingPathComponent(base)
-            .appendingPathExtension(URL(fileURLWithPath: video.originalFilename).pathExtension)
+            .appendingPathExtension(pathExtension(of: photo, fallback: "heic"))
+        var videoOut = directory.appendingPathComponent(base)
+            .appendingPathExtension(pathExtension(of: video, fallback: "mov"))
+        // Two resources with the same extension would otherwise write one
+        // over the other, and the pair would be a single file.
+        if videoOut == stillOut {
+            videoOut = directory.appendingPathComponent(base + "-video")
+                .appendingPathExtension(videoOut.pathExtension)
+        }
 
-        try await write(resource: photo, to: stillOut)
-        try await write(resource: video, to: videoOut)
+        try await write(photo, to: stillOut)
+        try await write(video, to: videoOut)
 
-        let identifier = contentIdentifier(ofStill: stillOut) ?? asset.localIdentifier
+        let identifier: String
+        if let still = contentIdentifier(ofStill: stillOut) {
+            identifier = still
+        } else if let moving = await contentIdentifier(ofVideo: videoOut) {
+            identifier = moving
+        } else {
+            identifier = name
+        }
         return Pair(still: stillOut, video: videoOut, identifier: identifier)
     }
 
-    private nonisolated static func write(resource: PHAssetResource, to url: URL) async throws {
+    private nonisolated static func write(
+        _ resource: any LivePhotoResource, to url: URL
+    ) async throws {
         if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
-        let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = true
-        try await PHAssetResourceManager.default().writeData(
-            for: resource, toFile: url, options: options)
+        try await resource.write(to: url)
+        // A resource that "wrote" nothing is an iCloud download that did not
+        // happen, and an empty file named like a photo is worse than an error.
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size > 0 else {
+            try? FileManager.default.removeItem(at: url)
+            throw Failure.resourceUnavailable(resource.originalFilename)
+        }
+    }
+
+    private nonisolated static func pathExtension(
+        of resource: any LivePhotoResource, fallback: String
+    ) -> String {
+        let ext = URL(fileURLWithPath: resource.originalFilename).pathExtension
+        return ext.isEmpty ? fallback : ext.lowercased()
+    }
+
+    nonisolated static func fileSafe(_ name: String) -> String {
+        let cleaned = name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Live Photo" : cleaned
+    }
+
+    // MARK: - What to take out of a pair
+
+    /// What the person asked for from a Live Photo.
+    nonisolated enum Product: Hashable, Sendable {
+        case still
+        case video
+        /// Both halves, as they are — the pair, still carrying its identifier,
+        /// so it can be imported again as a Live Photo.
+        case both
+        case animated(AnimatedImage.Format, longestEdge: Int)
+    }
+
+    /// The files for `product`, taken from an exported pair.
+    ///
+    /// The pair's own files are returned as they are for the first three; the
+    /// animation is written into `directory`, named after the still.
+    nonisolated static func deliverables(
+        from pair: Pair, product: Product, into directory: URL
+    ) async throws -> [URL] {
+        switch product {
+        case .still:
+            return [pair.still]
+        case .video:
+            return [pair.video]
+        case .both:
+            return [pair.still, pair.video]
+        case let .animated(format, longestEdge):
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            let destination = directory
+                .appendingPathComponent(pair.still.deletingPathExtension().lastPathComponent)
+                .appendingPathExtension(format.fileExtension)
+            return [try await animatedImage(
+                fromVideo: pair.video, to: destination,
+                format: format, longestEdge: longestEdge)]
+        }
     }
 
     // MARK: - Odds and ends
@@ -709,6 +836,8 @@ enum LivePhotoService {
         case notALivePhoto
         case notAuthorized
         case saveFailed
+        case resourceUnavailable(String)
+        case notAPair
 
         var errorDescription: String? {
             switch self {
@@ -728,7 +857,66 @@ enum LivePhotoService {
                 return "Sami needs permission to add to your photo library."
             case .saveFailed:
                 return "The Live Photo could not be saved to your library."
+            case let .resourceUnavailable(name):
+                return "\(name) could not be read out of your library. If it is "
+                    + "stored in iCloud, check that you are online and try again."
+            case .notAPair:
+                return "The photo and video were written, but the system does not "
+                    + "accept them as one Live Photo, so nothing was saved."
             }
         }
+    }
+}
+
+// MARK: - Resources
+
+/// Which half of a Live Photo a resource is.
+///
+/// Sami's own names, so the export logic can be exercised without
+/// `PHAssetResourceType`, whose values only come from a real library.
+nonisolated enum LivePhotoResourceKind: Sendable, Equatable {
+    case photo
+    case fullSizePhoto
+    case pairedVideo
+    case fullSizePairedVideo
+    case other
+
+    init(_ type: PHAssetResourceType) {
+        switch type {
+        case .photo: self = .photo
+        case .fullSizePhoto: self = .fullSizePhoto
+        case .pairedVideo: self = .pairedVideo
+        case .fullSizePairedVideo: self = .fullSizePairedVideo
+        default: self = .other
+        }
+    }
+}
+
+/// One stored file of an asset, able to write itself somewhere.
+///
+/// The seam between the export decisions and the photo library.
+/// ``LibraryResource`` is the real one; the tests supply files on disk.
+nonisolated protocol LivePhotoResource {
+    var kind: LivePhotoResourceKind { get }
+    var originalFilename: String { get }
+    func write(to url: URL) async throws
+}
+
+/// A `PHAssetResource`, written through the resource manager.
+nonisolated struct LibraryResource: LivePhotoResource {
+    let resource: PHAssetResource
+
+    init(_ resource: PHAssetResource) { self.resource = resource }
+
+    var kind: LivePhotoResourceKind { LivePhotoResourceKind(resource.type) }
+    var originalFilename: String { resource.originalFilename }
+
+    func write(to url: URL) async throws {
+        let options = PHAssetResourceRequestOptions()
+        // A Live Photo kept in iCloud has no local bytes, and refusing the
+        // download would make "export" fail for most of a modern library.
+        options.isNetworkAccessAllowed = true
+        try await PHAssetResourceManager.default().writeData(
+            for: resource, toFile: url, options: options)
     }
 }
