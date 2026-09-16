@@ -240,9 +240,14 @@ struct AudioConversionTests {
         }
         let lame = loaded.first { $0.contains("lame.framework") }
         #expect(lame != nil, "lame.framework is not loaded as its own image")
-        if let lame {
-            #expect(lame.contains("Sami.app"), "lame.framework was loaded from outside the app bundle: \(lame)")
-        }
+
+        // Where it was loaded from says nothing: a Debug run in the simulator
+        // loads frameworks from the build folder. What ships is what is in the
+        // bundle.
+        let embedded = Bundle.main.privateFrameworksURL?
+            .appendingPathComponent("lame.framework")
+        #expect(embedded.map { FileManager.default.fileExists(atPath: $0.path) } == true,
+                "lame.framework is not embedded in \(Bundle.main.bundleURL.lastPathComponent)")
     }
 
     @Test("a WAV conversion produces linear PCM at the source's own rate")
