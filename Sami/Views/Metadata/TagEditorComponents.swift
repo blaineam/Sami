@@ -186,6 +186,7 @@ struct TagInspector: View {
 
             TagFields(item: item)
             ArtworkSection(item: item)
+            ChapterSection(item: item)
 
             Section {
                 HStack {
@@ -404,6 +405,7 @@ struct MultipleSelectionInspector: View {
     @State private var genre = ""
     @State private var creators = ""
     @State private var kind: MediaKind?
+    @State private var chapterMinutes = 5
 
     var body: some View {
         Form {
@@ -445,6 +447,26 @@ struct MultipleSelectionInspector: View {
                 Text("Fills empty episode numbers in the order shown.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Chapters") {
+                let chapterable = items.filter(\.canEditChapters)
+                HStack {
+                    Stepper("Every \(chapterMinutes) min", value: $chapterMinutes, in: 1...120)
+                    Button("Apply") {
+                        for item in chapterable {
+                            item.fillChapters(everyMinutes: Double(chapterMinutes))
+                        }
+                    }
+                    .disabled(chapterable.isEmpty)
+                }
+                // Per file, because every file is a different length.
+                Text(chapterable.count == items.count
+                     ? "Replaces each file's chapters with evenly spaced ones, across its own length."
+                     : "\(chapterable.count) of \(items.count) files can have chapters — only MP4, M4V, MOV and M4A files can.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)

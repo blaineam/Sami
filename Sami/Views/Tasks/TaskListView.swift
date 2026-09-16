@@ -22,6 +22,7 @@ struct TaskListView: View {
     @State private var showingCompletion = false
     @State private var showingSettings = false
     @State private var showingMetadata = false
+    @State private var showingLivePhotos = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -90,6 +91,12 @@ struct TaskListView: View {
                             Label("Edit Tags…", systemImage: "tag")
                         }
 
+                        Button {
+                            showingLivePhotos = true
+                        } label: {
+                            Label("Live Photos…", systemImage: "livephoto")
+                        }
+
                         Divider()
 
                         Button(role: .destructive) {
@@ -148,6 +155,9 @@ struct TaskListView: View {
                 }
             }
             #endif
+            .sheet(isPresented: $showingLivePhotos) {
+                LivePhotoStudioView()
+            }
             .sheet(isPresented: $showingRunHistory) {
                 if let taskId = runHistoryTaskId,
                    let task = appState.taskDefinitions.first(where: { $0.id == taskId }) {

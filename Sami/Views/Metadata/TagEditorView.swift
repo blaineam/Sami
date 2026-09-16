@@ -228,7 +228,11 @@ struct TagEditorView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             addDropped(providers)
         }
+        // The Delete key as a menu command is a Mac idea; iOS has no such
+        // command and refuses to compile the modifier.
+        #if os(macOS)
         .onDeleteCommand { removeSelection() }
+        #endif
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 12)

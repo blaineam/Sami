@@ -5,6 +5,7 @@ import Foundation
 import Lathe
 import LatheLookup
 import LatheMeta
+import LatheCore
 
 /// Reading, looking up, and writing the tags a media file carries.
 ///
@@ -249,7 +250,18 @@ enum LatheMetadata {
     /// original. So the new file is built beside it and swapped in at the end,
     /// which also means a crash leaves the original intact rather than
     /// truncated.
-    nonisolated static func write(_ metadata: MediaMetadata, to url: URL) async throws {
+    ///
+    /// - Parameter chapters: the chapter list the file should end up with, or
+    ///   nil to leave chapters out of it. An empty list removes them. Written in
+    ///   the same staging directory and installed in the same single step as
+    ///   the tags, so a save is one replacement of the original, not two. See
+    ///   ``LatheChapters`` for why chapters are a second pass at all.
+    nonisolated static func write(
+        _ metadata: MediaMetadata, to url: URL, chapters: [Chapter]? = nil
+    ) async throws {
+        if chapters != nil, case .unsupported(let reason) = LatheChapters.support(for: url) {
+            throw LatheChapters.Failure.unsupported(reason)
+        }
         try await withAccess(to: url) {
             // Staged in our OWN temporary directory, not beside the original.
             //
@@ -270,7 +282,20 @@ enum LatheMetadata {
             // the wrong kind of file or refused outright.
             let working = staging.appendingPathComponent(url.lastPathComponent)
             _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
-            try install(working, over: url)
+
+            guard let chapters else {
+                try install(working, over: url)
+                return
+            }
+            // In a folder of its own so the name — and so the container —
+            // stays the original's.
+            let chaptered = staging
+                .appendingPathComponent("chapters", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: chaptered, withIntermediateDirectories: true)
+            let final = chaptered.appendingPathComponent(url.lastPathComponent)
+            try await LatheChapters.remux(working, to: final, chapters: chapters)
+            try install(final, over: url)
         }
     }
 

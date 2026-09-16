@@ -631,7 +631,7 @@ struct QuickTaskView: View {
             do {
                 let pair = try await LivePhotoService.makePair(
                     fromAnimated: file, into: staging)
-                _ = try await LivePhotoService.save(pair)
+                _ = try await LivePhotoService.saveVerified(pair)
                 // The animation that went in is what to report: the pair's own
                 // two files are about to be deleted, and naming them would give
                 // the user paths that stop existing.
