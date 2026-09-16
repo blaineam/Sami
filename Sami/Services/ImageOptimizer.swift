@@ -89,6 +89,8 @@ actor ImageOptimizer {
         case .gif:
             return Output(
                 data: try optimizeGIF(data: data, settings: settings), fileExtension: "gif")
+        case .webp:
+            return try await optimizeWebP(data: data, quality: settings.imageQuality)
         default:
             throw ImageOptimizerError.unsupportedFormat
         }
@@ -422,6 +424,36 @@ actor ImageOptimizer {
         return outputData as Data
     }
 
+    // MARK: - WebP
+
+    /// What optimizing a WebP means: **a smaller WebP, or the same file.**
+    ///
+    /// - **It stays WebP**, whatever still format the settings name. A WebP
+    ///   exists because it is going somewhere HEIF is not read — a website, a
+    ///   chat app, another platform — and turning it into HEIF to save bytes
+    ///   breaks the one thing it was for. The same reasoning keeps a GIF a GIF.
+    /// - **It is re-encoded at the image quality setting**, through Lathe's
+    ///   vendored libwebp, and the caller keeps it only if it came out smaller,
+    ///   as with every other still. A lossless WebP typically shrinks a great
+    ///   deal; an already-lossy one often does not, and is then left alone.
+    /// - **An animated WebP is returned unchanged.** Lathe has libwebp's
+    ///   encoder but not its muxer, so nothing here can write an animated WebP,
+    ///   and flattening one to its first frame would destroy it. Unchanged
+    ///   bytes are "not smaller", so every caller keeps the original.
+    /// - **EXIF and XMP do not survive** a re-encode; see ``LatheWebP``.
+    func optimizeWebP(data: Data, quality: Double) async throws -> Output {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else {
+            throw ImageOptimizerError.loadFailed
+        }
+        guard CGImageSourceGetCount(source) == 1, LatheWebP.isAvailable else {
+            return Output(data: data, fileExtension: "webp")
+        }
+        return Output(
+            data: try await LatheWebP.encode(data: data, quality: quality),
+            format: .webp)
+    }
+
     // MARK: - GIF Optimization
 
     /// Optimize GIF from data
@@ -669,6 +701,9 @@ actor ImageOptimizer {
         case .gif:
             // GIF optimization
             return Int64(Double(originalSize) * 0.6)
+        case .webp:
+            // Mostly already lossy; a lossless one is where the saving is.
+            return Int64(Double(originalSize) * 0.8)
         default:
             return originalSize
         }

@@ -228,7 +228,7 @@ struct TagEditorView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             addDropped(providers)
         }
-        .onDeleteCommand { removeSelection() }
+        .removesSelectionOnDelete { removeSelection() }
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 12)
@@ -439,5 +439,19 @@ struct TagEditorView: View {
             lock.lock(); defer { lock.unlock() }
             return urls
         }
+    }
+}
+
+private extension View {
+    /// The Delete key removes the selection — on a Mac. `onDeleteCommand` does
+    /// not exist on iOS, and calling it unguarded broke that build; there the
+    /// context menu's Remove is the way.
+    @ViewBuilder
+    func removesSelectionOnDelete(_ action: @escaping () -> Void) -> some View {
+        #if os(macOS)
+        onDeleteCommand(perform: action)
+        #else
+        self
+        #endif
     }
 }

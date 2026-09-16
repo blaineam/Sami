@@ -1,0 +1,5 @@
+module SvtAv1Enc {
+    header "EbSvtAv1Enc.h"
+    link "SvtAv1Enc"
+    export *
+}

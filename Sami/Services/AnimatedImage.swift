@@ -2,31 +2,42 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+// Named as well as the umbrella: this file spells `ImageFormat`,
+// `ImageInspector` and `FrameSequence` in its own code, and member-import
+// visibility wants the module that defines them.
+import Lathe
+import LatheImage
 
 /// Animated images, taken apart into frames and put back together again.
 ///
-/// # Why this exists as its own type
+/// # What this is now
 ///
-/// It is **the seam**. A frames-to-containers encoder is being built in Lathe
-/// and is not in a released tag yet, and Sami is pinned to a version that does
-/// not have it. Everything Sami needs from such an encoder is the two functions
-/// below — ``decode(_:longestEdge:)`` and ``encode(_:to:format:)`` — so they are
-/// implemented here against ImageIO and kept deliberately small.
+/// This began as a seam: Lathe's frames-to-animation writer was not released,
+/// so the two operations Sami needed were written here against ImageIO and
+/// kept narrow so they could be swapped later. Lathe 0.9 has the writer, and
+/// the swap is done:
 ///
-/// When the Lathe API lands, this file is what gets rewritten: its callers pass
-/// URLs and frames and know nothing about `CGImageSource`, so swapping the
-/// implementation does not reach ``LivePhotoService`` and certainly does not
-/// reach the interface. Keeping the seam narrow is the whole point — the
-/// temptation is to let `CGImageDestination` options leak outward into the
-/// caller, and then there is no seam left.
+/// - **Writing** is `AnimatedImageWriter`. The per-container key tables, the
+///   loop-count dictionary and the scratch-file dance that lived here are gone
+///   — Lathe owns them, shares the key table with its reader, and refuses a
+///   mismatched extension instead of writing an APNG called `.gif`.
+/// - **Counting and timing** are `ImageInspector`: a header read that answers
+///   "is this animated" as *timed frames* rather than *more than one frame*,
+///   so a multi-page TIFF is no longer an animation.
+/// - **Decoding every frame** stays here. Lathe decodes one frame per file —
+///   its composers take a list of stills — and a Live Photo needs the frames
+///   of one file in memory, scaled, to hand to a video writer.
 ///
-/// # What it deliberately does not do
+/// Callers still pass URLs and ``Frame``s and know nothing about either
+/// framework, which is what let the implementation change without reaching
+/// ``LivePhotoService`` or the interface.
 ///
-/// **Animated WebP is decoded but never written.** Apple has no WebP encoder at
-/// all, and Lathe vendors libwebp's encoder without its muxer — which is what
-/// would be needed to assemble frames into an animated file. ``Format`` is
-/// therefore the three containers ImageIO can genuinely write, and an animated
-/// WebP given to ``decode(_:longestEdge:)`` comes apart perfectly well.
+/// # WebP
+///
+/// **Animated WebP is decoded but never written.** Lathe vendors libwebp's
+/// encoder without its muxer, which is what assembling frames into an animated
+/// WebP needs, and `AnimatedImageWriter` refuses it by name. ``Format`` is
+/// therefore the three containers that can be written.
 ///
 /// # Why every member here is `nonisolated`
 ///
@@ -84,6 +95,16 @@ enum AnimatedImage {
             }
         }
 
+        /// The format Lathe writes this as. APNG is `.png`: Lathe, like the
+        /// file system, has no separate name for it.
+        nonisolated var latheFormat: ImageFormat {
+            switch self {
+            case .gif: return .gif
+            case .apng: return .png
+            case .heics: return .heics
+            }
+        }
+
         nonisolated var summary: String {
             switch self {
             case .gif:
@@ -99,10 +120,10 @@ enum AnimatedImage {
     /// The shortest delay worth writing, in seconds.
     ///
     /// A frame delay of zero is legal in every one of these formats and means
-    /// something different in each viewer — browsers historically clamp it to
-    /// 0.1s, Preview honours it, and a file that animates at two different
-    /// speeds depending on what opened it is worse than one that is slightly
-    /// slow. Anything at or below this is written as this.
+    /// something different in each viewer. Lathe replaces anything at or below
+    /// its own threshold with a tenth of a second when it writes, which is the
+    /// browser rule; this floor is what the *video* side of a Live Photo uses,
+    /// where a zero-length frame would simply vanish.
     nonisolated static let minimumDelay: Double = 0.01
 
     /// The default cap on the longest edge of a decoded or re-encoded frame.
@@ -116,13 +137,14 @@ enum AnimatedImage {
 
     // MARK: - Reading
 
-    /// Whether this file holds more than one frame.
-    nonisolated static func isAnimated(_ url: URL) -> Bool { frameCount(of: url) > 1 }
+    /// Whether this file's frames are timed — whether it plays.
+    nonisolated static func isAnimated(_ url: URL) -> Bool {
+        (try? ImageInspector().inspect(url))?.isAnimated ?? false
+    }
 
     /// How many frames the file holds, or `0` if it is not an image at all.
     nonisolated static func frameCount(of url: URL) -> Int {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return 0 }
-        return CGImageSourceGetCount(source)
+        (try? ImageInspector().inspect(url))?.frameCount ?? 0
     }
 
     /// Every frame, with its delay, optionally scaled down on the way out.
@@ -135,12 +157,16 @@ enum AnimatedImage {
     /// Scaling happens in `CGImageSourceCreateThumbnailAtIndex` rather than in a
     /// second pass: it decodes and resamples together, so a full-resolution
     /// frame never exists to be held.
+    ///
+    /// The delays are Lathe's — read from each container's unclamped key, so a
+    /// deliberate 0.05 s frame is not slowed to the 0.1 s a clamped key reports.
     nonisolated static func decode(_ url: URL, longestEdge: Int? = nil) throws -> [Frame] {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw Failure.notAnImage(url.lastPathComponent)
         }
         let count = CGImageSourceGetCount(source)
         guard count > 0 else { throw Failure.notAnImage(url.lastPathComponent) }
+        let delays = (try? ImageInspector().inspect(url))?.frameDelays ?? []
 
         var options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -160,41 +186,11 @@ enum AnimatedImage {
                 image = CGImageSourceCreateImageAtIndex(source, index, nil)
             }
             guard let image else { continue }
-            frames.append(Frame(image: image, delay: delay(of: source, at: index)))
+            let delay = index < delays.count ? delays[index] : ImageInspector.zeroDelayReplacement
+            frames.append(Frame(image: image, delay: max(delay, minimumDelay)))
         }
         guard !frames.isEmpty else { throw Failure.noFrames(url.lastPathComponent) }
         return frames
-    }
-
-    /// How long frame `index` is shown for, in seconds.
-    ///
-    /// Four dictionaries are consulted because the delay lives in a different
-    /// one per container, and a file's type is not always what its extension
-    /// claims. Within each, the *unclamped* value is preferred: the clamped one
-    /// has already had the viewer-compatibility floor applied to it, so reading
-    /// it turns a deliberate 0.02s frame into 0.1s and slows the animation to a
-    /// third of its speed.
-    nonisolated static func delay(of source: CGImageSource, at index: Int) -> Double {
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(
-            source, index, nil) as? [CFString: Any] else { return minimumDelay }
-
-        let containers: [(CFString, unclamped: CFString, clamped: CFString)] = [
-            (kCGImagePropertyGIFDictionary,
-             kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime),
-            (kCGImagePropertyPNGDictionary,
-             kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
-            (kCGImagePropertyHEICSDictionary,
-             kCGImagePropertyHEICSUnclampedDelayTime, kCGImagePropertyHEICSDelayTime),
-            (kCGImagePropertyWebPDictionary,
-             kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime),
-        ]
-
-        for (container, unclamped, clamped) in containers {
-            guard let dictionary = properties[container] as? [CFString: Any] else { continue }
-            if let value = dictionary[unclamped] as? Double, value > 0 { return value }
-            if let value = dictionary[clamped] as? Double, value > 0 { return value }
-        }
-        return minimumDelay
     }
 
     // MARK: - Writing
@@ -203,38 +199,38 @@ enum AnimatedImage {
     ///
     /// Looping is not configurable because every caller here is turning a Live
     /// Photo into something that should behave like one, and a Live Photo
-    /// loops. A loop count would be a parameter nobody sets.
+    /// loops. A caller that wants a loop count wants ``FrameComposition``.
+    ///
+    /// Lathe's writer takes files, so the frames are staged as PNG in a
+    /// temporary directory first — lossless, and gone when this returns.
     nonisolated static func encode(_ frames: [Frame], to url: URL, format: Format) throws {
         guard !frames.isEmpty else { throw Failure.noFrames(url.lastPathComponent) }
 
-        // Written beside the destination and moved into place, so a failure
-        // part-way leaves no half-animation wearing the final name.
-        let working = url.deletingLastPathComponent()
-            .appendingPathComponent(".sami-anim-\(UUID().uuidString).\(format.fileExtension)")
-        defer { try? FileManager.default.removeItem(at: working) }
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami-anim-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
 
-        guard let destination = CGImageDestinationCreateWithURL(
-            working as CFURL, format.contentType.identifier as CFString, frames.count, nil)
-        else { throw Failure.cannotWrite(format) }
-
-        CGImageDestinationSetProperties(
-            destination, [format.containerKey: [format.loopKey: 0]] as CFDictionary)
-
-        for frame in frames {
-            let delay = max(frame.delay, minimumDelay)
-            CGImageDestinationAddImage(
-                destination, frame.image,
-                [format.containerKey: [format.unclampedDelayKey: delay]] as CFDictionary)
+        var files: [URL] = []
+        files.reserveCapacity(frames.count)
+        for (index, frame) in frames.enumerated() {
+            let file = staging.appendingPathComponent(String(format: "frame-%05d.png", index))
+            guard let destination = CGImageDestinationCreateWithURL(
+                file as CFURL, UTType.png.identifier as CFString, 1, nil)
+            else { throw Failure.cannotWrite(format) }
+            CGImageDestinationAddImage(destination, frame.image, nil)
+            guard CGImageDestinationFinalize(destination) else { throw Failure.cannotWrite(format) }
+            files.append(file)
         }
 
-        guard CGImageDestinationFinalize(destination) else {
+        do {
+            try AnimatedImageWriter().write(
+                FrameSequence(files), to: url, format: format.latheFormat,
+                delays: .perFrame(frames.map { max($0.delay, minimumDelay) }),
+                loopCount: 0)
+        } catch LatheError.encodeUnavailable {
             throw Failure.cannotWrite(format)
         }
-
-        if FileManager.default.fileExists(atPath: url.path) {
-            try FileManager.default.removeItem(at: url)
-        }
-        try FileManager.default.moveItem(at: working, to: url)
     }
 
     // MARK: - Failures
@@ -253,38 +249,6 @@ enum AnimatedImage {
             case let .cannotWrite(format):
                 return "This system cannot write \(format.label) files."
             }
-        }
-    }
-}
-
-// MARK: - Per-format property keys
-
-/// The three containers spell the same three ideas with different constants,
-/// and nothing in ImageIO relates them. Keeping the mapping here means
-/// ``AnimatedImage/encode(_:to:format:)`` is written once rather than as a
-/// three-way switch around otherwise identical code.
-extension AnimatedImage.Format {
-    nonisolated var containerKey: CFString {
-        switch self {
-        case .gif: return kCGImagePropertyGIFDictionary
-        case .apng: return kCGImagePropertyPNGDictionary
-        case .heics: return kCGImagePropertyHEICSDictionary
-        }
-    }
-
-    nonisolated var loopKey: CFString {
-        switch self {
-        case .gif: return kCGImagePropertyGIFLoopCount
-        case .apng: return kCGImagePropertyAPNGLoopCount
-        case .heics: return kCGImagePropertyHEICSLoopCount
-        }
-    }
-
-    nonisolated var unclampedDelayKey: CFString {
-        switch self {
-        case .gif: return kCGImagePropertyGIFUnclampedDelayTime
-        case .apng: return kCGImagePropertyAPNGUnclampedDelayTime
-        case .heics: return kCGImagePropertyHEICSUnclampedDelayTime
         }
     }
 }

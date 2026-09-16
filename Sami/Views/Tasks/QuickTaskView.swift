@@ -8,6 +8,7 @@ import LatheAudio
 import Photos
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 /// Quick task view for drag & drop / open with scenarios
 /// Shows dropped/opened files with compact settings and run button
@@ -40,6 +41,13 @@ struct QuickTaskView: View {
     @State private var animatedLongestEdge: Double = Double(AnimatedImage.defaultLongestEdge)
     @State private var livePhotoSaved = 0
 
+    // Combine: many images in, one file out.
+    @State private var combineOptions = FrameComposition.Options()
+    @State private var combineOrder: [URL] = []
+    @State private var combineProblem: String?
+    @State private var combineProgress = CombineProgress()
+    @State private var showingImageImporter = false
+
     /// What the quick task is going to do.
     enum QuickMode: String, CaseIterable, Identifiable {
         case optimize
@@ -60,6 +68,9 @@ struct QuickTaskView: View {
         /// A video — a Live Photo's own paired video included — becomes an
         /// animated image.
         case animate
+        /// Several images become one file: an animation, a video, a PDF or a
+        /// comic archive. The reverse of ``frames``.
+        case combine
 
         var id: String { rawValue }
 
@@ -71,6 +82,7 @@ struct QuickTaskView: View {
             case .convertAudio: return "Convert"
             case .livePhoto: return "Live Photo"
             case .animate: return "Animate"
+            case .combine: return "Combine"
             }
         }
 
@@ -82,15 +94,19 @@ struct QuickTaskView: View {
             case .convertAudio: return "Convert Audio"
             case .livePhoto: return "Make Live Photos"
             case .animate: return "Make Animation"
+            case .combine: return "Combine"
             }
         }
     }
 
     /// Only videos can be taken apart, so the choice only appears for them.
     private var videoFiles: [URL] {
-        appState.temporaryFiles.filter {
-            ["mov", "mp4", "m4v", "webm", "mkv", "avi"].contains($0.pathExtension.lowercased())
-        }
+        appState.temporaryFiles.filter(MediaTypes.isVideo)
+    }
+
+    /// Stills and animations, in the order they arrived.
+    private var imageFiles: [URL] {
+        appState.temporaryFiles.filter(MediaTypes.isImage)
     }
 
     /// Files that are already sound rather than pictures.
@@ -102,10 +118,7 @@ struct QuickTaskView: View {
     /// asks the file properly before it does any work, so a `.m4a` that turns
     /// out to be empty is refused there rather than mis-sorted here.
     private var audioFiles: [URL] {
-        appState.temporaryFiles.filter {
-            ["mp3", "m4a", "m4b", "aac", "wav", "aiff", "aif", "caf", "flac",
-             "ogg", "opus", "wma", "alac"].contains($0.pathExtension.lowercased())
-        }
+        appState.temporaryFiles.filter(MediaTypes.isAudio)
     }
 
     /// Everything a conversion could take: a video's soundtrack counts.
@@ -122,10 +135,13 @@ struct QuickTaskView: View {
     /// refuses a file with only one frame in it, which is where a still PNG
     /// lands.
     private var animatedFiles: [URL] {
-        appState.temporaryFiles.filter {
-            ["gif", "png", "apng", "webp", "heics", "heic"]
-                .contains($0.pathExtension.lowercased())
-        }
+        appState.temporaryFiles.filter(MediaTypes.mayAnimate)
+    }
+
+    /// Combining needs two images — or one animation, which is then taken
+    /// apart and written in another container (animated WebP → GIF).
+    private var canCombine: Bool {
+        imageFiles.count > 1 || (imageFiles.count == 1 && animatedFiles.count == 1)
     }
 
     /// The modes that make sense for what was actually dropped.
@@ -141,14 +157,20 @@ struct QuickTaskView: View {
             case .convertAudio: return !convertibleFiles.isEmpty
             case .livePhoto: return !animatedFiles.isEmpty
             case .animate: return !videoFiles.isEmpty
+            case .combine: return canCombine
             }
         }
     }
 
     // Detect file types
+    /// The stills the Optimize mode handles itself.
+    private static let optimizableImageExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "webp",
+    ]
+
     private var hasImages: Bool {
-        appState.temporaryFiles.contains { url in
-            ["jpg", "jpeg", "png", "heic", "heif"].contains(url.pathExtension.lowercased())
+        appState.temporaryFiles.contains {
+            Self.optimizableImageExtensions.contains($0.pathExtension.lowercased())
         }
     }
 
@@ -203,6 +225,33 @@ struct QuickTaskView: View {
                 .onChange(of: availableModes) { _, modes in
                     if !modes.contains(mode) { mode = .optimize }
                 }
+            }
+
+            // Several images arrived and nothing says what for: offer the
+            // thing that is easy to miss in a segmented control.
+            if mode == .optimize, imageFiles.count > 1, videoFiles.isEmpty {
+                Button {
+                    mode = .combine
+                } label: {
+                    Label("Combine these \(imageFiles.count) images into one file",
+                          systemImage: "square.stack.3d.forward.dottedline")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if mode == .combine {
+                ScrollView {
+                    CombineFramesPanel(
+                        order: $combineOrder,
+                        options: $combineOptions,
+                        hasAnimatedInput: !animatedFiles.isEmpty,
+                        progress: combineProgress.fraction,
+                        problem: combineProblem,
+                        onAdd: { showingImageImporter = true })
+                }
+                .frame(maxHeight: 560)
             }
 
             if mode == .frames {
@@ -366,11 +415,20 @@ struct QuickTaskView: View {
                                 Text("Video Codec")
                                 Spacer()
                                 Picker("", selection: $videoCodec) {
-                                    Text("H.265").tag(VideoCodec.hevc)
-                                    Text("H.264").tag(VideoCodec.h264)
+                                    ForEach(VideoCodec.availableCases) { codec in
+                                        Text(codec.shortLabel).tag(codec)
+                                    }
                                 }
                                 .pickerStyle(.segmented)
-                                .frame(maxWidth: 200)
+                                .frame(maxWidth: 220)
+                            }
+
+                            // AV1 is the CPU alone; say so where it is chosen.
+                            if videoCodec == .av1 {
+                                Text(videoCodec.description)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
 
                             HStack {
@@ -411,8 +469,10 @@ struct QuickTaskView: View {
                 .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
             }
 
-            // File list
-            if !appState.temporaryFiles.isEmpty {
+            // File list. Combine shows its own, in output order.
+            if mode == .combine {
+                EmptyView()
+            } else if !appState.temporaryFiles.isEmpty {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(appState.temporaryFiles, id: \.self) { url in
@@ -460,6 +520,7 @@ struct QuickTaskView: View {
                         case .convertAudio: await convertAudio()
                         case .livePhoto: await makeLivePhotos()
                         case .animate: await makeAnimations()
+                        case .combine: await combineImages()
                         }
                     }
                 }
@@ -469,13 +530,29 @@ struct QuickTaskView: View {
                           || (mode == .audio && videoFiles.isEmpty)
                           || (mode == .convertAudio && convertibleFiles.isEmpty)
                           || (mode == .livePhoto && animatedFiles.isEmpty)
-                          || (mode == .animate && videoFiles.isEmpty))
+                          || (mode == .animate && videoFiles.isEmpty)
+                          || (mode == .combine && combineOrder.isEmpty))
             }
         }
         .padding()
         .frame(maxWidth: 500)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .padding()
+        .onAppear {
+            syncCombineOrder()
+            if appState.quickTaskPrefersCombine, canCombine { mode = .combine }
+            appState.quickTaskPrefersCombine = false
+        }
+        .onChange(of: appState.temporaryFiles) { _, _ in syncCombineOrder() }
+        .onChange(of: mode) { _, _ in combineProblem = nil }
+        .fileImporter(
+            isPresented: $showingImageImporter,
+            allowedContentTypes: [.image, .folder],
+            allowsMultipleSelection: true
+        ) { result in
+            guard case .success(let urls) = result else { return }
+            Task { await addImages(urls) }
+        }
         .sheet(isPresented: $showingExport) {
             ExportCompletionView(
                 completedFiles: completedFiles,
@@ -534,7 +611,7 @@ struct QuickTaskView: View {
                 // Neither is reachable: the button routes them elsewhere.
                 // Written out rather than defaulted so that a mode added later
                 // is a compile error here instead of a silently skipped file.
-                case .optimize, .convertAudio, .livePhoto, .animate:
+                case .optimize, .convertAudio, .livePhoto, .animate, .combine:
                     break
                 }
             } catch {
@@ -683,6 +760,106 @@ struct QuickTaskView: View {
         showingExport = true
     }
 
+    // MARK: - Combine
+
+    /// Keeps the combine order in step with the file list: files that left are
+    /// dropped, files that arrived are added in reading order after the ones
+    /// already placed — so an order someone arranged survives adding one more.
+    private func syncCombineOrder() {
+        let available = imageFiles
+        let present = Set(available)
+        var order = combineOrder.filter(present.contains)
+        let placed = Set(order)
+        order += FrameComposition.naturalOrder(available.filter { !placed.contains($0) })
+        if order != combineOrder { combineOrder = order }
+    }
+
+    /// Copies picked images — or the images in a picked folder — into a
+    /// session directory of the app's own, as a drop does, and adds them.
+    ///
+    /// Copied rather than referenced because the grant a picker gives lasts
+    /// only while it is held, and a quick task outlives the moment of picking.
+    private func addImages(_ picked: [URL]) async {
+        let copied = await Self.stageImported(picked)
+        guard !copied.isEmpty else { return }
+        appState.temporaryFiles.append(contentsOf: copied)
+    }
+
+    @concurrent
+    nonisolated private static func stageImported(_ picked: [URL]) async -> [URL] {
+        let session = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami_open_\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
+
+        var copied: [URL] = []
+        for url in picked {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            let sources = isFolder
+                ? ((try? FrameComposition.images(inFolder: url)) ?? [])
+                : [url]
+            for source in sources where MediaTypes.isImage(source) {
+                let prefix = isFolder ? "\(url.lastPathComponent) \(String(format: "%05d", copied.count)) " : ""
+                let destination = session.appendingPathComponent(prefix + source.lastPathComponent)
+                if (try? FileManager.default.copyItem(at: source, to: destination)) != nil {
+                    copied.append(destination)
+                }
+            }
+        }
+        return copied
+    }
+
+    /// A name for the combined file: what the inputs' names have in common,
+    /// less trailing numbering, or "Combined".
+    nonisolated static func combinedName(for urls: [URL]) -> String {
+        let names = urls.map { $0.deletingPathExtension().lastPathComponent }
+        guard var prefix = names.first else { return "Combined" }
+        for name in names.dropFirst() {
+            prefix = String(prefix.commonPrefix(with: name))
+        }
+        let trimmed = prefix.trimmingCharacters(
+            in: CharacterSet.decimalDigits.union(.whitespaces).union(CharacterSet(charactersIn: "-_.(")))
+        return trimmed.isEmpty ? "Combined" : trimmed
+    }
+
+    /// The selected images, in the order shown, as one file.
+    ///
+    /// Written into a directory of the app's own and handed to the export
+    /// sheet, like every other quick-task output: nothing is created beside
+    /// the inputs.
+    private func combineImages() async {
+        isProcessing = true
+        combineProblem = nil
+        combineProgress.fraction = 0
+        defer {
+            isProcessing = false
+            combineProgress.fraction = nil
+        }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami-combined-\(UUID().uuidString)", isDirectory: true)
+        let progress = combineProgress
+        do {
+            let outcome = try await FrameComposition.compose(
+                combineOrder,
+                into: directory,
+                name: Self.combinedName(for: combineOrder),
+                options: combineOptions,
+                progress: { fraction in
+                    Task { @MainActor in progress.fraction = fraction }
+                })
+            completedFiles = [outcome.url]
+            skippedFiles = []
+            totalSavings = 0
+            showingExport = true
+        } catch {
+            // Shown in place rather than as an empty export sheet: the fix is
+            // usually a setting on this panel ("Must Match" with mixed sizes).
+            combineProblem = error.localizedDescription
+        }
+    }
+
     private func optimizeFiles() async {
         isProcessing = true
         completedFiles.removeAll()
@@ -736,9 +913,16 @@ struct QuickTaskView: View {
                 // Determine file type and optimize
                 let pathExtension = fileURL.pathExtension.lowercased()
 
-                if ["jpg", "jpeg", "png", "heic", "heif"].contains(pathExtension) {
+                if Self.optimizableImageExtensions.contains(pathExtension) {
                     let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-                    let resourceType: MediaResourceType = pathExtension == "png" ? .png : .jpeg
+                    let resourceType: MediaResourceType
+                    switch pathExtension {
+                    case "png": resourceType = .png
+                    // Stays WebP; an animated one comes back unchanged and is
+                    // reported as already optimized below.
+                    case "webp": resourceType = .webp
+                    default: resourceType = .jpeg
+                    }
                     let optimized = try await imageOptimizer.optimize(
                         data: data,
                         sourceType: resourceType,
@@ -852,6 +1036,16 @@ struct QuickTaskView: View {
             }
         }
     }
+}
+
+/// Progress for a combine, shared with the worker thread that reports it.
+///
+/// A reference type so the reporting closure can hold it without holding the
+/// view; main-actor isolated, so it is `Sendable` and every write lands where
+/// SwiftUI reads it.
+@Observable
+final class CombineProgress {
+    var fraction: Double?
 }
 
 // MARK: - Export Completion View

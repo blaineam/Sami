@@ -33,7 +33,15 @@ import Lathe
 /// every browser and most non-Apple software, where HEIC still is not. So this
 /// is for material leaving the Apple ecosystem, not for shrinking a library in
 /// place.
-enum LatheWebP {
+///
+/// # Isolation
+///
+/// `nonisolated`, and ``encode(data:quality:maxLongestSide:)`` `@concurrent`:
+/// this target defaults to the main actor, and with approachable concurrency a
+/// plain `nonisolated async` function runs on its *caller's* actor — so the
+/// file writes in here ran on the main thread whenever the interface asked for
+/// a WebP.
+nonisolated enum LatheWebP {
 
     /// Whether this build can produce WebP at all.
     ///
@@ -56,6 +64,7 @@ enum LatheWebP {
     ///     It only ever shrinks: a cap larger than the source is a no-op rather
     ///     than an upscale, because enlarging invents pixels that cannot
     ///     improve the original and costs bytes to store.
+    @concurrent
     static func encode(
         data: Data,
         quality: Double,

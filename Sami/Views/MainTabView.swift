@@ -13,12 +13,14 @@ struct MainTabView: View {
     @State private var isCursorInWindow = false
     @State private var handoff = HandoffReceiver()
 
-    /// Supported media types for drag & drop
-    private static let supportedTypes: [UTType] = [
-        .image, .movie, .video, .mpeg4Movie, .quickTimeMovie,
-        .jpeg, .png, .heic, .gif, .rawImage, .tiff, .bmp,
-        .pdf
-    ]
+    /// Supported media types for drag & drop: the shared list, plus folders.
+    ///
+    /// The specific types lead so a provider is asked for the representation
+    /// that keeps its bytes — a WebP dropped here used to match nothing but
+    /// the generic `.image` after `.movie`, when it matched at all. A folder is
+    /// last: it conforms to none of the others, and is expanded into the
+    /// images directly inside it.
+    private static let supportedTypes: [UTType] = MediaTypes.importTypes + [.folder]
 
     var body: some View {
         ZStack {
@@ -212,7 +214,34 @@ struct MainTabView: View {
             .appendingPathComponent("sami_drop_\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: sessionDirectory, withIntermediateDirectories: true)
 
+        var droppedFolder = false
+
         for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) {
+                droppedFolder = true
+                group.enter()
+                provider.loadFileRepresentation(forTypeIdentifier: UTType.folder.identifier) { url, _ in
+                    if let url {
+                        // The provider's copy lives only as long as this
+                        // handler, so its images are copied out now.
+                        Self.copyImages(inFolder: url, into: sessionDirectory) { copied in
+                            DispatchQueue.main.async { fileURLs.append(contentsOf: copied) }
+                        }
+                        group.leave()
+                        return
+                    }
+                    // Some sources offer a folder only by reference.
+                    _ = provider.loadObject(ofClass: URL.self) { reference, _ in
+                        if let reference {
+                            Self.copyImages(inFolder: reference, into: sessionDirectory) { copied in
+                                DispatchQueue.main.async { fileURLs.append(contentsOf: copied) }
+                            }
+                        }
+                        group.leave()
+                    }
+                }
+                continue
+            }
             for type in Self.supportedTypes {
                 if provider.hasItemConformingToTypeIdentifier(type.identifier) {
                     group.enter()
@@ -224,7 +253,9 @@ struct MainTabView: View {
                         // Copy to session directory, preserving original filename
                         let tempURL = sessionDirectory.appendingPathComponent(url.lastPathComponent)
                         try? FileManager.default.copyItem(at: url, to: tempURL)
-                        fileURLs.append(tempURL)
+                        // Appended on the main queue: these handlers run
+                        // concurrently, and an array is not a lock.
+                        DispatchQueue.main.async { fileURLs.append(tempURL) }
                     }
                     break // Only load one representation per provider
                 }
@@ -235,23 +266,40 @@ struct MainTabView: View {
             guard !fileURLs.isEmpty else { return }
 
             appState.temporaryFiles = fileURLs
+            appState.quickTaskPrefersCombine = droppedFolder
+                && fileURLs.filter(MediaTypes.isImage).count > 1
             appState.temporaryTask = TaskDefinition(
-                name: "Quick Optimization",
+                name: droppedFolder ? "Quick Task" : "Quick Optimization",
                 sourceType: .localFolder(bookmark: nil)
             )
             appState.showingQuickTask = true
         }
     }
 
+    /// The images directly inside a dropped folder, copied into the drop's
+    /// session directory in reading order. Prefixed with the folder's name and
+    /// position, so two folders cannot collide and natural sorting keeps each
+    /// folder's order.
+    nonisolated private static func copyImages(
+        inFolder folder: URL, into session: URL, then deliver: ([URL]) -> Void
+    ) {
+        let images = (try? FrameComposition.images(inFolder: folder)) ?? []
+        var copied: [URL] = []
+        for (index, image) in images.enumerated() {
+            let name = String(format: "%@ %05d %@", folder.lastPathComponent, index, image.lastPathComponent)
+            let destination = session.appendingPathComponent(name)
+            if (try? FileManager.default.copyItem(at: image, to: destination)) != nil {
+                copied.append(destination)
+            }
+        }
+        deliver(copied)
+    }
+
     // MARK: - File Validation
 
-    /// Allowed file extensions for optimization
-    private static let allowedExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "gif", "heic", "heif", "tiff", "tif", "bmp",
-        "raw", "dng", "cr2", "nef", "arw", "orf", "rw2",
-        "mp4", "mov", "m4v", "avi",
-        "pdf"
-    ]
+    /// Allowed file extensions for an opened file: the shared list. WebP and
+    /// AVIF were missing, so opening one with Sami silently did nothing.
+    private static let allowedExtensions: Set<String> = MediaTypes.acceptedExtensions
 
     /// Maximum file size for open/drop handling (2 GB)
     private static let maxFileSize: Int64 = 2_000_000_000
@@ -311,6 +359,7 @@ struct MainTabView: View {
         }
 
         appState.temporaryFiles = copied
+        appState.quickTaskPrefersCombine = false
         appState.temporaryTask = TaskDefinition(
             name: taskName(for: delivery.request),
             sourceType: .localFolder(bookmark: nil)
