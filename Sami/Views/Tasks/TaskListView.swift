@@ -24,6 +24,7 @@ struct TaskListView: View {
     @State private var showingMetadata = false
     @State private var showingLivePhotos = false
     @State private var showingSWF = false
+    @State private var showingConvertImporter = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -80,28 +81,6 @@ struct TaskListView: View {
                             showingDeletionQueue = true
                         } label: {
                             Label("Review Queue", systemImage: "tray.full")
-                        }
-
-                        Button {
-                            #if os(macOS)
-                            openWindow(id: "tag-editor")
-                            #else
-                            showingMetadata = true
-                            #endif
-                        } label: {
-                            Label("Edit Tags…", systemImage: "tag")
-                        }
-
-                        Button {
-                            showingLivePhotos = true
-                        } label: {
-                            Label("Live Photos…", systemImage: "livephoto")
-                        }
-
-                        Button {
-                            showingSWF = true
-                        } label: {
-                            Label("Flash Movies (SWF)…", systemImage: "film")
                         }
 
                         Divider()
@@ -167,6 +146,14 @@ struct TaskListView: View {
             }
             .sheet(isPresented: $showingSWF) {
                 SWFStudioView()
+            }
+            .fileImporter(
+                isPresented: $showingConvertImporter,
+                allowedContentTypes: MediaTypes.importTypes + [.folder],
+                allowsMultipleSelection: true
+            ) { result in
+                guard case .success(let urls) = result else { return }
+                appState.beginQuickTask(copying: urls, named: "Quick Task")
             }
             .sheet(isPresented: $showingRunHistory) {
                 if let taskId = runHistoryTaskId,
@@ -335,7 +322,48 @@ struct TaskListView: View {
 
     // MARK: - Empty State
 
+    private var tools: [ToolCardsView.Tool] {
+        [
+            .init(id: "convert", title: "Convert & Combine",
+                  detail: "Convert audio, pull out frames, or combine images into a GIF, WebP, PDF, CBZ or video.",
+                  symbol: "square.stack.3d.down.right", tint: .cyan) {
+                showingConvertImporter = true
+            },
+            .init(id: "tags", title: "Edit Tags",
+                  detail: "Tag films and whole seasons at once — artwork, chapters and TMDb lookup.",
+                  symbol: "tag", tint: .orange) {
+                #if os(macOS)
+                openWindow(id: "tag-editor")
+                #else
+                showingMetadata = true
+                #endif
+            },
+            .init(id: "live", title: "Live Photos",
+                  detail: "Make Live Photos from videos and animations, or turn them back.",
+                  symbol: "livephoto", tint: .yellow) {
+                showingLivePhotos = true
+            },
+            .init(id: "swf", title: "Flash Movies",
+                  detail: "Play SWF files and capture them as video, an animation or pages.",
+                  symbol: "play.rectangle.on.rectangle", tint: .pink) {
+                showingSWF = true
+            },
+        ]
+    }
+
     private var emptyStateView: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                ToolCardsView(tools: tools)
+                emptyTasksMessage
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .scrollContentBackground(.hidden)
+    }
+
+    private var emptyTasksMessage: some View {
         ContentUnavailableView {
             Label("No Tasks", systemImage: "checklist")
         } description: {
@@ -382,6 +410,16 @@ struct TaskListView: View {
         return GeometryReader { geometry in
             ScrollView {
                 LazyVStack(spacing: 12) {
+                    ToolCardsView(tools: tools)
+                        .padding(.bottom, 8)
+
+                    HStack {
+                        Text("Tasks")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+
                     // Task rows - tappable to open preview
                     ForEach(activeTasks) { task in
                     TaskRowView(

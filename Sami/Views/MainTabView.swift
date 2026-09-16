@@ -295,76 +295,11 @@ struct MainTabView: View {
         deliver(copied)
     }
 
-    // MARK: - File Validation
-
-    /// Allowed file extensions for an opened file: the shared list. WebP and
-    /// AVIF were missing, so opening one with Sami silently did nothing.
-    private static let allowedExtensions: Set<String> = MediaTypes.acceptedExtensions
-
-    /// Maximum file size for open/drop handling (2 GB)
-    private static let maxFileSize: Int64 = 2_000_000_000
-
-    /// Validate that a URL points to a supported, reasonably-sized regular file
-    private func isValidMediaFile(_ url: URL) -> Bool {
-        // Check it's a file, not a directory
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
-              !isDirectory.boolValue else {
-            return false
-        }
-
-        // Check file extension against allowlist
-        guard Self.allowedExtensions.contains(url.pathExtension.lowercased()) else {
-            return false
-        }
-
-        // Check file size
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-           let fileSize = attrs[.size] as? Int64,
-           fileSize > Self.maxFileSize {
-            return false
-        }
-
-        return true
-    }
-
     // MARK: - Open With Handling
 
     /// Everything one delivery brought.
     private func apply(_ delivery: HandoffReceiver.Delivery) {
-        // Copied into a session directory for the same reason a drop is: the
-        // originals are reachable only while the grant that came with the open
-        // is held, and a quick task outlives that.
-        let sessionDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sami_open_\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(
-            at: sessionDirectory, withIntermediateDirectories: true)
-
-        var copied: [URL] = []
-        for url in delivery.media {
-            let destination = sessionDirectory.appendingPathComponent(url.lastPathComponent)
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-            try? FileManager.default.copyItem(at: url, to: destination)
-            guard isValidMediaFile(destination) else {
-                try? FileManager.default.removeItem(at: destination)
-                continue
-            }
-            copied.append(destination)
-        }
-
-        guard !copied.isEmpty else {
-            try? FileManager.default.removeItem(at: sessionDirectory)
-            return
-        }
-
-        appState.temporaryFiles = copied
-        appState.quickTaskPrefersCombine = false
-        appState.temporaryTask = TaskDefinition(
-            name: taskName(for: delivery.request),
-            sourceType: .localFolder(bookmark: nil)
-        )
-        appState.showingQuickTask = true
+        appState.beginQuickTask(copying: delivery.media, named: taskName(for: delivery.request))
     }
 
     /// What to call the task, so its origin is visible rather than implied.
