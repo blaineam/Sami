@@ -239,6 +239,8 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
                 }
             )
             results.append(IntentFile(data: optimized.data, filename: optimized.filename))
+            await CloudStatsService.record(
+                original: file.data.count, optimized: optimized.data.count, filename: file.filename)
             progress.completedUnitCount = base + progressUnitsPerFile
         }
         return results

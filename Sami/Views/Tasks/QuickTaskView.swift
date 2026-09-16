@@ -1075,6 +1075,8 @@ struct QuickTaskView: View {
 
                 let newSize = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 let savings = Int64(originalSize - newSize)
+                await CloudStatsService.record(
+                    original: originalSize, optimized: newSize, filename: fileURL.lastPathComponent)
                 totalSavings += savings
 
                 #if DEBUG

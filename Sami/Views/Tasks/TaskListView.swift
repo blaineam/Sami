@@ -2008,22 +2008,22 @@ struct StatisticsSheetView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .task {
-                do {
-                    let store = OptimizedAssetStore(modelContainer: modelContext.container)
-                    let stats = try await store.getStatistics()
-                    await MainActor.run {
-                        statistics = stats
-                        isLoading = false
-                    }
-                } catch {
-                    await MainActor.run {
-                        statistics = nil
-                        isLoading = false
-                    }
-                }
+            .task { await loadStatistics() }
+            // Another device's totals arriving while the sheet is open.
+            .onReceive(NotificationCenter.default.publisher(for: .cloudStatsDidUpdate)) { _ in
+                Task { await loadStatistics() }
             }
         }
+    }
+
+    private func loadStatistics() async {
+        do {
+            let store = OptimizedAssetStore(modelContainer: modelContext.container)
+            statistics = try await store.getStatistics()
+        } catch {
+            statistics = nil
+        }
+        isLoading = false
     }
 }
 
