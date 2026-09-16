@@ -21,6 +21,8 @@ struct QuickTaskView: View {
     // encode can take minutes — AV1 especially — and a disabled button with
     // nothing else on screen reads as a click that did nothing.
     @State private var optimizeActivity: String?
+    @State private var optimizeFile: String?
+    @State private var optimizeNote: String?
     @State private var optimizeProgress = CombineProgress()
     @State private var failures: [String] = []
     @State private var skipNotes: [String] = []
@@ -510,14 +512,33 @@ struct QuickTaskView: View {
 
             if mode == .optimize, isProcessing, let activity = optimizeActivity {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(activity)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(activity)
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 8)
+                        if let fraction = optimizeProgress.fraction {
+                            Text(fraction, format: .percent.precision(.fractionLength(0)))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let file = optimizeFile {
+                        Text(file)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                     if let fraction = optimizeProgress.fraction {
                         ProgressView(value: fraction)
                     } else {
                         ProgressView().progressViewStyle(.linear)
+                    }
+                    if let note = optimizeNote {
+                        Label(note, systemImage: "clock")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(10)
@@ -892,7 +913,12 @@ struct QuickTaskView: View {
         failures.removeAll()
         skipNotes.removeAll()
         totalSavings = 0
-        defer { optimizeActivity = nil; optimizeProgress.fraction = nil }
+        defer {
+            optimizeActivity = nil
+            optimizeFile = nil
+            optimizeNote = nil
+            optimizeProgress.fraction = nil
+        }
 
         #if DEBUG
         print("🚀 Starting quick optimization for \(appState.temporaryFiles.count) files")
@@ -915,8 +941,10 @@ struct QuickTaskView: View {
         let files = appState.temporaryFiles
         for (index, fileURL) in files.enumerated() {
             optimizeActivity = files.count > 1
-                ? "\(index + 1) of \(files.count): \(fileURL.lastPathComponent)"
-                : "Optimizing \(fileURL.lastPathComponent)"
+                ? "Optimizing \(index + 1) of \(files.count)"
+                : "Optimizing"
+            optimizeFile = fileURL.lastPathComponent
+            optimizeNote = nil
             optimizeProgress.fraction = nil
             // Try to access as security-scoped resource (for "Open With" files)
             // Temp files from drag & drop don't need this and will return false
@@ -986,8 +1014,7 @@ struct QuickTaskView: View {
 
                 } else if ["mov", "mp4", "m4v"].contains(pathExtension) {
                     if settings.videoCodec == .av1 {
-                        optimizeActivity = (optimizeActivity ?? "")
-                            + " — AV1 is encoded on the CPU and can take several minutes"
+                        optimizeNote = "AV1 is encoded on the CPU, so this can take several minutes."
                     }
                     let progress = optimizeProgress
                     let outputURL = try await videoOptimizer.optimizeVideo(
