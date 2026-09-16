@@ -187,11 +187,15 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
             let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .gif, settings: settings)
             return (out, "\(outBase) (optimized).gif")
         case "webp":
-            // Stays WebP, or is not touched at all — see
-            // `ImageOptimizer.optimizeWebP`. Unchanged bytes mean there was
-            // nothing to gain (or an animation this build cannot rewrite).
+            // Stays WebP — still or animated — or is not touched at all; see
+            // `ImageOptimizer.optimizeWebP`. A result that is not smaller is
+            // refused as well as an unchanged one: an animated WebP is now
+            // re-encoded, and a re-encode can come out larger than a file that
+            // was already well compressed, which is not an optimization.
             let out = try await ImageOptimizer().optimize(data: data, sourceType: .webp, settings: settings)
-            guard out.data != data else { throw SamiIntentError.alreadyOptimized(filename) }
+            guard out.data != data, out.data.count < data.count else {
+                throw SamiIntentError.alreadyOptimized(filename)
+            }
             return (out.data, "\(outBase) (optimized).webp")
         case _ where Self.rawExtensions.contains(ext):
             let out = try await ImageOptimizer().optimize(data: data, sourceType: .raw, settings: settings)

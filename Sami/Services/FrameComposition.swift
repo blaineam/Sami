@@ -61,6 +61,7 @@ nonisolated enum FrameComposition {
     enum Output: String, CaseIterable, Identifiable, Sendable {
         case gif
         case apng
+        case webp
         case heics
         case video
         case pdf
@@ -72,6 +73,7 @@ nonisolated enum FrameComposition {
             switch self {
             case .gif: return "GIF"
             case .apng: return "APNG"
+            case .webp: return "Animated WebP"
             case .heics: return "HEIC Sequence"
             case .video: return "Video"
             case .pdf: return "PDF"
@@ -81,7 +83,7 @@ nonisolated enum FrameComposition {
 
         var systemImage: String {
             switch self {
-            case .gif, .apng, .heics: return "square.stack.3d.forward.dottedline"
+            case .gif, .apng, .webp, .heics: return "square.stack.3d.forward.dottedline"
             case .video: return "film"
             case .pdf: return "doc.richtext"
             case .cbz: return "book"
@@ -94,6 +96,8 @@ nonisolated enum FrameComposition {
                 return "Plays everywhere. 256 colours, so photos band and files are large."
             case .apng:
                 return "Full colour and transparency. Plays in browsers and on Apple devices."
+            case .webp:
+                return "Full colour and transparency at a fraction of GIF's size. Plays in every current browser."
             case .heics:
                 return "Much smaller than GIF or APNG, but read mainly by Apple software."
             case .video:
@@ -108,7 +112,7 @@ nonisolated enum FrameComposition {
         /// Whether frames are shown for a time rather than turned like pages.
         var isTimed: Bool {
             switch self {
-            case .gif, .apng, .heics, .video: return true
+            case .gif, .apng, .webp, .heics, .video: return true
             case .pdf, .cbz: return false
             }
         }
@@ -116,12 +120,12 @@ nonisolated enum FrameComposition {
         /// Whether the result loops.
         var loops: Bool {
             switch self {
-            case .gif, .apng, .heics: return true
+            case .gif, .apng, .webp, .heics: return true
             case .video, .pdf, .cbz: return false
             }
         }
 
-        var hasQuality: Bool { self == .heics || self == .video }
+        var hasQuality: Bool { self == .heics || self == .webp || self == .video }
 
         /// The Lathe format for an animated image, nil for the others.
         var animationFormat: ImageFormat? {
@@ -130,6 +134,7 @@ nonisolated enum FrameComposition {
             // An APNG *is* a PNG, and takes the ordinary extension; see
             // `AnimatedImage.Format.fileExtension`.
             case .apng: return .png
+            case .webp: return .webp
             case .heics: return .heics
             case .video, .pdf, .cbz: return nil
             }
@@ -139,6 +144,7 @@ nonisolated enum FrameComposition {
             switch self {
             case .gif: return "gif"
             case .apng: return "png"
+            case .webp: return "webp"
             case .heics: return "heics"
             case .video: return codec.fileExtension
             case .pdf: return "pdf"
@@ -146,11 +152,15 @@ nonisolated enum FrameComposition {
             }
         }
 
-        /// Whether this system can write it. HEICS depends on the OS's
-        /// HEVC encoder, so it is asked rather than assumed.
+        /// Whether this system can write it — as an ANIMATION. HEICS depends
+        /// on the OS's HEVC encoder, and animated WebP on Lathe's vendored
+        /// muxer, so both are asked rather than assumed. `canEncode` alone is
+        /// the wrong question: WebP has been encodable as a still for longer
+        /// than it has been encodable as an animation, and asking the still
+        /// question offered an output that then failed.
         var isAvailable: Bool {
             guard let format = animationFormat else { return true }
-            return EncodeSupport.shared.canEncode(format)
+            return EncodeSupport.shared.canEncodeAnimated(format)
         }
 
         static var available: [Output] { allCases.filter(\.isAvailable) }
@@ -362,7 +372,7 @@ nonisolated enum FrameComposition {
         }
 
         switch options.output {
-        case .gif, .apng, .heics:
+        case .gif, .apng, .webp, .heics:
             let format = options.output.animationFormat!
             let canvas = try canvas(for: sequence.frames, options: options)
             let delays = staged.map { $0.delay ?? options.timing.fallbackDelay }

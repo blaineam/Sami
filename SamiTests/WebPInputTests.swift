@@ -86,16 +86,32 @@ struct WebPInputTests {
         #expect(properties[kCGImagePropertyPixelHeight] as? Int == 300)
     }
 
-    @Test("an animated WebP comes back byte for byte")
-    func animatedIsUntouched() async throws {
+    /// It used to come back byte for byte, because nothing in the build could
+    /// write an animated WebP. Lathe can now, so it is re-encoded — and the
+    /// thing that must not happen is it being flattened to one frame.
+    @Test("an animated WebP stays animated, with its timing, when re-encoded")
+    func animatedStaysAnimated() async throws {
         let source = try await WebPFixtures.animated(try frames(4), durationMs: 100)
         let decoded = try #require(CGImageSourceCreateWithData(source as CFData, nil))
         #expect(CGImageSourceGetCount(decoded) == 4, "the fixture should hold four frames")
 
+        var settings = OptimizationSettings()
+        settings.imageQuality = 0.5
         let output = try await ImageOptimizer().optimize(
-            data: source, sourceType: .webp, settings: OptimizationSettings())
-        #expect(output.data == source)
+            data: source, sourceType: .webp, settings: settings)
+
         #expect(output.fileExtension == "webp")
+        let written = try #require(CGImageSourceCreateWithData(output.data as CFData, nil))
+        #expect(CGImageSourceGetType(written) as String? == "org.webmproject.webp")
+        #expect(CGImageSourceGetCount(written) == 4, "the animation lost frames")
+        let delays = (0..<CGImageSourceGetCount(written)).compactMap { index -> Double? in
+            let frame = CGImageSourceCopyPropertiesAtIndex(written, index, nil) as? [CFString: Any]
+            let webp = frame?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+            return webp?[kCGImagePropertyWebPUnclampedDelayTime] as? Double
+                ?? webp?[kCGImagePropertyWebPDelayTime] as? Double
+        }
+        #expect(delays.count == 4)
+        #expect(delays.allSatisfy { abs($0 - 0.1) < 0.005 }, "delays: \(delays)")
     }
 
     @Test("a folder optimization keeps a WebP a .webp")
@@ -125,7 +141,7 @@ struct WebPInputTests {
         #expect(after < before)
     }
 
-    @Test("the Shortcuts optimizer names a WebP .webp, and declines an animated one")
+    @Test("the Shortcuts optimizer names a WebP .webp, still or animated")
     @MainActor func shortcutsPath() async throws {
         var settings = OptimizationSettings()
         settings.imageQuality = 0.5
@@ -137,9 +153,18 @@ struct WebPInputTests {
         #expect(out.filename == "hero (optimized).webp")
         #expect(out.data.count < still.count)
 
+        // An animation is re-encoded rather than declined — and whatever
+        // happens, it must not come back as fewer frames than it went in.
         let animated = try await WebPFixtures.animated(try frames(3), durationMs: 80)
-        await #expect(throws: SamiIntentError.self) {
-            _ = try await optimizer.optimize(data: animated, filename: "loop.webp", settings: settings)
+        do {
+            let result = try await optimizer.optimize(
+                data: animated, filename: "loop.webp", settings: settings)
+            #expect(result.filename == "loop (optimized).webp")
+            #expect(result.data.count < animated.count)
+            let decoded = try #require(CGImageSourceCreateWithData(result.data as CFData, nil))
+            #expect(CGImageSourceGetCount(decoded) == 3)
+        } catch SamiIntentError.alreadyOptimized {
+            // Legitimate when the re-encode would not have been smaller.
         }
     }
 

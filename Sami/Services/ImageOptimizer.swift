@@ -436,17 +436,27 @@ actor ImageOptimizer {
     ///   vendored libwebp, and the caller keeps it only if it came out smaller,
     ///   as with every other still. A lossless WebP typically shrinks a great
     ///   deal; an already-lossy one often does not, and is then left alone.
-    /// - **An animated WebP is returned unchanged.** Lathe has libwebp's
-    ///   encoder but not its muxer, so nothing here can write an animated WebP,
-    ///   and flattening one to its first frame would destroy it. Unchanged
-    ///   bytes are "not smaller", so every caller keeps the original.
-    /// - **EXIF and XMP do not survive** a re-encode; see ``LatheWebP``.
+    /// - **An animated WebP stays animated.** It is re-encoded frame by frame
+    ///   with its own timing and loop count through Lathe's animation writer.
+    ///   Flattening it to its first frame would destroy it, so if animation
+    ///   cannot be written here the original comes back unchanged — and
+    ///   unchanged bytes are "not smaller", so every caller keeps it.
+    /// - **Metadata survives** where it was present: Lathe's WebP writer
+    ///   carries EXIF and XMP.
     func optimizeWebP(data: Data, quality: Double) async throws -> Output {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) > 0 else {
             throw ImageOptimizerError.loadFailed
         }
-        guard CGImageSourceGetCount(source) == 1, LatheWebP.isAvailable else {
+        if CGImageSourceGetCount(source) > 1 {
+            guard EncodeSupport.shared.canEncodeAnimated(.webp),
+                  let reencoded = try? await AnimatedImage.reencodeWebP(data, quality: quality)
+            else {
+                return Output(data: data, fileExtension: "webp")
+            }
+            return Output(data: reencoded, format: .webp)
+        }
+        guard LatheWebP.isAvailable else {
             return Output(data: data, fileExtension: "webp")
         }
         return Output(

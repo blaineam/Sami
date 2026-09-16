@@ -63,6 +63,7 @@ enum AnimatedImage {
     enum Format: String, CaseIterable, Identifiable, Sendable {
         case gif
         case apng
+        case webp
         case heics
 
         nonisolated var id: String { rawValue }
@@ -71,6 +72,7 @@ enum AnimatedImage {
             switch self {
             case .gif: return "GIF"
             case .apng: return "APNG"
+            case .webp: return "WebP"
             case .heics: return "HEIC"
             }
         }
@@ -83,6 +85,7 @@ enum AnimatedImage {
             // extension. Naming it `.apng` produces a file macOS will not
             // preview and most software will not open.
             case .apng: return "png"
+            case .webp: return "webp"
             case .heics: return "heics"
             }
         }
@@ -91,6 +94,7 @@ enum AnimatedImage {
             switch self {
             case .gif: return .gif
             case .apng: return .png
+            case .webp: return .webP
             case .heics: return UTType("public.heics") ?? .heic
             }
         }
@@ -101,6 +105,7 @@ enum AnimatedImage {
             switch self {
             case .gif: return .gif
             case .apng: return .png
+            case .webp: return .webp
             case .heics: return .heics
             }
         }
@@ -111,6 +116,8 @@ enum AnimatedImage {
                 return "Plays everywhere, 256 colours, and large. The safe choice."
             case .apng:
                 return "Full colour and transparency, and about half a GIF's size."
+            case .webp:
+                return "Full colour and transparency, far smaller than GIF, and plays in every browser."
             case .heics:
                 return "Much smaller than either, and read mainly by Apple software."
             }
@@ -231,6 +238,58 @@ enum AnimatedImage {
         } catch LatheError.encodeUnavailable {
             throw Failure.cannotWrite(format)
         }
+    }
+
+    /// An animated WebP, re-encoded at `quality` with its own timing and loop
+    /// count kept.
+    ///
+    /// For optimizing: the frames, their delays and how many times it plays are
+    /// what the file *is*, so only the compression changes. `@concurrent`
+    /// because it decodes and encodes every frame, and in this target a plain
+    /// `nonisolated` function would do that on its caller's actor — the main
+    /// one, for anything the interface starts.
+    @concurrent nonisolated static func reencodeWebP(_ data: Data, quality: Double) async throws -> Data {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami-webp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let source = staging.appendingPathComponent("source.webp")
+        try data.write(to: source)
+
+        // Decoded at full size: this is compression, not a preview.
+        let frames = try decode(source, longestEdge: nil)
+        guard !frames.isEmpty else { throw Failure.noFrames(source.lastPathComponent) }
+        let loops = loopCount(of: data)
+
+        var files: [URL] = []
+        for (index, frame) in frames.enumerated() {
+            let file = staging.appendingPathComponent(String(format: "frame-%05d.png", index))
+            guard let destination = CGImageDestinationCreateWithURL(
+                file as CFURL, UTType.png.identifier as CFString, 1, nil)
+            else { throw Failure.cannotWrite(.webp) }
+            CGImageDestinationAddImage(destination, frame.image, nil)
+            guard CGImageDestinationFinalize(destination) else { throw Failure.cannotWrite(.webp) }
+            files.append(file)
+        }
+
+        let output = staging.appendingPathComponent("out.webp")
+        try AnimatedImageWriter().write(
+            FrameSequence(files), to: output, format: .webp,
+            delays: .perFrame(frames.map { max($0.delay, minimumDelay) }),
+            loopCount: loops,
+            quality: .quality(quality))
+        return try Data(contentsOf: output)
+    }
+
+    /// How many times an animated WebP plays; zero is forever.
+    nonisolated static func loopCount(of data: Data) -> Int {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any],
+              let webp = properties[kCGImagePropertyWebPDictionary] as? [CFString: Any],
+              let loops = webp[kCGImagePropertyWebPLoopCount] as? Int
+        else { return 0 }
+        return max(0, loops)
     }
 
     // MARK: - Failures

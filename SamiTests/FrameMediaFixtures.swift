@@ -119,6 +119,7 @@ extension MediaFixtures {
             (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFLoopCount),
             (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGLoopCount),
             (kCGImagePropertyHEICSDictionary, kCGImagePropertyHEICSLoopCount),
+            (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPLoopCount),
         ]
         for (container, key) in loopKeys {
             if let dictionary = file[container] as? [CFString: Any], let value = dictionary[key] as? Int {

@@ -166,6 +166,27 @@ struct FrameCompositionTests {
         #expect(back.loop == 0)
     }
 
+    @Test("an animated WebP holds every frame, with the delay and loops asked for",
+          .enabled(if: FrameComposition.Output.webp.isAvailable))
+    func animatedWebP() async throws {
+        let directory = try MediaFixtures.directory("combine-webp")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = try MediaFixtures.frames(count: 4, in: directory)
+
+        let outcome = try await FrameComposition.compose(
+            urls, into: directory.appendingPathComponent("out"), name: "clip",
+            options: options(.webp) {
+                $0.timing = .delay(seconds: 0.25)
+                $0.loopCount = 2
+            })
+
+        #expect(outcome.url.lastPathComponent == "clip.webp")
+        let back = try MediaFixtures.animation(at: outcome.url)
+        #expect(back.frames == 4)
+        #expect(abs(back.duration - 1.0) < 0.02, "duration \(back.duration)")
+        #expect(back.loop == 2)
+    }
+
     @Test("a HEIC sequence holds every frame",
           .enabled(if: FrameComposition.Output.heics.isAvailable))
     func heics() async throws {
