@@ -29,6 +29,10 @@ final class AppState {
     var temporaryTask: TaskDefinition?
     var temporaryFiles: [URL] = []
     var showingQuickTask = false
+    /// Set when what arrived was a *folder* of images: the quick task opens on
+    /// Combine rather than Optimize, since a folder of frames is far more
+    /// often a sequence than a batch.
+    var quickTaskPrefersCombine = false
 
     // MARK: - Welcome Screen
     var showingWelcome: Bool

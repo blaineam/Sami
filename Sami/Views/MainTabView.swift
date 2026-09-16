@@ -1,3 +1,4 @@
+import Lathe
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
@@ -10,13 +11,16 @@ struct MainTabView: View {
     @State private var isDropTargeted = false
     @State private var cursorPosition: CGPoint = .zero
     @State private var isCursorInWindow = false
+    @State private var handoff = HandoffReceiver()
 
-    /// Supported media types for drag & drop
-    private static let supportedTypes: [UTType] = [
-        .image, .movie, .video, .mpeg4Movie, .quickTimeMovie,
-        .jpeg, .png, .heic, .gif, .rawImage, .tiff, .bmp,
-        .pdf
-    ]
+    /// Supported media types for drag & drop: the shared list, plus folders.
+    ///
+    /// The specific types lead so a provider is asked for the representation
+    /// that keeps its bytes — a WebP dropped here used to match nothing but
+    /// the generic `.image` after `.movie`, when it matched at all. A folder is
+    /// last: it conforms to none of the others, and is expanded into the
+    /// images directly inside it.
+    private static let supportedTypes: [UTType] = MediaTypes.importTypes + [.folder]
 
     var body: some View {
         ZStack {
@@ -95,7 +99,24 @@ struct MainTabView: View {
             return true
         }
         .onOpenURL { url in
-            handleOpenURL(url)
+            // Custom-scheme URLs only. Opened *files* arrive at the app
+            // delegate instead, which is why the hand-off registers there.
+            handoff.receive(url)
+        }
+        .onAppear {
+            handoff.onDelivery = { delivery in apply(delivery) }
+            // The delegate owns the receiver that actually gets file opens,
+            // and may already be holding a delivery from the open that
+            // launched the app.
+            //
+            // macOS only, because `SamiAppDelegate` is an `NSApplicationDelegate`
+            // and does not exist on iOS — where there is no app delegate at all
+            // and an opened file arrives through the `.onOpenURL` above, into
+            // the same receiver the line before this one just wired up. So
+            // nothing is lost by its absence.
+            #if os(macOS)
+            SamiAppDelegate.shared?.onDelivery = { delivery in apply(delivery) }
+            #endif
         }
         .onAppear {
             // Screenshot automation: skip the Photos / notifications permission
@@ -193,7 +214,34 @@ struct MainTabView: View {
             .appendingPathComponent("sami_drop_\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: sessionDirectory, withIntermediateDirectories: true)
 
+        var droppedFolder = false
+
         for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) {
+                droppedFolder = true
+                group.enter()
+                provider.loadFileRepresentation(forTypeIdentifier: UTType.folder.identifier) { url, _ in
+                    if let url {
+                        // The provider's copy lives only as long as this
+                        // handler, so its images are copied out now.
+                        Self.copyImages(inFolder: url, into: sessionDirectory) { copied in
+                            DispatchQueue.main.async { fileURLs.append(contentsOf: copied) }
+                        }
+                        group.leave()
+                        return
+                    }
+                    // Some sources offer a folder only by reference.
+                    _ = provider.loadObject(ofClass: URL.self) { reference, _ in
+                        if let reference {
+                            Self.copyImages(inFolder: reference, into: sessionDirectory) { copied in
+                                DispatchQueue.main.async { fileURLs.append(contentsOf: copied) }
+                            }
+                        }
+                        group.leave()
+                    }
+                }
+                continue
+            }
             for type in Self.supportedTypes {
                 if provider.hasItemConformingToTypeIdentifier(type.identifier) {
                     group.enter()
@@ -205,7 +253,9 @@ struct MainTabView: View {
                         // Copy to session directory, preserving original filename
                         let tempURL = sessionDirectory.appendingPathComponent(url.lastPathComponent)
                         try? FileManager.default.copyItem(at: url, to: tempURL)
-                        fileURLs.append(tempURL)
+                        // Appended on the main queue: these handlers run
+                        // concurrently, and an array is not a lock.
+                        DispatchQueue.main.async { fileURLs.append(tempURL) }
                     }
                     break // Only load one representation per provider
                 }
@@ -216,81 +266,55 @@ struct MainTabView: View {
             guard !fileURLs.isEmpty else { return }
 
             appState.temporaryFiles = fileURLs
+            appState.quickTaskPrefersCombine = droppedFolder
+                && fileURLs.filter(MediaTypes.isImage).count > 1
             appState.temporaryTask = TaskDefinition(
-                name: "Quick Optimization",
+                name: droppedFolder ? "Quick Task" : "Quick Optimization",
                 sourceType: .localFolder(bookmark: nil)
             )
             appState.showingQuickTask = true
         }
     }
 
-    // MARK: - File Validation
-
-    /// Allowed file extensions for optimization
-    private static let allowedExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "gif", "heic", "heif", "tiff", "tif", "bmp",
-        "raw", "dng", "cr2", "nef", "arw", "orf", "rw2",
-        "mp4", "mov", "m4v", "avi",
-        "pdf"
-    ]
-
-    /// Maximum file size for open/drop handling (2 GB)
-    private static let maxFileSize: Int64 = 2_000_000_000
-
-    /// Validate that a URL points to a supported, reasonably-sized regular file
-    private func isValidMediaFile(_ url: URL) -> Bool {
-        // Check it's a file, not a directory
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
-              !isDirectory.boolValue else {
-            return false
+    /// The images directly inside a dropped folder, copied into the drop's
+    /// session directory in reading order. Prefixed with the folder's name and
+    /// position, so two folders cannot collide and natural sorting keeps each
+    /// folder's order.
+    nonisolated private static func copyImages(
+        inFolder folder: URL, into session: URL, then deliver: ([URL]) -> Void
+    ) {
+        let images = (try? FrameComposition.images(inFolder: folder)) ?? []
+        var copied: [URL] = []
+        for (index, image) in images.enumerated() {
+            let name = String(format: "%@ %05d %@", folder.lastPathComponent, index, image.lastPathComponent)
+            let destination = session.appendingPathComponent(name)
+            if (try? FileManager.default.copyItem(at: image, to: destination)) != nil {
+                copied.append(destination)
+            }
         }
-
-        // Check file extension against allowlist
-        guard Self.allowedExtensions.contains(url.pathExtension.lowercased()) else {
-            return false
-        }
-
-        // Check file size
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-           let fileSize = attrs[.size] as? Int64,
-           fileSize > Self.maxFileSize {
-            return false
-        }
-
-        return true
+        deliver(copied)
     }
 
     // MARK: - Open With Handling
 
-    private func handleOpenURL(_ url: URL) {
-        // Create unique temp directory to preserve filename
-        let sessionDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sami_open_\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: sessionDirectory, withIntermediateDirectories: true)
+    /// Everything one delivery brought.
+    private func apply(_ delivery: HandoffReceiver.Delivery) {
+        appState.beginQuickTask(copying: delivery.media, named: taskName(for: delivery.request))
+    }
 
-        let tempURL = sessionDirectory.appendingPathComponent(url.lastPathComponent)
-
-        // Copy file to accessible location if needed
-        if url.startAccessingSecurityScopedResource() {
-            defer { url.stopAccessingSecurityScopedResource() }
-            try? FileManager.default.copyItem(at: url, to: tempURL)
-        } else {
-            try? FileManager.default.copyItem(at: url, to: tempURL)
+    /// What to call the task, so its origin is visible rather than implied.
+    private func taskName(for request: Handoff?) -> String {
+        guard let request else { return "Quick Optimization" }
+        let verb: String
+        switch request.intent {
+        case .compress: verb = "Compress"
+        case .convert: verb = "Convert"
+        case .ask: verb = "Optimize"
         }
-
-        // Validate the copied file before processing
-        guard isValidMediaFile(tempURL) else {
-            try? FileManager.default.removeItem(at: sessionDirectory)
-            return
+        if let preset = request.preset, !preset.isEmpty {
+            return "\(verb) — \(preset) (from \(request.origin))"
         }
-
-        appState.temporaryFiles = [tempURL]
-        appState.temporaryTask = TaskDefinition(
-            name: "Quick Optimization",
-            sourceType: .localFolder(bookmark: nil)
-        )
-        appState.showingQuickTask = true
+        return "\(verb) (from \(request.origin))"
     }
 }
 

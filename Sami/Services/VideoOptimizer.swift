@@ -1,5 +1,7 @@
 import Foundation
 @preconcurrency import AVFoundation
+import LatheAV1
+import LatheCore
 import CoreMedia
 import CoreVideo
 import VideoToolbox
@@ -17,7 +19,8 @@ actor VideoOptimizer {
         outputDirectory: URL,
         progressCallback: (@Sendable (Double) -> Void)? = nil
     ) async throws -> URL {
-        let fileExtension = settings.videoCodec == .h264 ? "mp4" : "mov"
+        // AV1 has a standard home in MP4 and none in QuickTime.
+        let fileExtension = settings.videoCodec == .hevc ? "mov" : "mp4"
         let outputURL = outputDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(fileExtension)
@@ -52,36 +55,23 @@ actor VideoOptimizer {
         // Determine HDR status
         let preserveHDR = settings.preserveVideoHDR && videoInfo.isHDR
 
-        // Use SVT-AV1 for AV1, AVAssetWriter for H.264/HEVC
+        // AV1 through Lathe's SVT-AV1 (no Apple device encodes AV1 in
+        // hardware), AVAssetWriter for the rest.
         if settings.videoCodec == .av1 {
-            // Export to temp file first for SVT-AV1 processing
-            let tempURL = outputDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension("mov")
-
-            defer {
-                // Ensure temp file is cleaned up on all paths (success and error)
-                try? FileManager.default.removeItem(at: tempURL)
-            }
-
-            // First export at highest quality for AV1 encoding
-            try await exportForAV1Encoding(asset: asset, to: tempURL)
-
-            // Then encode with SVT-AV1
-            let encoder = SVTAV1Encoder()
-            let config = SVTAV1Encoder.Configuration(
-                width: Int(targetResolution.width),
-                height: Int(targetResolution.height),
-                frameRate: targetFrameRate,
-                bitrate: targetBitrate
-            )
-
-            try await encoder.encodeVideo(
-                inputURL: tempURL,
-                outputURL: outputURL,
-                config: config,
-                progressCallback: progressCallback
-            )
+            // Straight from the asset: exporting it first only to read it back
+            // would be a full extra encode.
+            let options = AV1EncodeOptions(
+                resize: .fit(PixelSize(
+                    width: Int(targetResolution.width), height: Int(targetResolution.height))),
+                frameRate: targetFrameRate > 0 ? Double(targetFrameRate) : nil,
+                bitrate: targetBitrate)
+            let progress = ProgressHandle(sink: progressCallback.map { report in
+                ObservingProgressSink { update in
+                    if let fraction = update.fraction { report(fraction) }
+                }
+            })
+            try await AV1Encoder().encode(
+                asset: asset, to: outputURL, options: options, progress: progress)
         } else {
             // Transcode with AVAssetWriter
             try await transcodeVideo(
@@ -483,30 +473,6 @@ actor VideoOptimizer {
         }
     }
 
-    // MARK: - AV1 Export Helper
-
-    /// Export video at highest quality for AV1 encoding
-    private func exportForAV1Encoding(asset: AVAsset, to outputURL: URL) async throws {
-        let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality)
-        guard let exportSession = exportSession else {
-            throw VideoOptimizerError.exportFailed
-        }
-
-        exportSession.outputURL = outputURL
-        exportSession.outputFileType = .mov
-
-        // Use new API for iOS 18+/macOS 15+
-        if #available(iOS 18.0, macOS 15.0, *) {
-            try await exportSession.export(to: outputURL, as: .mov)
-        } else {
-            await exportSession.export()
-
-            guard exportSession.status == .completed else {
-                throw VideoOptimizerError.exportFailed
-            }
-        }
-    }
-
     // MARK: - Helper Methods
 
     /// Calculate target resolution based on source and max setting
@@ -573,9 +539,12 @@ actor VideoOptimizer {
             baseBitrate = Int(Double(baseBitrate) * max(0.6, frameRateRatio))
         }
 
-        // H.264 needs ~40% more bitrate than HEVC for equivalent quality
-        if codec == .h264 {
-            baseBitrate = Int(Double(baseBitrate) * 1.4)
+        // H.264 needs ~40% more bitrate than HEVC for equivalent quality, and
+        // AV1 roughly 30% less.
+        switch codec {
+        case .h264: baseBitrate = Int(Double(baseBitrate) * 1.4)
+        case .av1: baseBitrate = Int(Double(baseBitrate) * 0.7)
+        case .hevc: break
         }
 
         // Apply manual quality factor if not auto
@@ -650,7 +619,12 @@ actor VideoOptimizer {
         let resolutionRatio = sourcePixels > 0 ? targetPixels / sourcePixels : 1.0
 
         // HEVC is ~40-50% more efficient than H.264
-        let codecEfficiency: Double = settings.videoCodec == .hevc ? 0.6 : 0.85
+        let codecEfficiency: Double
+        switch settings.videoCodec {
+        case .h264: codecEfficiency = 0.85
+        case .hevc: codecEfficiency = 0.6
+        case .av1: codecEfficiency = 0.45
+        }
 
         let qualityFactor = settings.autoVideoQuality ? 1.0 : settings.videoQuality
 

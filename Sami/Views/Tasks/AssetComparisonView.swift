@@ -415,8 +415,9 @@ struct AssetComparisonView: View {
                     .font(.subheadline.weight(.medium))
                 Spacer()
                 Picker("Codec", selection: $videoCodec) {
-                    Text("H.265 (HEVC)").tag(VideoCodec.hevc)
-                    Text("H.264").tag(VideoCodec.h264)
+                    ForEach(VideoCodec.availableCases) { codec in
+                        Text(codec.shortLabel).tag(codec)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 200)

@@ -1,0 +1,403 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Flash Player</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #stage { position: relative; flex: none; }
+  #stage ruffle-player { display: block; width: 100%; height: 100%; }
+</style>
+<script>
+"use strict";
+
+// Sami's Flash player: Ruffle, playing one movie the person can click and type
+// into, and a recorder for what it draws and plays.
+//
+// Everything that touches the page's globals has to run before Ruffle loads,
+// which is why the two patches below are at the top of the first script.
+
+// ## Resolution
+//
+// Ruffle sizes its canvas as the element's CSS size times
+// `window.devicePixelRatio`, and draws its vector art at that size. So the
+// recording resolution is chosen by answering that question differently: the
+// stage keeps whatever size fits the window, and the ratio is whatever turns
+// that size into the pixels asked for. A 550-pixel movie on a 2x display would
+// otherwise draw at 1100; told the ratio is 7, it draws at 3850, from the
+// vectors, not by enlarging a smaller picture.
+window.samiScale = window.devicePixelRatio || 1;
+try {
+  Object.defineProperty(window, "devicePixelRatio", {
+    configurable: true,
+    get() { return window.samiScale; },
+  });
+} catch (error) {
+  // Leaves the display's own ratio in place; `ready` reports the real size.
+}
+
+// ## Frames
+//
+// A WebGL canvas keeps its picture only until the frame that drew it ends,
+// and Ruffle does not redraw every frame. A canvas stream left to notice
+// changes on its own caught Ruffle's first frame and nothing after it — a
+// recording of one still. So every WebGL context keeps its buffer, and the
+// recorder asks for frames itself, on a clock, from a picture that is
+// always there to read.
+(function preserveDrawingBuffers() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, attributes) {
+    if (type === "webgl" || type === "webgl2" || type === "experimental-webgl") {
+      attributes = Object.assign({}, attributes, { preserveDrawingBuffer: true });
+    }
+    return getContext.call(this, type, attributes);
+  };
+})();
+
+// ## Sound
+//
+// Ruffle plays through Web Audio. Every connection to a context's speakers is
+// sent instead to a bus that feeds two places: the speakers, through a gain
+// that can be set to silence, and a stream the recorder takes its sound from.
+// So the recording has the movie's sound whether or not anyone can hear it —
+// and whatever the system volume is, because this is taken before the output.
+window.samiAudio = { taps: [], speakersOn: true };
+(function patchAudio() {
+  if (typeof AudioNode === "undefined") return;
+  const connect = AudioNode.prototype.connect;
+  const byContext = new WeakMap();
+
+  function tap(context) {
+    let found = byContext.get(context);
+    if (found) return found;
+    const bus = context.createGain();
+    const speakers = context.createGain();
+    speakers.gain.value = window.samiAudio.speakersOn ? 1 : 0;
+    connect.call(bus, speakers);
+    connect.call(speakers, context.destination);
+    let record = null;
+    if (typeof context.createMediaStreamDestination === "function") {
+      record = context.createMediaStreamDestination();
+      connect.call(bus, record);
+    }
+    found = { context, bus, speakers, record };
+    byContext.set(context, found);
+    window.samiAudio.taps.push(found);
+    return found;
+  }
+
+  AudioNode.prototype.connect = function (destination, output, input) {
+    if (typeof AudioDestinationNode !== "undefined" && destination instanceof AudioDestinationNode) {
+      const bus = tap(destination.context).bus;
+      if (output === undefined) connect.call(this, bus);
+      else connect.call(this, bus, output);
+      return destination;
+    }
+    return connect.apply(this, arguments);
+  };
+})();
+
+function post(message) {
+  try { window.webkit.messageHandlers.sami.postMessage(message); } catch (error) { /* not hosted */ }
+}
+
+function fail(message) {
+  post({ type: "error", message: String(message && message.message ? message.message : message) });
+}
+window.addEventListener("error", (event) => {
+  if (String(event.message || "").includes("panicked")) fail(event.message);
+});
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+"use strict";
+
+const RUFFLE = new URL("ruffle/", location.href).href;
+const stage = document.getElementById("stage");
+
+let movie = { width: 550, height: 400 };
+let outputWidth = 1100;
+let player = null;
+let frozen = false;
+
+// ## Layout
+//
+// The stage is the movie's shape, as large as fits. It is not resized while a
+// recording runs: the recorder has already been told the canvas size, and a
+// window drag should not change the file's.
+function layout() {
+  if (frozen) return;
+  const fit = Math.min(window.innerWidth / movie.width, window.innerHeight / movie.height);
+  const width = Math.max(1, Math.floor(movie.width * fit));
+  const height = Math.max(1, Math.round(width * movie.height / movie.width));
+  stage.style.width = width + "px";
+  stage.style.height = height + "px";
+  window.samiScale = outputWidth / width;
+}
+window.addEventListener("resize", layout);
+
+// Ruffle reads the ratio when its element resizes, and only then. A change of
+// resolution with the window standing still would go unnoticed, so the stage
+// is nudged a pixel and put back.
+function relayout() {
+  layout();
+  const width = parseFloat(stage.style.width);
+  stage.style.width = (width - 1) + "px";
+  requestAnimationFrame(() => requestAnimationFrame(layout));
+}
+
+function canvas() {
+  return player && player.shadowRoot ? player.shadowRoot.querySelector("canvas") : null;
+}
+
+function canvasSize() {
+  const c = canvas();
+  return c ? { width: c.width, height: c.height } : null;
+}
+
+// ## Ruffle
+//
+// Autoplay, no overlays and no networking: the movie is a local file, it
+// should start when opened, and whatever script it carries has no business
+// reaching outside this page. The scheme handler refuses anything else anyway.
+function options(renderer) {
+  const result = {
+    autoplay: "on",
+    unmuteOverlay: "hidden",
+    splashScreen: false,
+    letterbox: "off",
+    contextMenu: "off",
+    menu: false,
+    warnOnUnsupportedContent: false,
+    showSwfDownload: false,
+    allowFullscreen: false,
+    allowNetworking: "none",
+    openUrlMode: "deny",
+    polyfills: false,
+    publicPath: RUFFLE,
+    quality: "best",
+    logLevel: "warn",
+  };
+  if (renderer) result.preferredRenderer = renderer;
+  return result;
+}
+
+function loadScript() {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = RUFFLE + "ruffle.js";
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("The Flash player (Ruffle) could not be loaded."));
+    document.head.appendChild(script);
+  });
+}
+
+// One attempt with one renderer. Resolves once a canvas exists and has been
+// drawn into for a moment, or with the reason it never was. A GPU renderer
+// that cannot compile its shaders panics on its first draw — the iOS
+// Simulator does — and the caller then tries Ruffle's canvas renderer.
+function attempt(renderer) {
+  return new Promise((resolve) => {
+    window.RufflePlayer.config = Object.assign({}, window.RufflePlayer.config, options(renderer));
+    const candidate = window.RufflePlayer.newest().createPlayer();
+    stage.replaceChildren(candidate);
+    player = candidate;
+
+    let done = false;
+    const finish = (outcome) => {
+      if (done) return;
+      done = true;
+      clearInterval(watch);
+      resolve(outcome);
+    };
+    const panic = () => {
+      const screen = candidate.shadowRoot && candidate.shadowRoot.querySelector("#panic");
+      return screen ? (screen.textContent || "").trim().slice(0, 300) : null;
+    };
+
+    candidate.addEventListener("error", (event) => {
+      finish({ ok: false, reason: panic() || String((event && event.error) || "the movie could not be played") });
+    });
+    candidate.ruffle().load(Object.assign({ url: "movie.swf" }, options(renderer)))
+      .catch((error) => finish({ ok: false, reason: panic() || String(error) }));
+
+    let seen = 0;
+    const watch = setInterval(() => {
+      const reason = panic();
+      if (reason) { finish({ ok: false, reason, panicked: true }); return; }
+      if (canvas()) seen += 1;
+      if (seen >= 8) finish({ ok: true });
+    }, 50);
+  });
+}
+
+window.samiPlayer = {
+  // Called once by Sami with the movie's stage size and the width to draw at.
+  async load(config) {
+    movie = { width: config.movieWidth, height: config.movieHeight };
+    outputWidth = config.outputWidth;
+    window.samiAudio.speakersOn = config.speakers !== false;
+    layout();
+
+    if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
+      fail("Recording isn't available in this version of the system's web engine.");
+      return;
+    }
+    window.RufflePlayer = window.RufflePlayer || {};
+    window.RufflePlayer.config = options(null);
+    try {
+      await loadScript();
+    } catch (error) {
+      fail(error);
+      return;
+    }
+
+    let outcome = await attempt(null);
+    if (!outcome.ok && outcome.panicked) outcome = await attempt("canvas");
+    if (!outcome.ok) { fail(outcome.reason); return; }
+
+    // Focus, so a game's keyboard controls work without a click first.
+    player.focus();
+    post({ type: "ready", size: canvasSize(), hasAudio: window.samiAudio.taps.length > 0 });
+  },
+
+  setOutputWidth(width) {
+    outputWidth = width;
+    relayout();
+    setTimeout(() => post({ type: "size", size: canvasSize() }), 250);
+  },
+
+  setSpeakers(on) {
+    window.samiAudio.speakersOn = on;
+    for (const tap of window.samiAudio.taps) {
+      tap.speakers.gain.setValueAtTime(on ? 1 : 0, tap.context.currentTime);
+    }
+  },
+
+  restart() {
+    if (player) player.ruffle().load(Object.assign({ url: "movie.swf" }, options(null)));
+  },
+
+  record: (settings) => recorder.start(settings),
+  pause: () => recorder.pause(),
+  resume: () => recorder.resume(),
+  stop: () => recorder.stop(),
+  cancel: () => recorder.cancel(),
+};
+
+// ## Recording
+//
+// The canvas's own stream and the tapped sound, into the system's encoder.
+// Chunks go to Sami as they are produced — a second at a time, in order — so
+// a long recording is written to disk as it runs rather than held in memory.
+const recorder = {
+  media: null,
+  sequence: 0,
+  sending: Promise.resolve(),
+  cancelled: false,
+
+  type() {
+    const candidates = [
+      'video/mp4;codecs="avc1.640033,mp4a.40.2"',
+      'video/mp4;codecs="avc1,mp4a"',
+      "video/mp4",
+      'video/webm;codecs="vp9,opus"',
+      "video/webm",
+    ];
+    return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+  },
+
+  start(settings) {
+    const source = canvas();
+    if (!source) { fail("There's no picture to record yet."); return; }
+    if (this.media) return;
+
+    // Zero: no frames of its own accord. `requestFrame` on a timer instead,
+    // so the file has a steady rate whatever Ruffle's drawing does.
+    const stream = source.captureStream(0);
+    const videoTrack = stream.getVideoTracks()[0];
+    const interval = 1000 / settings.framesPerSecond;
+    let hasAudio = false;
+    for (const tap of window.samiAudio.taps) {
+      if (tap.context.state === "suspended") tap.context.resume();
+      if (!tap.record) continue;
+      for (const track of tap.record.stream.getAudioTracks()) {
+        stream.addTrack(track);
+        hasAudio = true;
+      }
+    }
+
+    const mimeType = this.type();
+    const recording = { videoBitsPerSecond: settings.videoBitsPerSecond, audioBitsPerSecond: 256000 };
+    if (mimeType) recording.mimeType = mimeType;
+
+    let media;
+    try {
+      media = new MediaRecorder(stream, recording);
+    } catch (error) {
+      fail("The recorder couldn't start: " + error);
+      return;
+    }
+
+    this.media = media;
+    this.sequence = 0;
+    this.cancelled = false;
+    this.sending = Promise.resolve();
+    frozen = true;
+    const size = canvasSize();
+
+    media.ondataavailable = (event) => {
+      if (!event.data || event.data.size === 0 || this.cancelled) return;
+      const sequence = this.sequence++;
+      const blob = event.data;
+      this.sending = this.sending.then(async () => {
+        post({ type: "chunk", sequence, data: base64(new Uint8Array(await blob.arrayBuffer())) });
+      });
+    };
+    media.onerror = (event) => fail("Recording failed: " + ((event && event.error) || "unknown error"));
+    media.onstop = () => {
+      this.sending.then(() => {
+        frozen = false;
+        layout();
+        const cancelled = this.cancelled;
+        this.media = null;
+        post({ type: cancelled ? "cancelled" : "recorded", mimeType: media.mimeType || mimeType, size, hasAudio });
+      });
+    };
+
+    media.start(1000);
+    let paused = () => media.state !== "recording";
+    const tick = () => {
+      if (media.state === "inactive") return;
+      if (!paused() && videoTrack && typeof videoTrack.requestFrame === "function") videoTrack.requestFrame();
+      setTimeout(tick, interval);
+    };
+    tick();
+    post({ type: "recording", mimeType: media.mimeType || mimeType, size, hasAudio });
+  },
+
+  pause() { if (this.media && this.media.state === "recording") this.media.pause(); },
+  resume() { if (this.media && this.media.state === "paused") this.media.resume(); },
+  stop() { if (this.media && this.media.state !== "inactive") this.media.stop(); },
+  cancel() { this.cancelled = true; this.stop(); },
+};
+
+// A message carries strings, not bytes. Converted in slices: spreading a
+// megabyte into one `fromCharCode` call overflows the argument limit.
+function base64(bytes) {
+  let text = "";
+  const slice = 0x8000;
+  for (let index = 0; index < bytes.length; index += slice) {
+    text += String.fromCharCode.apply(null, bytes.subarray(index, index + slice));
+  }
+  return btoa(text);
+}
+
+post({ type: "page" });
+</script>
+</body>
+</html>

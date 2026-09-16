@@ -21,6 +21,13 @@ struct TaskListView: View {
     @State private var showingDeletionQueue = false
     @State private var showingCompletion = false
     @State private var showingSettings = false
+    @State private var showingMetadata = false
+    @State private var showingLivePhotos = false
+    @State private var showingSWF = false
+    @State private var showingConvertImporter = false
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @State private var completedTaskId: UUID?
 
     @State private var showingRunHistory = false
@@ -125,6 +132,31 @@ struct TaskListView: View {
             }
             .sheet(isPresented: $showingDeletionQueue) {
                 DeletionQueueReviewView()
+            }
+            #if !os(macOS)
+            .sheet(isPresented: $showingMetadata) {
+                NavigationStack {
+                    TagEditorView()
+                        .environment(appState)
+                }
+            }
+            #endif
+            .sheet(isPresented: $showingLivePhotos) {
+                LivePhotoStudioView()
+            }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $showingSWF) {
+                SWFPlayerView()
+                    .environment(appState)
+            }
+            #endif
+            .fileImporter(
+                isPresented: $showingConvertImporter,
+                allowedContentTypes: MediaTypes.importTypes + [.folder],
+                allowsMultipleSelection: true
+            ) { result in
+                guard case .success(let urls) = result else { return }
+                appState.beginQuickTask(copying: urls, named: "Quick Task")
             }
             .sheet(isPresented: $showingRunHistory) {
                 if let taskId = runHistoryTaskId,
@@ -293,7 +325,52 @@ struct TaskListView: View {
 
     // MARK: - Empty State
 
+    private var tools: [ToolCardsView.Tool] {
+        [
+            .init(id: "convert", title: "Convert & Combine",
+                  detail: "Convert audio, pull out frames, or combine images into a GIF, WebP, PDF, CBZ or video.",
+                  symbol: "square.stack.3d.down.right", tint: .cyan) {
+                showingConvertImporter = true
+            },
+            .init(id: "tags", title: "Edit Tags",
+                  detail: "Tag films and whole seasons at once — artwork, chapters and TMDb lookup.",
+                  symbol: "tag", tint: .orange) {
+                #if os(macOS)
+                openWindow(id: "tag-editor")
+                #else
+                showingMetadata = true
+                #endif
+            },
+            .init(id: "live", title: "Live Photos",
+                  detail: "Make Live Photos from videos and animations, or turn them back.",
+                  symbol: "livephoto", tint: .yellow) {
+                showingLivePhotos = true
+            },
+            .init(id: "swf", title: "Flash Movies",
+                  detail: "Play and record SWF movies and games in up to 4K, sound included.",
+                  symbol: "play.rectangle.on.rectangle", tint: .pink) {
+                #if os(macOS)
+                openWindow(id: "swf-player")
+                #else
+                showingSWF = true
+                #endif
+            },
+        ]
+    }
+
     private var emptyStateView: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                ToolCardsView(tools: tools)
+                emptyTasksMessage
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .scrollContentBackground(.hidden)
+    }
+
+    private var emptyTasksMessage: some View {
         ContentUnavailableView {
             Label("No Tasks", systemImage: "checklist")
         } description: {
@@ -340,6 +417,16 @@ struct TaskListView: View {
         return GeometryReader { geometry in
             ScrollView {
                 LazyVStack(spacing: 12) {
+                    ToolCardsView(tools: tools)
+                        .padding(.bottom, 8)
+
+                    HStack {
+                        Text("Tasks")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+
                     // Task rows - tappable to open preview
                     ForEach(activeTasks) { task in
                     TaskRowView(
@@ -1249,8 +1336,10 @@ struct TaskListView: View {
                 )
             }
 
+            // Coerced, because this replaces an asset in the photo library
+            // rather than writing a file: see `forPhotosLibrary`.
             let optimizedData = try await imageOptimizer.optimizeImage(
-                data: data, sourceType: asset.resourceType, settings: settings
+                data: data, sourceType: asset.resourceType, settings: settings.forPhotosLibrary
             )
 
             // Only replace if optimized version is smaller
@@ -1919,22 +2008,22 @@ struct StatisticsSheetView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .task {
-                do {
-                    let store = OptimizedAssetStore(modelContainer: modelContext.container)
-                    let stats = try await store.getStatistics()
-                    await MainActor.run {
-                        statistics = stats
-                        isLoading = false
-                    }
-                } catch {
-                    await MainActor.run {
-                        statistics = nil
-                        isLoading = false
-                    }
-                }
+            .task { await loadStatistics() }
+            // Another device's totals arriving while the sheet is open.
+            .onReceive(NotificationCenter.default.publisher(for: .cloudStatsDidUpdate)) { _ in
+                Task { await loadStatistics() }
             }
         }
+    }
+
+    private func loadStatistics() async {
+        do {
+            let store = OptimizedAssetStore(modelContainer: modelContext.container)
+            statistics = try await store.getStatistics()
+        } catch {
+            statistics = nil
+        }
+        isLoading = false
     }
 }
 

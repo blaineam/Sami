@@ -473,6 +473,17 @@ struct TaskPreviewView: View {
 
     // MARK: - Savings estimation
 
+    /// The share of a video's size a codec is expected to save. AV1 was
+    /// counted as H.264 here while it was hidden; it saves the most of the
+    /// three.
+    private static func videoSavingRatio(_ codec: VideoCodec, library: Bool) -> Double {
+        switch codec {
+        case .h264: return library ? 0.35 : 0.25
+        case .hevc: return library ? 0.55 : 0.45
+        case .av1: return library ? 0.65 : 0.55
+        }
+    }
+
     private func calculatePhotoSavings(for assets: [MediaAsset]) -> (percentage: Double, bytes: Int64)? {
         guard !assets.isEmpty else { return nil }
         let total = assets.reduce(Int64(0)) { $0 + $1.fileSize }
@@ -482,7 +493,7 @@ struct TaskPreviewView: View {
             if asset.isImage {
                 ratioSum += 0.30
             } else if asset.isVideo {
-                ratioSum += task.optimizationConfig.videoCodec == .hevc ? 0.55 : 0.35
+                ratioSum += Self.videoSavingRatio(task.optimizationConfig.videoCodec, library: true)
             }
         }
 
@@ -500,7 +511,8 @@ struct TaskPreviewView: View {
             case .raw: ratioSum += 0.85
             case .jpeg, .png, .heif: ratioSum += 0.30
             case .gif: ratioSum += 0.40
-            case .video: ratioSum += task.optimizationConfig.videoCodec == .hevc ? 0.45 : 0.25
+            case .webp: ratioSum += 0.20
+            case .video: ratioSum += Self.videoSavingRatio(task.optimizationConfig.videoCodec, library: false)
             case .pdf: ratioSum += 0.40
             default: break
             }

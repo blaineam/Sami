@@ -638,6 +638,8 @@ final class ContinuedOptimizationRunner {
                 originalBytes += Int64(data.count)
                 optimizedBytes += Int64(result.data.count)
                 completedFiles += 1
+                await CloudStatsService.record(
+                    original: data.count, optimized: result.data.count, filename: filename)
                 handle.progress.completedUnitCount = base + ResumableEncodePolicy.progressUnitsPerFile
                 board.update(
                     jobID: job.id, name: job.name, state: .running,

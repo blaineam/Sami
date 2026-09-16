@@ -1,6 +1,15 @@
 {
-  "originHash" : "38ba1fabdd4275deabe2fa259dcdaa6c86c65b1f17eea1a5a4323082ae764960",
+  "originHash" : "7d6d93a0440d8101756fde9fdcb40ef9518f4ea6534855d4422db7acb814e74e",
   "pins" : [
+    {
+      "identity" : "lathe",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/blaineam/Lathe.git",
+      "state" : {
+        "revision" : "b7e3a9368f4409ba3441ae504ecddf4318c48dcc",
+        "version" : "1.0.0"
+      }
+    },
     {
       "identity" : "millerkit",
       "kind" : "remoteSourceControl",

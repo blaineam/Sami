@@ -1,0 +1,426 @@
+import Foundation
+// The umbrella re-exports every media-processing module. `LatheLookup` and
+// `LatheMeta` are named as well because this file refers to their types by
+// name in signatures, and member-import visibility needs the defining module.
+import Lathe
+import LatheLookup
+import LatheMeta
+import LatheCore
+
+/// Reading, looking up, and writing the tags a media file carries.
+///
+/// # Why the API key is the caller's
+///
+/// TMDb issues a key per application, with a rate limit attached to it. An app
+/// that ships its own is one shared bucket for every copy installed — one busy
+/// user degrades it for everybody, and the key is extractable from the binary
+/// by anyone who wants it. Asking the user for theirs costs a one-time
+/// registration and gives them a limit nobody else is spending.
+///
+/// It is kept in the Keychain rather than in preferences. A preference file is
+/// readable by anything running as the user and lands in backups as plain text.
+///
+/// # What actually gets written
+///
+/// Video metadata is **not** EXIF, which surprises people. Apple players read
+/// iTunes-style `ilst` atoms: `©nam` for the title, `tvsh`/`tvsn`/`tves` for a
+/// show, `desc` and `ldes` for the summaries, `covr` for artwork. `stik` is the
+/// one that decides whether something appears under Movies or TV Shows, and
+/// getting it wrong is why a correctly-tagged episode can still show up in the
+/// wrong place.
+///
+/// All of that is `LatheMeta`'s business; this is the part that knows which
+/// file to hand it and where the values came from.
+/// # Why the async members are `@concurrent`, not just `nonisolated`
+///
+/// This target builds with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, so an
+/// unannotated function in it runs on the main actor. Every async function
+/// below reads a file, rewrites a file, or talks to the network, and doing any
+/// of that on the main actor freezes the interface for as long as it takes.
+///
+/// **`nonisolated` alone does not fix that here.** The target also builds with
+/// `SWIFT_APPROACHABLE_CONCURRENCY`, under which a `nonisolated async`
+/// function runs on its *caller's* actor. Called from a view or a main-actor
+/// model — which is every caller — it therefore ran on the main thread anyway,
+/// synchronous file calls and all. This file said `nonisolated` for a long
+/// time, and the freeze on a network share that it was meant to remove was
+/// still there. `@concurrent` is what actually moves the work to the pool;
+/// `LatheMetadataIsolationTests` pins that, by observing the thread from
+/// inside `withAccess`, which every file operation goes through.
+///
+/// It is not hypothetical. `MetadataStore.detect(at:)` reads sixteen bytes; on
+/// a local disk that is instant and on a network volume it is however long the
+/// mount takes to answer. `FileManager.replaceItemAt` copies the whole file.
+///
+/// Adding an async member here without `@concurrent` reintroduces the freeze.
+enum LatheMetadata {
+
+    // MARK: - The key
+
+    private static let keychainService = "com.blainemiller.Sami.tmdb"
+    private static let keychainAccount = "api-key"
+
+    /// The user's TMDb key, or nil if they have not given one.
+    /// The key as last read or written, so the keychain is asked once.
+    ///
+    /// `hasAPIKey` is read from view bodies — the lookup section decides what
+    /// to show from it — so an uncached getter ran a keychain query on the
+    /// main thread every time a tag editor redrew, and the system logged a
+    /// warning for each one. The keychain is still the store; this only
+    /// remembers the answer. `.some(nil)` means "looked, and there is none".
+    private static let keyCache = KeyCache()
+
+    private final class KeyCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: String?? = .none
+        func get(_ load: () -> String?) -> String? {
+            lock.lock(); defer { lock.unlock() }
+            if case .some(let cached) = value { return cached }
+            let loaded = load()
+            value = .some(loaded)
+            return loaded
+        }
+        func set(_ newValue: String?) {
+            lock.lock(); defer { lock.unlock() }
+            value = .some(newValue)
+        }
+    }
+
+    nonisolated static var apiKey: String? {
+        get { keyCache.get(loadKeyFromKeychain) }
+        set {
+            storeKeyInKeychain(newValue)
+            let trimmed = newValue.flatMap { $0.isEmpty ? nil : $0 }
+            keyCache.set(trimmed)
+        }
+    }
+
+    private nonisolated static func loadKeyFromKeychain() -> String? {
+        do {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: keychainAccount,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+            ]
+            var item: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+                  let data = item as? Data,
+                  let key = String(data: data, encoding: .utf8),
+                  !key.isEmpty
+            else { return nil }
+            return key
+        }
+    }
+
+    private nonisolated static func storeKeyInKeychain(_ newValue: String?) {
+        do {
+            let base: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keychainService,
+                kSecAttrAccount as String: keychainAccount,
+            ]
+            // Deleted first rather than updated: an update fails when there is
+            // nothing there, and branching on that is more code than simply
+            // making the write idempotent.
+            SecItemDelete(base as CFDictionary)
+            guard let newValue, !newValue.isEmpty,
+                  let data = newValue.data(using: .utf8) else { return }
+            var add = base
+            add[kSecValueData as String] = data
+            // This device only. A key synced to iCloud is a key on every
+            // machine the account touches, which is more than was asked for.
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+
+    nonisolated static var hasAPIKey: Bool { apiKey != nil }
+
+    // MARK: - Reading
+
+    /// What a file already says about itself.
+    @concurrent nonisolated static func read(_ url: URL) async throws -> MediaMetadata {
+        try await withAccess(to: url) {
+            try await MetadataReader().read(MediaSource(url))
+        }
+    }
+
+    /// Where this file keeps its tags.
+    ///
+    /// Synchronous in Lathe, and it reads the file's first bytes, so it gets
+    /// an `async` wrapper here purely to guarantee it is not called on the
+    /// main actor by accident.
+    @concurrent nonisolated static func store(of url: URL) async -> MetadataStore? {
+        await withAccess(to: url) { try? MetadataStore.detect(at: url) }
+    }
+
+    /// A single frame from the middle of a video, as JPEG bytes.
+    ///
+    /// For a file with no poster anywhere — home video, a recording, anything
+    /// a lookup will never find — the file itself is the only source of a
+    /// picture there is.
+    @concurrent nonisolated static func middleFrame(of url: URL) async throws -> Data {
+        try await withAccess(to: url) {
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("sami-frame-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: staging, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: staging) }
+
+            let duration = try await MediaProbe().probe(url: url).duration
+            let extractor = FrameExtractor()
+            let frames = try await extractor.frames(
+                from: url, into: staging,
+                selection: .atSeconds([max(duration / 2, 0)]),
+                format: .jpeg, basename: "cover",
+                // Capped: artwork embedded at full frame size makes the file
+                // meaningfully larger for a picture shown an inch tall.
+                maxWidth: 1000)
+            guard let first = frames.first else {
+                throw Failure.noFrame
+            }
+            return try Data(contentsOf: first)
+        }
+    }
+
+    // MARK: - Looking up
+
+    enum Failure: LocalizedError {
+        case noAPIKey
+        case noFrame
+
+        var errorDescription: String? {
+            switch self {
+            case .noAPIKey:
+                return "Add your own TMDb API key in Settings to look up artwork "
+                    + "and episode information."
+            case .noFrame:
+                return "No frame could be read out of that video."
+            }
+        }
+    }
+
+    /// Candidates for a file, parsed from its name.
+    ///
+    /// The filename is the only thing available before anything is looked up,
+    /// and release names are a well-known shape — `Show.S02E04.1080p.WEB-DL` —
+    /// which `MediaTitleParser` already understands. It gets it right most of
+    /// the time and wrong some of the time, which is exactly why the result is
+    /// a *list* to choose from rather than an answer to apply.
+    @concurrent nonisolated static func candidates(for url: URL) async throws -> [MetadataMatch] {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        let query = MediaTitleParser().parse(url.deletingPathExtension().lastPathComponent)
+        return try await TMDbProvider(credentials: .init(apiKey: key)).search(query)
+    }
+
+    /// Candidates for something the user typed, when the filename was wrong.
+    @concurrent nonisolated static func search(_ text: String, kind: LookupQuery.Kind = .unknown) async throws
+        -> [MetadataMatch]
+    {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        return try await TMDbProvider(credentials: .init(apiKey: key))
+            .search(LookupQuery(title: text, kind: kind))
+    }
+
+    /// Everything the provider knows about a match, without touching the file.
+    ///
+    /// ``apply(_:to:)`` fetches and writes in one step, which is right for a
+    /// batch but wrong for a person: the reason to be looking at candidates at
+    /// all is that the answer is not certain, and a write that happens before
+    /// you have seen what it contains is a write you have to undo. This is the
+    /// same fetch with the write left off.
+    @concurrent nonisolated static func details(
+        for match: MetadataMatch, includeArtwork: Bool = true
+    ) async throws -> MediaMetadata {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        let provider = TMDbProvider(credentials: .init(apiKey: key))
+
+        var metadata = try await provider.details(for: match)
+        if includeArtwork, let art = try? await provider.artwork(for: match, size: .embedded) {
+            metadata.artwork = [art]
+        }
+        return metadata
+    }
+
+    /// A small image for a candidate row.
+    ///
+    /// Deliberately the thumbnail size and not the embedded one: a list of ten
+    /// candidates at embedding resolution is several megabytes fetched to draw
+    /// something an inch tall.
+    @concurrent nonisolated static func thumbnail(for match: MetadataMatch) async -> Data? {
+        guard let key = apiKey, match.artworkReference != nil else { return nil }
+        let provider = TMDbProvider(credentials: .init(apiKey: key))
+        return try? await provider.artwork(for: match, size: .thumbnail)?.data
+    }
+
+    // MARK: - Writing
+
+    /// Fetches everything about a match and writes it into the file.
+    ///
+    /// - Parameter keepingExisting: fields the file already has are left alone.
+    ///   Off by default: the usual reason to be here is that what the file says
+    ///   is wrong.
+    @discardableResult
+    @concurrent nonisolated static func apply(
+        _ match: MetadataMatch,
+        to url: URL,
+        includeArtwork: Bool = true,
+        keepingExisting: Bool = false
+    ) async throws -> MediaMetadata {
+        guard let key = apiKey else { throw Failure.noAPIKey }
+        let provider = TMDbProvider(credentials: .init(apiKey: key))
+
+        var metadata = try await provider.details(for: match)
+
+        if includeArtwork, let art = try? await provider.artwork(for: match, size: .embedded) {
+            metadata.artwork = [art]
+        }
+
+        if keepingExisting, let existing = try? await read(url) {
+            metadata = merge(existing, over: metadata)
+        }
+
+        try await write(metadata, to: url)
+        return metadata
+    }
+
+    /// Writes metadata into a file, replacing it only once that has worked.
+    ///
+    /// `MetadataWriter` refuses a destination equal to its source — it will not
+    /// write in place — and that refusal is the right one: a tag write that
+    /// fails halfway through the file it is rewriting has destroyed the
+    /// original. So the new file is built beside it and swapped in at the end,
+    /// which also means a crash leaves the original intact rather than
+    /// truncated.
+    ///
+    /// - Parameter chapters: the chapter list the file should end up with, or
+    ///   nil to leave chapters out of it. An empty list removes them. Written in
+    ///   the same staging directory and installed in the same single step as
+    ///   the tags, so a save is one replacement of the original, not two. See
+    ///   ``LatheChapters`` for why chapters are a second pass at all.
+    @concurrent nonisolated static func write(
+        _ metadata: MediaMetadata, to url: URL, chapters: [Chapter]? = nil
+    ) async throws {
+        if chapters != nil, case .unsupported(let reason) = LatheChapters.support(for: url) {
+            throw LatheChapters.Failure.unsupported(reason)
+        }
+        try await withAccess(to: url) {
+            // Staged in our OWN temporary directory, not beside the original.
+            //
+            // A sandboxed app that was handed one file has permission for that
+            // file and nothing else — not its folder. The previous version
+            // wrote `.sami-tags-<uuid>` as a sibling, which the system refuses
+            // with "you don't have permission", and the refusal names the
+            // destination rather than the sibling, so it reads as though the
+            // chosen file itself were unwritable.
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("sami-tags-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: staging, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: staging) }
+
+            // The name is kept: MetadataWriter picks its container from the
+            // extension, and a staging file called `tmp` would be written as
+            // the wrong kind of file or refused outright.
+            let working = staging.appendingPathComponent(url.lastPathComponent)
+            _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
+
+            guard let chapters else {
+                try install(working, over: url)
+                return
+            }
+            // In a folder of its own so the name — and so the container —
+            // stays the original's.
+            let chaptered = staging
+                .appendingPathComponent("chapters", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: chaptered, withIntermediateDirectories: true)
+            let final = chaptered.appendingPathComponent(url.lastPathComponent)
+            try await LatheChapters.remux(working, to: final, chapters: chapters)
+            try install(final, over: url)
+        }
+    }
+
+    /// Puts the rewritten file where the original was.
+    ///
+    /// Two strategies, because the sandbox decides which is available and the
+    /// difference is not knowable in advance.
+    ///
+    /// `replaceItemAt` is the one worth having: the original stays in place
+    /// until the replacement is ready, the file keeps its identity for
+    /// anything holding a reference, and a crash leaves the original intact.
+    /// It needs permission to write in the enclosing *directory*, which a
+    /// folder grant gives and a single-file grant does not.
+    ///
+    /// Failing that, the contents are written over the original. That is what
+    /// a single-file grant permits, and it is genuinely worse: the write is
+    /// not atomic, so a crash partway through leaves a truncated file. It is
+    /// still better than refusing to save at all, and it is the only thing
+    /// available when someone has picked one file out of a folder.
+    private nonisolated static func install(_ working: URL, over url: URL) throws {
+        do {
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: working)
+            return
+        } catch {
+            guard isPermissionDenied(error) else { throw error }
+        }
+        // Deliberately NOT `.atomic`: an atomic write stages a sibling in the
+        // destination's directory, which is the permission we have just been
+        // refused, so it would fail in exactly the same way.
+        try Data(contentsOf: working).write(to: url)
+    }
+
+    private nonisolated static func isPermissionDenied(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain {
+            return ns.code == NSFileWriteNoPermissionError
+                || ns.code == NSFileReadNoPermissionError
+        }
+        if ns.domain == NSPOSIXErrorDomain {
+            return ns.code == Int(EPERM) || ns.code == Int(EACCES)
+        }
+        return false
+    }
+
+    /// Holds the security-scoped grant for the length of one piece of work.
+    ///
+    /// A URL from a file importer or a drop carries permission that has to be
+    /// switched on, and switching it on is not free-standing: it lasts until
+    /// it is switched off, and the file is unreachable outside that window.
+    /// Reading a file at open time and then writing it several minutes later —
+    /// which is exactly what a tag editor does — are two separate windows.
+    #if DEBUG
+    /// Told, for each file operation, whether it began on the main thread.
+    /// Tests only — it is how "this does not block the interface" becomes
+    /// something a test can fail.
+    nonisolated(unsafe) static var accessObserver: ((_ onMainThread: Bool) -> Void)?
+    #endif
+
+    @concurrent nonisolated static func withAccess<T>(
+        to url: URL, _ body: () async throws -> T
+    ) async rethrows -> T {
+        #if DEBUG
+        accessObserver?(pthread_main_np() != 0)
+        #endif
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try await body()
+    }
+
+    /// Keeps whatever the file already said, filling only the gaps.
+    ///
+    /// Field by field rather than "use existing if non-empty" on the whole
+    /// value: a file with a title and no artwork should end up with its own
+    /// title and the artwork that was just fetched, not one or the other.
+    nonisolated static func merge(_ existing: MediaMetadata, over fetched: MediaMetadata) -> MediaMetadata {
+        var result = fetched
+        if let title = existing.title, !title.isEmpty { result.title = title }
+        if let summary = existing.summary, !summary.isEmpty { result.summary = summary }
+        if let long = existing.longDescription, !long.isEmpty { result.longDescription = long }
+        if !existing.artwork.isEmpty { result.artwork = existing.artwork }
+        if let show = existing.show { result.show = show }
+        return result
+    }
+}

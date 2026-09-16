@@ -1,0 +1,256 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+import Testing
+import Lathe
+import LatheMeta
+@testable import Sami
+
+/// The batch's own decisions: what goes in which pile, in what order, and what
+/// a write is allowed to overwrite.
+@MainActor
+@Suite("Tag batch")
+struct TagBatchTests {
+
+    private func makeDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    @discardableResult
+    private func makeFile(named name: String, in directory: URL) throws -> URL {
+        let url = directory.appendingPathComponent(name)
+        let context = try #require(CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 0.3, green: 0.3, blue: 0.3, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let destination = try #require(CGImageDestinationCreateWithURL(
+            url as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return url
+    }
+
+    // MARK: - Grouping
+
+    @Test("episodes group by series, films go in their own pile")
+    func groupingSeparatesSeriesFromFilms() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = [
+            try makeFile(named: "Some.Show.S01E01.1080p.WEB-DL.jpg", in: directory),
+            try makeFile(named: "Some.Show.S01E02.1080p.WEB-DL.jpg", in: directory),
+            try makeFile(named: "Another.Show.S03E07.jpg", in: directory),
+            try makeFile(named: "A Silent Voice.jpg", in: directory),
+        ]
+
+        let batch = TagBatch()
+        await batch.add(urls)
+
+        let groups = batch.groups
+        #expect(groups.count == 3)
+        // Films last, because a library's shows are the thing with structure
+        // and the loose films are the remainder.
+        #expect(groups.last?.name == TagItem.filmsGroup)
+        #expect(groups.last?.items.count == 1)
+
+        let names = Set(groups.map(\.name))
+        #expect(names.contains("Some Show"))
+        #expect(names.contains("Another Show"))
+    }
+
+    @Test("a season reads in episode order, not in filename order")
+    func episodesSortNumerically() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Alphabetically this is 1, 10, 2 — which is how a directory listing
+        // arrives and is not how anyone watches a season.
+        let urls = [
+            try makeFile(named: "Some.Show.S01E10.jpg", in: directory),
+            try makeFile(named: "Some.Show.S01E02.jpg", in: directory),
+            try makeFile(named: "Some.Show.S01E01.jpg", in: directory),
+        ]
+
+        let batch = TagBatch()
+        await batch.add(urls)
+
+        let show = try #require(batch.groups.first { $0.name == "Some Show" })
+        #expect(show.items.map(\.episode) == ["1", "2", "10"])
+    }
+
+    @Test("the same file is not added twice")
+    func duplicatesAreIgnored() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try makeFile(named: "A Film.jpg", in: directory)
+
+        let batch = TagBatch()
+        await batch.add([url])
+        await batch.add([url])
+
+        #expect(batch.items.count == 1)
+    }
+
+    @Test("a file with nowhere to put tags is reported, not silently dropped")
+    func untaggableFilesAreReported() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let text = directory.appendingPathComponent("notes.txt")
+        try Data("plain".utf8).write(to: text)
+
+        let batch = TagBatch()
+        await batch.add([text])
+
+        #expect(batch.items.isEmpty)
+        #expect(batch.report.contains { $0.contains("notes.txt") })
+    }
+
+    // MARK: - What an action applies to
+
+    @Test("with nothing selected an action means everything")
+    func targetsDefaultToEverything() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let batch = TagBatch()
+        await batch.add([
+            try makeFile(named: "One.jpg", in: directory),
+            try makeFile(named: "Two.jpg", in: directory),
+        ])
+
+        #expect(batch.targets.count == 2)
+
+        batch.selection = [try #require(batch.items.first).id]
+        #expect(batch.targets.count == 1)
+    }
+
+    // MARK: - Importing
+
+    @Test("importing takes the descriptive tags but never the episode number")
+    func importKeepsPerFileNumbering() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let batch = TagBatch()
+        await batch.add([try makeFile(named: "Some.Show.S01E03.jpg", in: directory)])
+        let item = try #require(batch.items.first)
+        #expect(item.episode == "3")
+
+        // Applied directly rather than through a donor file: a JPEG's IPTC
+        // block has nowhere to keep a season number or a TV genre, so a
+        // round trip through one would test the store's limits instead of
+        // this rule.
+        var donor = MediaMetadata()
+        donor.title = "Donor Title"
+        donor.genre = "Drama"
+        donor.kind = .tvShow
+        donor.show = ShowInfo(seriesName: "Some Show", seasonNumber: 9, episodeNumber: 99)
+        item.importTags(from: donor)
+
+        #expect(item.genre == "Drama")
+        #expect(item.seriesName == "Some Show")
+        #expect(item.title == "Donor Title")
+        // The numbers are what tell these files apart. Copying them across a
+        // selection would make every episode claim to be the same one.
+        #expect(item.season == "1")
+        #expect(item.episode == "3")
+    }
+
+    @Test("importing from a file reads that file's tags")
+    func importReadsFromAFile() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let source = try makeFile(named: "Source.jpg", in: directory)
+        var donor = MediaMetadata()
+        donor.title = "Donor Title"
+        try await LatheMetadata.write(donor, to: source)
+
+        let batch = TagBatch()
+        await batch.add([try makeFile(named: "Target.jpg", in: directory)])
+        await batch.importTags(from: source)
+
+        #expect(batch.items.first?.title == "Donor Title")
+        #expect(batch.problem == nil)
+    }
+
+    // MARK: - Writing
+
+    @Test("writing to a folder leaves the originals alone")
+    func writingToAFolderDoesNotTouchTheSource() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: destination) }
+
+        let url = try makeFile(named: "A Film.jpg", in: directory)
+        let batch = TagBatch()
+        await batch.add([url])
+        let item = try #require(batch.items.first)
+        item.title = "A Film"
+
+        await batch.write(to: .folder(destination), convert: false, settings: OptimizationSettings())
+
+        let copy = destination.appendingPathComponent("A Film.jpg")
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+        #expect(try await LatheMetadata.read(copy).title == "A Film")
+        // The original is untouched — that is the whole point of the option.
+        let originalTitle = try await LatheMetadata.read(url).title
+        #expect(originalTitle == nil || originalTitle?.isEmpty == true)
+        #expect(item.writtenTo == copy)
+    }
+
+    @Test("writing in place changes the file itself")
+    func writingInPlaceEditsTheOriginal() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try makeFile(named: "A Film.jpg", in: directory)
+
+        let batch = TagBatch()
+        await batch.add([url])
+        let item = try #require(batch.items.first)
+        item.title = "Tagged In Place"
+
+        await batch.write(to: .inPlace, convert: false, settings: OptimizationSettings())
+
+        #expect(try await LatheMetadata.read(url).title == "Tagged In Place")
+        #expect(item.writtenTo == nil)
+    }
+
+    @Test("a name already in use is never overwritten")
+    func uniqueNamesDoNotClobber() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try makeFile(named: "Taken.jpg", in: directory)
+
+        let first = TagBatch.uniqueURL(in: directory, named: "Taken.jpg")
+        #expect(first.lastPathComponent == "Taken 2.jpg")
+
+        // Converting in place produces a file beside the original, often with
+        // the same name when the format did not change. Overwriting the source
+        // with its own conversion mid-batch is not recoverable.
+        try Data().write(to: first)
+        #expect(TagBatch.uniqueURL(in: directory, named: "Taken.jpg").lastPathComponent
+            == "Taken 3.jpg")
+
+        #expect(TagBatch.uniqueURL(in: directory, named: "Free.jpg").lastPathComponent
+            == "Free.jpg")
+    }
+
+    @Test("looking up without a key says so instead of quietly doing nothing")
+    func findTagsWithoutAKeyExplains() async throws {
+        guard !LatheMetadata.hasAPIKey else { return }
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let batch = TagBatch()
+        await batch.add([try makeFile(named: "A Film.jpg", in: directory)])
+        await batch.findTags()
+
+        #expect(batch.problem?.contains("TMDb") == true)
+    }
+}

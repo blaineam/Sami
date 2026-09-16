@@ -214,19 +214,13 @@ actor OptimizedAssetStore {
 
     /// Get total statistics
     func getStatistics() async throws -> OptimizationStatistics {
-        // Get merged stats from iCloud Key-Value Storage (synced across devices)
-        let totalOptimized = await MainActor.run {
-            CloudStatsService.shared.totalItemsOptimized
-        }
-        let totalOriginalSize = await MainActor.run {
-            CloudStatsService.shared.totalOriginalSize
-        }
-        let totalOptimizedSize = await MainActor.run {
-            CloudStatsService.shared.totalOptimizedSize
-        }
-        let countByType = await MainActor.run {
-            CloudStatsService.shared.countByType
-        }
+        // This device's totals, plus every other device's when iCloud sync
+        // is on. Read once: each property would add the devices up again.
+        let totals = await MainActor.run { CloudStatsService.shared.totals }
+        let totalOptimized = totals.items
+        let totalOriginalSize = totals.originalBytes
+        let totalOptimizedSize = totals.optimizedBytes
+        let countByType = totals.byType
 
         return OptimizationStatistics(
             totalOptimized: totalOptimized,

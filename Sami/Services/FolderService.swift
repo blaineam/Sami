@@ -10,9 +10,7 @@ import AppKit
 
 /// Service for scanning and optimizing files in user-selected folders
 actor FolderService {
-    private static let supportedImageTypes: Set<UTType> = [
-        .jpeg, .png, .gif, .heic, .rawImage, .tiff, .bmp
-    ]
+    private static let supportedImageTypes: Set<UTType> = MediaTypes.scannableImageTypes
 
     private static let supportedVideoTypes: Set<UTType> = [
         .mpeg4Movie, .quickTimeMovie, .movie, .video, .avi
@@ -492,16 +490,17 @@ actor FolderService {
         }
 
         switch fileAsset.resourceType {
-        case .raw, .jpeg, .png:
+        case .raw, .jpeg, .png, .webp:
             // Memory-mapped read: the kernel pages bytes in on demand and evicts under
             // pressure, so the file's raw payload doesn't count against our dirty
             // memory footprint — critical on iOS where there's no swap to fall back on.
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            let optimizedData = try await imageOptimizer.optimizeImage(
+            let optimized = try await imageOptimizer.optimize(
                 data: data,
                 sourceType: fileAsset.resourceType,
                 settings: settings
             )
+            let optimizedData = optimized.data
 
             // Only proceed if optimized version is smaller
             guard Int64(optimizedData.count) < originalSize else {
@@ -519,10 +518,13 @@ actor FolderService {
                 )
             }
 
-            let newURL = url.deletingPathExtension().appendingPathExtension("heic")
+            // Named for what the bytes are, not for what this path used to
+            // always produce.
+            let newURL = url.deletingPathExtension()
+                .appendingPathExtension(optimized.fileExtension)
             try Self.atomicReplace(at: url, finalURL: newURL, writing: optimizedData)
             optimizedURL = newURL
-            optimizedType = .heif
+            optimizedType = optimized.fileExtension == "webp" ? .webp : .heif
 
         case .gif:
             let optimizedData = try await imageOptimizer.optimizeGIF(at: url, settings: settings)
@@ -779,6 +781,8 @@ actor FolderService {
         case .gif:
             // GIF optimization typically saves 30-50%
             return Int64(Double(asset.fileSize) * 0.6)
+        case .webp:
+            return Int64(Double(asset.fileSize) * 0.8)
         case .video:
             // Video compression varies widely based on resolution change
             let resolutionFactor = Double(settings.maxVideoResolution.width * settings.maxVideoResolution.height) /
@@ -798,7 +802,7 @@ actor FolderService {
 extension MediaResourceType {
     nonisolated var isImage: Bool {
         switch self {
-        case .raw, .heif, .jpeg, .png, .gif:
+        case .raw, .heif, .jpeg, .png, .gif, .webp:
             return true
         default:
             return false

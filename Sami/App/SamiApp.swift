@@ -63,6 +63,12 @@ struct SamiApp: App {
                         StagedJobJanitor.sweep(knownJobIDs: Set(appState.taskDefinitions.map(\.id)))
                         #if os(macOS)
                         SamiAppDelegate.shared?.appState = appState
+                        // Reopen the folder shared with the downloader and
+                        // re-announce it. Both halves matter on every launch:
+                        // the security scope is per-process, and the
+                        // announcement lives in a container that can be reset
+                        // out from under a perfectly good bookmark.
+                        SharedDownloadFolder.shared.restore()
                         #endif
                     }
                     #if DEBUG
@@ -73,6 +79,33 @@ struct SamiApp: App {
         .modelContainer(sharedModelContainer)
 
         #if os(macOS)
+        // The Flash player is a window of its own: a game wants to be resized
+        // and played beside other things, not held in a sheet over the main
+        // window.
+        Window("Flash Player", id: "swf-player") {
+            SWFPlayerView()
+                .environment(appState)
+                .frame(minWidth: 640, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+        }
+        .defaultSize(width: 1000, height: 760)
+
+        // Its own window rather than a sheet: tagging a pile of files is a
+        // session, not an interruption. It wants to stay open beside the
+        // Finder window the files are being dragged from, and to be resized to
+        // fit a grid.
+        Window("Tag Editor", id: "tag-editor") {
+            TagEditorView()
+                .environment(appState)
+                // maxima as well as minima: a `minHeight` alone lets the view
+                // settle at its ideal size and sit centred in a window that is
+                // taller than it asked for.
+                .frame(
+                    minWidth: 880, maxWidth: .infinity,
+                    minHeight: 560, maxHeight: .infinity)
+        }
+        .modelContainer(sharedModelContainer)
+        .defaultSize(width: 1100, height: 720)
+
         Window("Preview", id: "preview") {
             if let asset = appState.previewAsset {
                 OptimizationPreviewView(asset: asset)
@@ -221,9 +254,47 @@ final class SamiAppDelegate: NSObject, NSApplicationDelegate {
     /// the lifecycle decisions default to the AppKit standard (quit on last close).
     var appState: AppState?
 
+    /// Files another application opened in Sami.
+    ///
+    /// Lives here rather than on a view because **this** is where macOS
+    /// delivers them. An app with an `NSApplicationDelegate` receives opened
+    /// documents through `application(_:open:)`; SwiftUI's `.onOpenURL` is for
+    /// URL schemes and universal links and never sees them. Wiring the
+    /// hand-off to `onOpenURL` looked right, compiled, passed its unit tests,
+    /// and did nothing at all when a file was actually opened.
+    let handoff = HandoffReceiver()
+
+    /// Set by the view once it can act on a delivery.
+    ///
+    /// A delivery can arrive before any window exists — opening a document is
+    /// one of the ways an app gets launched — so it is held until something is
+    /// listening rather than dropped.
+    var pendingDelivery: HandoffReceiver.Delivery?
+
     override init() {
         super.init()
         Self.shared = self
+        handoff.onDelivery = { [weak self] delivery in
+            guard let self else { return }
+            if let onDelivery { onDelivery(delivery) } else { pendingDelivery = delivery }
+        }
+    }
+
+    /// Where the view registers, and collects anything that arrived first.
+    var onDelivery: ((HandoffReceiver.Delivery) -> Void)? {
+        didSet {
+            guard let onDelivery, let pending = pendingDelivery else { return }
+            pendingDelivery = nil
+            onDelivery(pending)
+        }
+    }
+
+    /// Documents opened in Sami — from the Finder, from another application,
+    /// or as the launch that started it.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // Handed over one at a time because that is what the receiver batches;
+        // AppKit may deliver a single open as several calls.
+        for url in urls { handoff.receive(url) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

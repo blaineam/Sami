@@ -42,7 +42,7 @@ enum OutputDestinationPolicy {
     /// File extensions the Photos library can ingest. PDFs and anything
     /// unrecognized always go to Files.
     private static let photosCompatibleExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "gif", "heic", "heif",
+        "jpg", "jpeg", "png", "gif", "heic", "heif", "webp",
         "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2",
         "mp4", "mov", "m4v",
     ]

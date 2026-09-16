@@ -83,7 +83,15 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-Fixed the count shown while a scan is running. In Japanese and Korean it could display the wrong thing entirely, and in every language it said "files" and "assets" in English. Both are correct now, in all nine languages.
+Sami 2 is a media toolbox.
+
+• New tools on the main screen: Convert & Combine, Edit Tags, Live Photos and Flash Movies.
+• Convert images, video, audio, animations, PDFs and comic archives, or combine a folder of images into one animation or PDF.
+• New formats: WebP and AVIF images, AV1 video encoded on your device, and MP3 audio.
+• Edit titles, artwork, chapters and subtitles for video and music, with optional online lookup.
+• Take Live Photos apart, make new ones, or turn them into animations.
+• Play Flash movies with sound and record them at up to 4K.
+• Optimizing now shows each step and explains anything it skipped.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

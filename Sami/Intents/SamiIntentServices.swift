@@ -90,18 +90,39 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
 
     // MARK: Conversion-time prediction (safety valve)
 
-    /// Conservative wall-clock encode models (encode seconds per second of
-    /// video). H.264/HEVC use the hardware encoder — roughly real time on
-    /// the slowest supported devices, faster on anything recent. SVT-AV1 is
-    /// a software encoder and runs far slower than real time.
-    private static let hardwareEncodeFactor = 1.0
-    private static let av1EncodeFactor = 8.0
+    /// Seconds of encoding per second of 1080p30 video.
+    ///
+    /// H.264 and HEVC run on the media engine — roughly real time on the
+    /// slowest supported devices and several times faster on anything recent —
+    /// so they stay at 1 and ignore resolution.
+    ///
+    /// AV1 has no hardware encoder on any Apple chip; SVT-AV1 runs on the CPU
+    /// and its cost scales with pixels and frames. Measured on an M4 Pro at the
+    /// default preset: about 1.2 s per second of synthetic 1080p30, so 2 on a
+    /// Mac leaves room for real footage and older machines. A phone has fewer
+    /// performance cores and a thermal ceiling, hence 5.
+    nonisolated static let hardwareEncodeFactor = 1.0
+    #if os(iOS)
+    nonisolated static let av1SecondsPerSecondAt1080p30 = 5.0
+    #else
+    nonisolated static let av1SecondsPerSecondAt1080p30 = 2.0
+    #endif
 
     func predictedConversionSeconds(data: Data, filename: String, settings: OptimizationSettings) async -> TimeInterval? {
-        let ext = (filename as NSString).pathExtension.lowercased()
-        guard Self.videoExtensions.contains(ext) else { return nil }
+        await Self.predictSeconds(data: data, filename: filename, settings: settings)
+    }
 
-        // Probe the container for its duration — a metadata read, not a decode.
+    /// Off the main actor: it writes the bytes out to probe them.
+    @concurrent
+    nonisolated static func predictSeconds(
+        data: Data, filename: String, settings: OptimizationSettings
+    ) async -> TimeInterval? {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        guard MediaTypes.videoExtensions.contains(ext), ["mp4", "mov", "m4v"].contains(ext) else {
+            return nil
+        }
+
+        // Probe the container — a metadata read, not a decode.
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("SamiIntentProbe-\(UUID().uuidString)", isDirectory: true)
         do {
@@ -111,11 +132,35 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
 
         let probeURL = workDir.appendingPathComponent("probe.\(ext)")
         guard (try? data.write(to: probeURL)) != nil else { return nil }
-        guard let duration = try? await AVURLAsset(url: probeURL).load(.duration),
+        let asset = AVURLAsset(url: probeURL)
+        guard let duration = try? await asset.load(.duration),
               duration.isNumeric else { return nil }
 
-        let factor = settings.videoCodec == .av1 ? Self.av1EncodeFactor : Self.hardwareEncodeFactor
-        return duration.seconds * factor
+        guard settings.videoCodec == .av1 else {
+            return duration.seconds * hardwareEncodeFactor
+        }
+
+        // Software AV1: cost follows the pixels and frames actually encoded,
+        // after the resolution and frame-rate caps.
+        var pixelRatio = 1.0
+        var rateRatio = 1.0
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let natural = try? await track.load(.naturalSize),
+           let transform = try? await track.load(.preferredTransform) {
+            let shown = natural.applying(transform)
+            let target = VideoOptimizer().calculateTargetResolution(
+                source: CGSize(width: abs(shown.width), height: abs(shown.height)),
+                maxResolution: settings.maxVideoResolution)
+            pixelRatio = Double(target.width * target.height) / (1920 * 1080)
+            if let fps = try? await track.load(.nominalFrameRate), fps > 0 {
+                let capped = min(Double(fps), Double(settings.maxFrameRate.value ?? fps))
+                rateRatio = capped / 30
+            }
+        }
+        // Floors, because an encoder has fixed costs a tiny frame does not
+        // shrink.
+        return duration.seconds * av1SecondsPerSecondAt1080p30
+            * max(0.15, pixelRatio) * max(0.5, rateRatio)
     }
 
     func optimize(
@@ -130,17 +175,31 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
 
         switch ext {
         case "jpg", "jpeg":
-            let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .jpeg, settings: settings)
-            return (out, "\(outBase) (optimized).jpg")
+            // Named from the result rather than the source: these returned a
+            // .jpg holding HEIF bytes before, which Shortcuts then handed on.
+            let out = try await ImageOptimizer().optimize(data: data, sourceType: .jpeg, settings: settings)
+            return (out.data, "\(outBase) (optimized).\(out.fileExtension)")
         case "png":
-            let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .png, settings: settings)
-            return (out, "\(outBase) (optimized).png")
+            let out = try await ImageOptimizer().optimize(data: data, sourceType: .png, settings: settings)
+            return (out.data, "\(outBase) (optimized).\(out.fileExtension)")
         case "gif":
+            // GIF keeps its own container — the optimizer re-encodes it as GIF.
             let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .gif, settings: settings)
             return (out, "\(outBase) (optimized).gif")
+        case "webp":
+            // Stays WebP — still or animated — or is not touched at all; see
+            // `ImageOptimizer.optimizeWebP`. A result that is not smaller is
+            // refused as well as an unchanged one: an animated WebP is now
+            // re-encoded, and a re-encode can come out larger than a file that
+            // was already well compressed, which is not an optimization.
+            let out = try await ImageOptimizer().optimize(data: data, sourceType: .webp, settings: settings)
+            guard out.data != data, out.data.count < data.count else {
+                throw SamiIntentError.alreadyOptimized(filename)
+            }
+            return (out.data, "\(outBase) (optimized).webp")
         case _ where Self.rawExtensions.contains(ext):
-            let out = try await ImageOptimizer().optimizeImage(data: data, sourceType: .raw, settings: settings)
-            return (out, "\(outBase) (optimized).heic")
+            let out = try await ImageOptimizer().optimize(data: data, sourceType: .raw, settings: settings)
+            return (out.data, "\(outBase) (optimized).\(out.fileExtension)")
         case "pdf":
             let out = try await PDFOptimizer().optimizePDF(data: data, quality: settings.pdfImageQuality)
             return (out, "\(outBase) (optimized).pdf")
@@ -175,7 +234,9 @@ final class SamiOnTheFlyOptimizer: OnTheFlyOptimizing {
             progressCallback: onProgress
         )
         let outData = try Data(contentsOf: outputURL)
-        let outExt = settings.videoCodec == .h264 ? "mp4" : "mov"
+        // The optimizer names its output for its container — MP4 for H.264
+        // and AV1, QuickTime for HEVC — so the name comes from there.
+        let outExt = outputURL.pathExtension.isEmpty ? "mov" : outputURL.pathExtension
         return (outData, "\(outBase) (optimized).\(outExt)")
     }
 }

@@ -2,6 +2,9 @@ import SwiftUI
 import MillerKit
 import SwiftData
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 
 /// Main settings view with collapsible sections
 struct SettingsView: View {
@@ -20,6 +23,10 @@ struct SettingsView: View {
     @State private var isPDFCompressionExpanded = false
     @State private var isBackgroundExpanded = false
     @State private var isMenuBarExpanded = false
+    @State private var isSharedFolderExpanded = false
+    @State private var isTaggingExpanded = false
+    @State private var apiKeyDraft = ""
+    @State private var apiKeyStored = LatheMetadata.hasAPIKey
     @State private var isRunConditionsExpanded = false
     @State private var isResourcesExpanded = false
     @State private var isStatisticsExpanded = false
@@ -518,7 +525,135 @@ struct SettingsView: View {
                             }
                         }
                     }
+
+                    // The standing arrangement with the Lathe downloader.
+                    // macOS only: the downloader is a Mac app, and the whole
+                    // point of the folder is that an unsandboxed process can
+                    // write into a place Sami has permission to read.
+                    CollapsibleSection(
+                        title: "Downloads Folder",
+                        icon: "arrow.down.circle",
+                        isExpanded: $isSharedFolderExpanded,
+                        summary: sharedFolderSummary
+                    ) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Choose a folder here and the Lathe downloader will save what it fetches into it. Sami keeps permission to read that folder, so downloads are already available without being handed over one at a time.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if let path = sharedFolder.displayPath {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "folder.fill")
+                                        .foregroundStyle(.tint)
+                                    Text(path)
+                                        .font(.callout.monospaced())
+                                        .textSelection(.enabled)
+                                        .lineLimit(2)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(8)
+                                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                            }
+
+                            if let problem = sharedFolder.problem {
+                                Label {
+                                    Text(problem)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                } icon: {
+                                    Image(systemName: "exclamationmark.triangle")
+                                        .foregroundStyle(.orange)
+                                }
+                                .padding(8)
+                                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                            }
+
+                            HStack {
+                                Button(sharedFolder.url == nil ? "Choose Folder…" : "Change Folder…") {
+                                    chooseSharedFolder()
+                                }
+                                if sharedFolder.url != nil {
+                                    Button("Show in Finder") {
+                                        if let url = sharedFolder.url {
+                                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                                        }
+                                    }
+                                    Button("Stop Sharing", role: .destructive) {
+                                        sharedFolder.clear()
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+
+                            Text("Sami never moves or deletes anything in this folder. Stop sharing and the downloader goes back to its own Downloads directory.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     #endif
+
+                    // Tagging — the key that makes the tag editor able to
+                    // look anything up. Cross-platform: the editor is too.
+                    CollapsibleSection(
+                        title: "Tagging",
+                        icon: "tag",
+                        isExpanded: $isTaggingExpanded,
+                        summary: apiKeyStored ? "TMDb key saved" : "No key"
+                    ) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Edit Tags can look up titles, episode numbers and artwork from The Movie Database. That needs an API key, which is free and yours — Sami does not ship one.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Text("A key shipped inside an app is one rate limit shared by everyone who installs it, and is extractable from the binary by anyone who looks. Yours is a limit nobody else is spending.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if apiKeyStored {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                    Text("A key is saved in the keychain, on this device only.")
+                                        .font(.callout)
+                                    Spacer(minLength: 0)
+                                }
+
+                                Button("Remove Key", role: .destructive) {
+                                    LatheMetadata.apiKey = nil
+                                    apiKeyStored = false
+                                    apiKeyDraft = ""
+                                }
+                            } else {
+                                // SecureField, and it never round-trips out of
+                                // the keychain into the UI — the stored key is
+                                // reported as present, never displayed.
+                                SecureField("TMDb API key", text: $apiKeyDraft)
+                                    .textFieldStyle(.roundedBorder)
+
+                                HStack {
+                                    Button("Save Key") {
+                                        let trimmed = apiKeyDraft.trimmingCharacters(
+                                            in: .whitespacesAndNewlines)
+                                        LatheMetadata.apiKey = trimmed
+                                        apiKeyStored = LatheMetadata.hasAPIKey
+                                        apiKeyDraft = ""
+                                    }
+                                    .disabled(apiKeyDraft.trimmingCharacters(
+                                        in: .whitespacesAndNewlines).isEmpty)
+
+                                    Link("Get a key", destination: URL(
+                                        string: "https://www.themoviedb.org/settings/api")!)
+                                        .font(.callout)
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                        }
+                    }
 
                     // Statistics Section
                     if let stats = optimizationStatistics {
@@ -585,7 +720,18 @@ struct SettingsView: View {
                         // website links are the suite's canonical ones rather
                         // than the placeholder https://github.com this used
                         // to point at.
-                        AboutRows(app: .sami)
+                        VStack(alignment: .leading, spacing: 12) {
+                            AboutRows(app: .sami)
+                            // The open-source code inside the app. Required,
+                            // not courtesy: LAME's licence in particular asks
+                            // that users be told it can be replaced, and where
+                            // its source is.
+                            NavigationLink {
+                                AcknowledgementsView()
+                            } label: {
+                                Label("Acknowledgements", systemImage: "doc.text")
+                            }
+                        }
                     }
 
                     // Feedback & support. These are `SupportDisclosure` rows,
@@ -666,6 +812,38 @@ struct SettingsView: View {
         let cap = appState.settings.maxConcurrencyCap
         return cap == 0 ? "\(level), auto concurrency" : "\(level), max \(cap) in parallel"
     }
+
+    #if os(macOS)
+    private var sharedFolder: SharedDownloadFolder { SharedDownloadFolder.shared }
+
+    private var sharedFolderSummary: String {
+        guard let url = sharedFolder.url else { return "Not shared" }
+        return url.lastPathComponent
+    }
+
+    /// Asks for the folder, then records it.
+    ///
+    /// The open panel is the only thing that can create the grant — a
+    /// bookmark made from a URL the app conjured itself is worth nothing — so
+    /// this path cannot be replaced by a text field or a default location.
+    private func chooseSharedFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.title = String(localized: "Choose Downloads Folder")
+        panel.message = String(localized: "Downloads from Lathe will be saved here, and Sami will be able to read them.")
+        panel.prompt = "Choose"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try sharedFolder.choose(url)
+        } catch {
+            appState.showError("Couldn't share that folder: \(error.localizedDescription)")
+        }
+    }
+    #endif
 
     /// One-line summary of the presence configuration for the collapsible section.
     /// Covers the full matrix of keep-alive × menu bar × Dock visibility so the user

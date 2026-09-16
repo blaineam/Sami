@@ -336,6 +336,7 @@ struct FolderScanView: View {
         case .jpeg: return Int64(Double(asset.fileSize) * 0.7)
         case .png: return Int64(Double(asset.fileSize) * 0.4)
         case .gif: return Int64(Double(asset.fileSize) * 0.6)
+        case .webp: return Int64(Double(asset.fileSize) * 0.8)
         case .video: return Int64(Double(asset.fileSize) * 0.5)
         case .pdf: return Int64(Double(asset.fileSize) * 0.6)
         default: return asset.fileSize

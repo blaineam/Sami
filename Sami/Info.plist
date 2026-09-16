@@ -8,36 +8,98 @@
 		<string>com.blainemiller.sami.refresh</string>
 		<string>com.blainemiller.Sami.continued.*</string>
 	</array>
-	<key>UIBackgroundModes</key>
+	<key>CFBundleDocumentTypes</key>
 	<array>
-		<string>processing</string>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Media</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.image</string>
+				<string>public.movie</string>
+				<string>public.video</string>
+				<string>public.audio</string>
+				<string>com.adobe.pdf</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Lathe handoff request</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.blainemiller.lathe.handoff</string>
+			</array>
+		</dict>
 	</array>
-	<!-- Make Documents (where Optimize Media delivers non-Photos outputs to
-	     the "Optimized" folder) visible in the Files app and iTunes/Finder
-	     file sharing. QA round 2, bug 3: outputs were invisible before. -->
-	<key>UIFileSharingEnabled</key>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<!-- Add-only Photos access: saving optimized Photos-sourced media from
-	     the Optimize Media shortcut back into the Photos library. -->
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Sami saves your optimized photos and videos back to your Photos library.</string>
-	<!-- macOS purpose strings. These do NOT request or grant access, and they do not widen what
-	     Sami can reach: a folder is only read after you pick it, and macOS still asks before any
-	     of these are touched. They exist so that the prompt EXPLAINS ITSELF instead of showing
-	     generic system text — which is exactly what got 1.4.0 rejected, when scanning the Home
-	     folder raised three unexplained dialogs in a row. Deny any of them and the scan simply
-	     skips that folder and continues (FolderService's enumerator errorHandler). -->
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media on your Desktop.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media in your Documents folder.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Sami scans the folder you choose for large photos and videos to optimize. Grant access only if you want Sami to optimize media in your Downloads folder.</string>
-	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Sami scans the folder you choose for large photos and videos to optimize. Grant access to optimize media stored on an external drive.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Sami scans the folder you choose for large photos and videos to optimize. Grant access to optimize media stored on a network share.</string>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Sami saves your optimized photos and videos back to your Photos library.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Sami scans the folder you choose for large photos and videos to optimize. Grant access to optimize media stored on an external drive.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
+	<key>UIFileSharingEnabled</key>
 	<true/>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Flash movie</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.adobe.shockwave-flash</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>swf</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/x-shockwave-flash</string>
+					<string>application/vnd.adobe.flash.movie</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Lathe handoff request</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.blainemiller.lathe.handoff</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>lathehandoff</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

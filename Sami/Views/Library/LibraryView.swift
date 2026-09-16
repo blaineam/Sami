@@ -389,6 +389,7 @@ struct LibraryView: View {
         case .jpeg: return 0.7
         case .png: return 0.4
         case .gif: return 0.6
+        case .webp: return 0.8
         case .video: return 0.5
         default: return 1.0
         }
