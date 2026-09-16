@@ -29,6 +29,7 @@ struct TagEditorView: View {
     @State private var isDropTargeted = false
     @State private var apiKeyDraft = ""
     @State private var showingWrite = false
+    @State private var showingInspector = true
 
     private static let taggableTypes: [UTType] = [
         .movie, .video, .mpeg4Movie, .quickTimeMovie, .audio, .mp3, .mpeg4Audio,
@@ -38,17 +39,23 @@ struct TagEditorView: View {
     private static let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16)]
 
     var body: some View {
-        // Two panes on a Mac, one on a phone. `HSplitView` is macOS-only, and
-        // so is the arrangement: a 300pt inspector beside a grid does not fit
-        // a phone at all, so iOS gets the grid and brings the inspector up
-        // over it for whatever is selected.
+        // Two panes on a Mac, one on a phone. A 300pt inspector beside a grid
+        // does not fit a phone at all, so iOS gets the grid and brings the
+        // inspector up over it for whatever is selected.
+        //
+        // The Mac uses the system inspector rather than `HSplitView`. The
+        // split view sized itself to its content and was centred in the
+        // window, so both panes sat in a band across the middle with empty
+        // space above and below; the inspector column always runs the full
+        // height, and is the pane Finder and Xcode use for this job.
         #if os(macOS)
-        HSplitView {
-            grid
-                .frame(minWidth: 420, idealWidth: 620)
-            inspector
-                .frame(minWidth: 300, idealWidth: 340, maxWidth: 460)
-        }
+        grid
+            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+            .inspector(isPresented: $showingInspector) {
+                inspector
+                    .frame(maxHeight: .infinity)
+                    .inspectorColumnWidth(min: 300, ideal: 340, max: 460)
+            }
         .toolbar { toolbarContent }
         .navigationTitle("Tag Editor")
         .fileImporter(
@@ -161,6 +168,17 @@ struct TagEditorView: View {
             .disabled(batch.items.isEmpty || batch.isWorking)
             .help("Takes files out of this list. Nothing on disk is touched.")
         }
+
+        #if os(macOS)
+        ToolbarItem {
+            Button {
+                showingInspector.toggle()
+            } label: {
+                Label("Inspector", systemImage: "sidebar.trailing")
+            }
+            .help(showingInspector ? "Hides the tag inspector." : "Shows the tag inspector.")
+        }
+        #endif
     }
 
     // MARK: - Grid
@@ -394,6 +412,9 @@ struct TagEditorView: View {
         }
         #endif
         batch.selection = [item.id]
+        #if os(macOS)
+        showingInspector = true
+        #endif
     }
 
     private func addDropped(_ providers: [NSItemProvider]) -> Bool {

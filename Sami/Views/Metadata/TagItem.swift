@@ -48,12 +48,22 @@ final class TagItem: Identifiable {
             return series
         }
         if let parsed, case .episode = parsed.kind {
-            return parsed.title
+            return Self.unquoted(parsed.title)
         }
         return TagItem.filmsGroup
     }
 
     static let filmsGroup = "Films"
+
+    /// A title parsed from a filename, without the quotes around it.
+    ///
+    /// Release names often quote the title — `'A Show' S01E01` — and the
+    /// quotes are punctuation around the name, not part of it. Left in, they
+    /// split a series into a quoted and an unquoted group and go into the
+    /// search as literal characters.
+    static func unquoted(_ title: String) -> String {
+        title.trimmingCharacters(in: CharacterSet(charactersIn: "'\"‘’“”`").union(.whitespaces))
+    }
 
     /// Where this file is in the process, for the grid to show at a glance.
     enum Status: Equatable {
@@ -242,7 +252,7 @@ final class TagItem: Identifiable {
     /// to it.
     private func seedFromFilename() {
         guard let parsed, case .episode(let season, let episode) = parsed.kind else { return }
-        if seriesName.isEmpty { seriesName = parsed.title }
+        if seriesName.isEmpty { seriesName = Self.unquoted(parsed.title) }
         if self.season.isEmpty, let season { self.season = String(season) }
         if self.episode.isEmpty, let episode { self.episode = String(episode) }
         if kind == nil { kind = .tvShow }
@@ -364,7 +374,7 @@ final class TagItem: Identifiable {
     func identifySeries() async throws -> MetadataMatch? {
         guard let parsed, case .episode = parsed.kind else { return nil }
         return try await LatheMetadata
-            .search(parsed.title, kind: parsed.kind)
+            .search(Self.unquoted(parsed.title), kind: parsed.kind)
             .first { $0.kind == .tvShow }
     }
 

@@ -19,27 +19,29 @@ struct TagItemCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
-                Group {
-                    if let artwork = item.artwork, let image = platformImage(artwork.data) {
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(.quaternary)
-                            .overlay {
-                                Image(systemName: "film")
-                                    .font(.largeTitle)
-                                    .foregroundStyle(.tertiary)
-                            }
+                // A fixed box the picture is drawn INTO. A fill-mode image
+                // asks for the width its aspect ratio implies — about 267pt
+                // for a 16:9 frame at this height — and a frame around it
+                // passes that on, so each card came out wider than its
+                // column and the grid overlapped and ran off the pane. As an
+                // overlay the image cannot change the box's size.
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 150)
+                    .overlay {
+                        if let artwork = item.artwork, let image = platformImage(artwork.data) {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Rectangle()
+                                .fill(.quaternary)
+                                .overlay {
+                                    Image(systemName: "film")
+                                        .font(.largeTitle)
+                                        .foregroundStyle(.tertiary)
+                                }
+                        }
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 150)
-                // `.fill` deliberately makes the image bigger than its frame —
-                // that is how it covers a cell of a different aspect ratio —
-                // so without clipping it draws right over the neighbouring
-                // cards. A rounded clip shape alone does not stop that.
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
 
                 statusBadge
                     .padding(6)

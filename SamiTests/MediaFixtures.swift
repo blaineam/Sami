@@ -58,29 +58,42 @@ enum MediaFixtures {
         #expect(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
 
-        // Interleaved by time — a tenth of a second of picture, then a tenth
-        // of sound — so neither input waits on the other.
+        // Each track pulls its own samples from `requestMediaDataWhenReady`.
+        // Feeding both from one loop that polls `isReadyForMoreMediaData`
+        // hangs now and then: the writer holds one track back until the other
+        // catches up, and a loop waiting on the held-back track never gets to
+        // feed the other. The same trap `FrameMediaFixtures` documents.
         let steps = Int((seconds * 10).rounded())
         let format = try silentFormat()
-        for step in 0..<steps {
-            while !video.isReadyForMoreMediaData { await Task.yield() }
-            let pool = try #require(adaptor.pixelBufferPool)
-            var buffer: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
-            let pixels = try #require(buffer)
-            CVPixelBufferLockBaseAddress(pixels, [])
-            memset(CVPixelBufferGetBaseAddress(pixels), Int32(step % 200 + 30),
-                   CVPixelBufferGetDataSize(pixels))
-            CVPixelBufferUnlockBaseAddress(pixels, [])
-            adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(step), timescale: 10))
+        // Each of these is only touched from its own track's serial queue.
+        nonisolated(unsafe) let sound = audio == nil
+            ? [] : try (0..<steps).map { try silence(at: $0 * 4410, format: format) }
+        nonisolated(unsafe) let pool = try #require(adaptor.pixelBufferPool)
+        nonisolated(unsafe) let pixels = adaptor
+        nonisolated(unsafe) let picture = video
+        nonisolated(unsafe) let soundInput = audio
 
-            if let audio {
-                while !audio.isReadyForMoreMediaData { await Task.yield() }
-                audio.append(try silence(at: step * 4410, format: format))
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                await feed(picture, label: "fixture.clip.video", count: steps) { step in
+                    var buffer: CVPixelBuffer?
+                    CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
+                    guard let frame = buffer else { return }
+                    CVPixelBufferLockBaseAddress(frame, [])
+                    memset(CVPixelBufferGetBaseAddress(frame), Int32(step % 200 + 30),
+                           CVPixelBufferGetDataSize(frame))
+                    CVPixelBufferUnlockBaseAddress(frame, [])
+                    pixels.append(frame, withPresentationTime: CMTime(value: CMTimeValue(step), timescale: 10))
+                }
+            }
+            if soundInput != nil {
+                group.addTask {
+                    await feed(soundInput!, label: "fixture.clip.audio", count: sound.count) { step in
+                        soundInput!.append(sound[step])
+                    }
+                }
             }
         }
-        video.markAsFinished()
-        audio?.markAsFinished()
         await writer.finishWriting()
         #expect(writer.status == .completed, "fixture failed: \(String(describing: writer.error))")
         return url
@@ -97,17 +110,46 @@ enum MediaFixtures {
         #expect(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         let format = try silentFormat()
-        for step in 0..<Int((seconds * 10).rounded()) {
-            while !input.isReadyForMoreMediaData { await Task.yield() }
-            input.append(try silence(at: step * 4410, format: format))
+        nonisolated(unsafe) let sound = try (0..<Int((seconds * 10).rounded()))
+            .map { try silence(at: $0 * 4410, format: format) }
+        nonisolated(unsafe) let track = input
+        await feed(track, label: "fixture.audio", count: sound.count) { step in
+            track.append(sound[step])
         }
-        input.markAsFinished()
         await writer.finishWriting()
         #expect(writer.status == .completed, "fixture failed: \(String(describing: writer.error))")
         return url
     }
 
     // MARK: - Pieces
+
+    /// Appends `count` samples to `input` as fast as it will take them, then
+    /// marks it finished.
+    private static func feed(
+        _ input: AVAssetWriterInput, label: String, count: Int,
+        append: @escaping @Sendable (Int) -> Void
+    ) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let next = Position()
+            input.requestMediaDataWhenReady(on: DispatchQueue(label: label)) {
+                while input.isReadyForMoreMediaData, next.value < count {
+                    append(next.value)
+                    next.value += 1
+                }
+                if next.value >= count, !next.finished {
+                    next.finished = true
+                    input.markAsFinished()
+                    done.resume()
+                }
+            }
+        }
+    }
+
+    /// Where a feed has got to. Only touched from that feed's serial queue.
+    private final class Position: @unchecked Sendable {
+        var value = 0
+        var finished = false
+    }
 
     private static func audioInput() -> AVAssetWriterInput {
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [

@@ -88,6 +88,20 @@ struct TagItemTests {
         #expect(model.hasChanges)
     }
 
+    @Test("quotes around a release name's title are not part of the series")
+    func quotedReleaseName() async throws {
+        let url = try sampleFile(named: "'Some Show' S01E03.jpg")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        let model = TagItem()
+        await model.open(url)
+
+        #expect(model.seriesName == "Some Show")
+        #expect(model.groupKey == "Some Show")
+        #expect(TagItem.unquoted("“Some Show”") == "Some Show")
+        #expect(TagItem.unquoted("Don't Stop") == "Don't Stop")
+    }
+
     @Test("what the file says beats what its name says")
     func storedTagsWinOverTheFilename() async throws {
         let url = try sampleFile()
