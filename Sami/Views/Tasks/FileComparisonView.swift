@@ -16,6 +16,10 @@ struct FileComparisonView: View {
     @State private var originalImage: Image?
     @State private var optimizedImage: Image?
     @State private var optimizedSize: Int64 = 0
+    /// The picture's own shape, so the slider covers the picture and not a
+    /// letterbox. A comparison framed in dead black says less about the
+    /// optimiser than the same comparison filling its space.
+    @State private var aspect: CGFloat = 1
     @State private var split: CGFloat = 0.5
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -44,12 +48,16 @@ struct FileComparisonView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    comparison
+                    // Picture and figures as one block, centred together. The
+                    // savings belong to the picture above them; pinned to the
+                    // bottom edge of a tall sheet they read as a status bar
+                    // for the window, with a lake of empty space between.
+                    VStack(spacing: 14) {
+                        comparison
+                        figures
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            }
-            if !isLoading && errorMessage == nil {
-                Divider()
-                figures
             }
         }
         .task { await build() }
@@ -73,33 +81,44 @@ struct FileComparisonView: View {
 
     private var comparison: some View {
         GeometryReader { proxy in
+            let box = fitted(in: proxy.size)
             ZStack(alignment: .topLeading) {
-                Color.black
                 optimizedImage?
                     .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .frame(width: box.width, height: box.height)
                 originalImage?
                     .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .frame(width: box.width, height: box.height)
                     .mask(alignment: .leading) {
-                        Rectangle().frame(width: proxy.size.width * split)
+                        Rectangle().frame(width: box.width * split)
                     }
                 tag(String(localized: "Original"), .blue)
                     .padding(12)
                 tag(String(localized: "Optimized"), .green)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                handle(in: proxy.size)
+                handle(in: box)
             }
+            .frame(width: box.width, height: box.height)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0).onChanged { value in
-                    split = min(max(value.location.x / max(proxy.size.width, 1), 0), 1)
+                    split = min(max(value.location.x / max(box.width, 1), 0), 1)
                 }
             )
         }
+        .aspectRatio(aspect, contentMode: .fit)
+        .padding(.horizontal, 16)
+    }
+
+    /// The largest box of the picture's shape that fits the space given.
+    private func fitted(in size: CGSize) -> CGSize {
+        guard size.width > 0, size.height > 0, aspect > 0 else { return size }
+        let byWidth = CGSize(width: size.width, height: size.width / aspect)
+        return byWidth.height <= size.height
+            ? byWidth
+            : CGSize(width: size.height * aspect, height: size.height)
     }
 
     private func handle(in size: CGSize) -> some View {
@@ -127,7 +146,7 @@ struct FileComparisonView: View {
     }
 
     private var figures: some View {
-        HStack {
+        HStack(spacing: 0) {
             figure(String(localized: "Original"),
                    ByteCountFormatter.string(fromByteCount: asset.fileSize, countStyle: .file))
             Spacer()
@@ -141,7 +160,6 @@ struct FileComparisonView: View {
                    ByteCountFormatter.string(fromByteCount: optimizedSize, countStyle: .file))
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 14)
     }
 
     private func figure(_ title: String, _ value: String, tint: Color = .primary) -> some View {
@@ -160,14 +178,20 @@ struct FileComparisonView: View {
     private func build() async {
         do {
             let data = try Data(contentsOf: asset.url)
-            await MainActor.run { originalImage = Self.image(from: data) }
+            let loaded = Self.image(from: data)
+            await MainActor.run {
+                originalImage = loaded?.image
+                if let size = loaded?.size, size.width > 0, size.height > 0 {
+                    aspect = size.width / size.height
+                }
+            }
 
             let optimized = try await ImageOptimizer().optimizeImage(
                 data: data, sourceType: asset.resourceType,
                 settings: config.toOptimizationSettings())
 
             await MainActor.run {
-                optimizedImage = Self.image(from: optimized)
+                optimizedImage = Self.image(from: optimized)?.image
                 optimizedSize = Int64(optimized.count)
                 isLoading = false
             }
@@ -179,11 +203,15 @@ struct FileComparisonView: View {
         }
     }
 
-    private static func image(from data: Data) -> Image? {
+    /// The picture, and the shape it is in — the second is what keeps the
+    /// comparison from stretching it to fill whatever box it is given.
+    private static func image(from data: Data) -> (image: Image, size: CGSize)? {
         #if os(macOS)
-        NSImage(data: data).map(Image.init(nsImage:))
+        guard let native = NSImage(data: data) else { return nil }
+        return (Image(nsImage: native), native.size)
         #else
-        UIImage(data: data).map(Image.init(uiImage:))
+        guard let native = UIImage(data: data) else { return nil }
+        return (Image(uiImage: native), native.size)
         #endif
     }
 }

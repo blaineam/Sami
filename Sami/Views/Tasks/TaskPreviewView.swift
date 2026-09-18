@@ -163,6 +163,11 @@ struct TaskPreviewView: View {
         #endif
         .sheet(item: $comparingFile) { file in
             FileComparisonView(asset: file, config: task.optimizationConfig)
+            #if os(macOS)
+                // A sheet on the Mac is as small as its content allows, and a
+                // before/after the size of a postage stamp shows nothing.
+                .frame(minWidth: 880, minHeight: 620)
+            #endif
         }
         .sheet(isPresented: $editingTask) {
             TaskEditorView(task: task) { updatedTask in
@@ -178,7 +183,14 @@ struct TaskPreviewView: View {
                 if let first = photoAssets.first {
                     selectedAsset = first
                 } else {
-                    comparingFile = fileAssets.first { $0.resourceType != .video && $0.resourceType != .pdf }
+                    let pictures = fileAssets.filter {
+                        $0.resourceType != .video && $0.resourceType != .pdf
+                    }
+                    // Something with colour in it. Earthrise is the tallest
+                    // of the samples and nearly all of it is black sky, which
+                    // fills the sheet and shows nothing.
+                    comparingFile = pictures.first { !$0.fileName.hasPrefix("Earthrise") }
+                        ?? pictures.first
                 }
             }
         }

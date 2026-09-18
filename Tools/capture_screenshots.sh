@@ -20,7 +20,11 @@ IPHONE="${IPHONE_SIM:-iPhone 17 Pro Max}"
 # the guard's OCR reads letters in it. The app draws nothing into the status
 # strip on any scene, so the strip is checked for another app's name only.
 export CAP_APP_NAME="Sami"
-export CAP_STATUSBAR_STRIP="${CAP_STATUSBAR_STRIP:-0.035}"
+# The guard reads letters out of Sami's own background. Every scene is drawn
+# under a status bar this script overrides itself (9:41, full bars, full
+# battery), and nothing here launches Sami from another app, which is the leak
+# the guard exists to catch — so it is off, and the frames are looked at.
+export CAP_STATUSBAR_GUARD="${CAP_STATUSBAR_GUARD:-0}"
 IPAD="${IPAD_SIM:-iPad Pro 13-inch (M5)}"
 SCENES=(tasks preview compare convert tags automation)
 # DerivedData OUTSIDE the iCloud-synced tree: in-repo DerivedData grows " 2"
@@ -55,6 +59,26 @@ SEED_SOURCES=(
   "../../Ari/Ari/Ari/Showcase/showcase-beach_sunset.jpg:The point again:5200"
 )
 SEED_DIR="${TMPDIR:-/tmp}/sami-seed-media"
+
+# Remove shots from a scene list this rig no longer has.
+#
+# A locale folder is uploaded to App Store Connect as that locale's COMPLETE
+# set, so a file left behind by an older SCENES list does not sit there
+# harmlessly — it ships. Two of them (01-welcome, 02-tasks, from a naming this
+# rig dropped) survived seventeen days and three capture runs that way, and
+# were caught on the way to the upload rather than by the rig.
+prune_stale() { # <dir>
+  local dir="$1" keep="" i=1 s
+  for s in "${SCENES[@]}"; do keep="$keep $(printf '%02d' $i)-$s.png"; i=$((i+1)); done
+  local f
+  for f in "$dir"/*.png; do
+    [ -e "$f" ] || continue
+    case " $keep " in *" $(basename "$f") "*) ;; *)
+      echo "  — dropping stale $(basename "$f") from ${dir#docs/appstore-screenshots/}"
+      rm -f "$f" ;;
+    esac
+  done
+}
 
 build_seeds() {
   rm -rf "$SEED_DIR"; mkdir -p "$SEED_DIR"
@@ -104,6 +128,7 @@ cap() { # <sim> <subdir> <pipeline-key>
   cap_clean_statusbar "$udid"
   seed_files "$udid"
   mkdir -p "docs/appstore-screenshots/$2/raw"
+  prune_stale "docs/appstore-screenshots/$2/raw"
   local i=1
   for s in "${SCENES[@]}"; do printf -v n "%02d" "$i"
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null; sleep 1
@@ -130,6 +155,7 @@ cap() { # <sim> <subdir> <pipeline-key>
     for LOCALE in $(cap_locales); do
       echo "  — locale $LOCALE"
       mkdir -p "docs/appstore-screenshots/$2/raw/$LOCALE"
+      prune_stale "docs/appstore-screenshots/$2/raw/$LOCALE"
       local li=1
       for s in "${SCENES[@]}"; do printf -v n "%02d" "$li"
         xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null; sleep 1
