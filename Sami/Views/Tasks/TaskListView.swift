@@ -197,6 +197,7 @@ struct TaskListView: View {
                 pruneFinishedShortcutJobs()
                 checkForQueuedTasks()
                 checkForWatchedFolderTriggers()
+                routeScreenshotScene()
             }
             .onChange(of: appState.pendingWatchedTaskTriggers.count) { _, _ in
                 checkForWatchedFolderTriggers()
@@ -324,6 +325,45 @@ struct TaskListView: View {
     }
 
     // MARK: - Empty State
+
+    /// App Store screenshots: open the screen the capture asked for.
+    ///
+    /// The scenes are the app's own screens over the simulator's own photo
+    /// library, which the capture seeds before launching — the savings and the
+    /// before/after in a shot are what Sami actually did to those pictures,
+    /// not a mock-up of it.
+    private func routeScreenshotScene() {
+        guard SamiScreenshotMode.isActive else { return }
+        // A moment for the list to settle, so the sheet animates over a drawn
+        // screen rather than an empty one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            switch SamiScreenshotMode.scene {
+            case "preview":
+                previewingTask = appState.taskDefinitions.first
+            case "compare":
+                previewingTask = appState.taskDefinitions.first
+            case "tags":
+                showingMetadata = true
+            case "convert":
+                let files = SamiScreenshotMode.demoFiles
+                if !files.isEmpty {
+                    _ = appState.beginQuickTask(copying: files, named: String(localized: "Holiday photos"))
+                }
+            case "live-photos":
+                showingLivePhotos = true
+            case "automation":
+                // The schedule lives on the last step of a task's own editor,
+                // which is where someone actually sets it.
+                editingTask = appState.taskDefinitions.first
+            case "history":
+                showingRunHistory = true
+            case "statistics":
+                showingStatistics = true
+            default:
+                break // welcome and tasks are the screen itself
+            }
+        }
+    }
 
     private var tools: [ToolCardsView.Tool] {
         [

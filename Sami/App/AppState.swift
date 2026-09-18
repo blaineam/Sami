@@ -52,6 +52,13 @@ final class AppState {
         // no real photo-library access. -SamiScreenshotScene welcome shows the
         // onboarding instead.
         if SamiScreenshotMode.isActive {
+            // The capture seeds the simulator's library moments before
+            // launching, so the stock age filter would leave every scene
+            // looking at an empty library. The seeds are large on purpose;
+            // the size filters stay where they are.
+            self.settings.timeWindow = .immediately
+            self.settings.excludeFavorites = false
+            self.settings.excludeAlbumMembers = false
             let defs = SamiScreenshotMode.demoTaskDefinitions()
             self.taskDefinitions = defs
             self.taskStatuses = SamiScreenshotMode.demoStatuses(for: defs)
@@ -525,9 +532,42 @@ enum SamiScreenshotMode {
         return "tasks"
     }
 
+    /// Files the capture drops into the container before launching, for the
+    /// scenes that work on files rather than on the photo library.
+    static var demoFiles: [URL] {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let folder = documents.appendingPathComponent("ScreenshotMedia", isDirectory: true)
+        let found = try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        return (found ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// The folder the capture fills, as a task source.
+    ///
+    /// A photo-library task would be the truer demonstration, but asking for
+    /// the library puts a system alert on top of the shot, and neither
+    /// simctl's grant nor the simulator's own authorisation table stops it
+    /// being asked on this OS. A folder task is the same optimiser over the
+    /// same pictures with nothing to permit — and folders are a source Sami
+    /// really offers, so the scene is still the app doing its job.
+    private static func demoFolderSource() -> TaskSourceType {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ScreenshotMedia", isDirectory: true)
+        let key = "screenshot-media"
+        do {
+            let bookmark = try folder.bookmarkData()
+            try FolderService.saveBookmarkToKeychain(bookmark, forKey: key)
+            return .localFolder(bookmark: Data(key.utf8))
+        } catch {
+            return .photosLibrary
+        }
+    }
+
     static func demoTaskDefinitions() -> [TaskDefinition] {
-        var t1 = TaskDefinition(name: "Photo Library Cleanup", sourceType: .photosLibrary)
-        t1.description = String(localized: "Recompress large photos older than a month")
+        var t1 = TaskDefinition(name: "Holiday photos", sourceType: demoFolderSource())
+        t1.description = String(localized: "Recompress the big ones, keep them looking the same")
+        t1.mediaTypeFilter.olderThan = .immediately
+        t1.mediaTypeFilter.favoriteFilter = .all
         var t2 = TaskDefinition(name: "Video Compression", sourceType: .photosLibrary)
         t2.description = String(localized: "Convert 4K clips to HEVC")
         var t3 = TaskDefinition(name: "Screenshots & Exports", sourceType: .photosLibrary)

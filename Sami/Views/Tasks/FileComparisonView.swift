@@ -1,0 +1,189 @@
+import SwiftUI
+
+/// Before and after for a file in a folder task, on a slider you drag.
+///
+/// The library side of Sami has had this since the beginning — tap a photo in
+/// a task's preview and see exactly what the optimiser will do to it before
+/// committing. A folder task had no such thing: the same pictures, the same
+/// optimiser, and the only way to find out was to run it. "Preview before you
+/// commit" is the promise; this is the half of it that was missing.
+struct FileComparisonView: View {
+    let asset: FileAsset
+    let config: TaskOptimizationConfig
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var originalImage: Image?
+    @State private var optimizedImage: Image?
+    @State private var optimizedSize: Int64 = 0
+    @State private var split: CGFloat = 0.5
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    private var savedFraction: Double {
+        guard asset.fileSize > 0, optimizedSize > 0 else { return 0 }
+        return 1 - Double(optimizedSize) / Double(asset.fileSize)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            Group {
+                if let errorMessage {
+                    ContentUnavailableView(
+                        String(localized: "Couldn't build a preview"),
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(errorMessage))
+                } else if isLoading {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Optimizing a copy…")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    comparison
+                }
+            }
+            if !isLoading && errorMessage == nil {
+                Divider()
+                figures
+            }
+        }
+        .task { await build() }
+    }
+
+    private var header: some View {
+        HStack {
+            Button(String(localized: "Done")) { dismiss() }
+            Spacer()
+            Text(asset.fileName)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer()
+            // Balances the Done button so the name sits in the middle.
+            Button(String(localized: "Done")) { dismiss() }.hidden()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var comparison: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                Color.black
+                optimizedImage?
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                originalImage?
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .mask(alignment: .leading) {
+                        Rectangle().frame(width: proxy.size.width * split)
+                    }
+                tag(String(localized: "Original"), .blue)
+                    .padding(12)
+                tag(String(localized: "Optimized"), .green)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                handle(in: proxy.size)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0).onChanged { value in
+                    split = min(max(value.location.x / max(proxy.size.width, 1), 0), 1)
+                }
+            )
+        }
+    }
+
+    private func handle(in size: CGSize) -> some View {
+        Rectangle()
+            .fill(.white)
+            .frame(width: 2, height: size.height)
+            .overlay {
+                Image(systemName: "arrow.left.and.right")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.black)
+                    .padding(7)
+                    .background(.white, in: Circle())
+            }
+            .offset(x: size.width * split - 1)
+            .allowsHitTesting(false)
+    }
+
+    private func tag(_ text: String, _ tint: Color) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(tint.opacity(0.9), in: Capsule())
+            .foregroundStyle(.white)
+    }
+
+    private var figures: some View {
+        HStack {
+            figure(String(localized: "Original"),
+                   ByteCountFormatter.string(fromByteCount: asset.fileSize, countStyle: .file))
+            Spacer()
+            figure(String(localized: "Savings"),
+                   savedFraction > 0
+                       ? "−\(Int((savedFraction * 100).rounded()))%"
+                       : String(localized: "No change"),
+                   tint: savedFraction > 0 ? .green : .secondary)
+            Spacer()
+            figure(String(localized: "Optimized"),
+                   ByteCountFormatter.string(fromByteCount: optimizedSize, countStyle: .file))
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
+    private func figure(_ title: String, _ value: String, tint: Color = .primary) -> some View {
+        VStack(spacing: 3) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(tint)
+        }
+    }
+
+    /// Reads the file, optimises a copy in memory, and shows both. Nothing is
+    /// written: a preview that edited the file would not be a preview.
+    private func build() async {
+        do {
+            let data = try Data(contentsOf: asset.url)
+            await MainActor.run { originalImage = Self.image(from: data) }
+
+            let optimized = try await ImageOptimizer().optimizeImage(
+                data: data, sourceType: asset.resourceType,
+                settings: config.toOptimizationSettings())
+
+            await MainActor.run {
+                optimizedImage = Self.image(from: optimized)
+                optimizedSize = Int64(optimized.count)
+                isLoading = false
+            }
+        } catch {
+            await MainActor.run {
+                errorMessage = error.localizedDescription
+                isLoading = false
+            }
+        }
+    }
+
+    private static func image(from data: Data) -> Image? {
+        #if os(macOS)
+        NSImage(data: data).map(Image.init(nsImage:))
+        #else
+        UIImage(data: data).map(Image.init(uiImage:))
+        #endif
+    }
+}

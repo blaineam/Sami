@@ -76,6 +76,7 @@ struct TagEditorView: View {
         .sheet(isPresented: $showingWrite) {
             WriteOptionsSheet(batch: batch, settings: appState.settings)
         }
+        .task { await seedScreenshotFiles() }
         #else
         grid
             .toolbar { toolbarContent }
@@ -113,7 +114,15 @@ struct TagEditorView: View {
                         }
                 }
             }
+            .task { await seedScreenshotFiles() }
         #endif
+    }
+
+    /// App Store screenshots: the editor with files in it, from the media the
+    /// capture leaves in the container before launching.
+    private func seedScreenshotFiles() async {
+        guard SamiScreenshotMode.isActive, batch.items.isEmpty else { return }
+        await batch.add(SamiScreenshotMode.demoFiles)
     }
 
     // MARK: - Toolbar

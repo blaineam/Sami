@@ -28,6 +28,7 @@ struct TaskPreviewView: View {
 
     @State private var photoAssets: [MediaAsset] = []
     @State private var fileAssets: [FileAsset] = []
+    @State private var comparingFile: FileAsset?
     @State private var isScanning = true
     @State private var scanCount = 0
     @State private var thumbnails: [String: Image] = [:]
@@ -160,6 +161,9 @@ struct TaskPreviewView: View {
             AssetComparisonView(asset: asset, config: task.optimizationConfig)
         }
         #endif
+        .sheet(item: $comparingFile) { file in
+            FileComparisonView(asset: file, config: task.optimizationConfig)
+        }
         .sheet(isPresented: $editingTask) {
             TaskEditorView(task: task) { updatedTask in
                 appState.saveTask(updatedTask)
@@ -167,6 +171,16 @@ struct TaskPreviewView: View {
         }
         .task {
             await scanForAssets()
+            // App Store screenshots: the comparison scene wants the slider
+            // over a real asset, so open the first one the scan matched.
+            if SamiScreenshotMode.isActive, SamiScreenshotMode.scene == "compare" {
+                try? await Task.sleep(for: .seconds(1.5))
+                if let first = photoAssets.first {
+                    selectedAsset = first
+                } else {
+                    comparingFile = fileAssets.first { $0.resourceType != .video && $0.resourceType != .pdf }
+                }
+            }
         }
         #if os(iOS)
         .simultaneousGesture(
@@ -241,7 +255,10 @@ struct TaskPreviewView: View {
                             selectionMode: selectionMode
                         )
                         .onTapGesture {
-                            handleTap(id: file.url.path, openAction: nil)
+                            handleTap(id: file.url.path, openAction: {
+                                guard file.resourceType != .video, file.resourceType != .pdf else { return }
+                                comparingFile = file
+                            })
                         }
                     }
                 } else {

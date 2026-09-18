@@ -10,7 +10,8 @@ struct TaskEditorView: View {
     let onSave: (TaskDefinition) -> Void
 
     // MARK: - Step Navigation
-    @State private var currentStep: Int = 0
+    @State private var currentStep: Int = SamiScreenshotMode.isActive
+        && SamiScreenshotMode.scene == "automation" ? 4 : 0
     private let totalSteps = 5
 
     // MARK: - Expandable Sections
