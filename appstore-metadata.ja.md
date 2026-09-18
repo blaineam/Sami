@@ -5,7 +5,7 @@
      source-hashes: name=893917cdfb8f subtitle=d22bdc0212f1 description=ab439a00c408 keywords=28e900a1f55b promotional_text=e2ff637aa40e whats_new=9904a0bc4e6a -->
 
 ## name
-Sami - メディア最適化
+Sami メディア最適化
 
 ## subtitle
 写真・動画・PDFを圧縮

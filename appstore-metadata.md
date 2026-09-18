@@ -3,7 +3,7 @@
 <!-- Pulled from App Store Connect. Edit, then: rocket meta Sami -->
 
 ## name
-Sami - Media Optimizer
+Sami Media Optimizer
 
 ## subtitle
 Compress Photos, Videos & PDFs

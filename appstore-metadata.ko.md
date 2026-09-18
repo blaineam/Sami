@@ -5,7 +5,7 @@
      source-hashes: name=893917cdfb8f subtitle=d22bdc0212f1 description=ab439a00c408 keywords=28e900a1f55b promotional_text=e2ff637aa40e whats_new=9904a0bc4e6a -->
 
 ## name
-Sami - 미디어 최적화
+Sami 미디어 최적화
 
 ## subtitle
 사진, 동영상, PDF 압축
