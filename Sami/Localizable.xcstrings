@@ -10393,52 +10393,52 @@
     },
     "Files": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files"
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files"
+            "value": "Dateien"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files"
+            "value": "Archivos"
           }
         },
-        "ko": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files"
+            "value": "Fichiers"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files"
+            "value": "File"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
           }
         }
       }
@@ -22579,34 +22579,34 @@
     },
     "Show in Files": {
       "localizations": {
-        "zh-Hans": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Files 中显示"
+            "value": "In Dateien anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar en Archivos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher dans Fichiers"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra in File"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "Filesで表示"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In Files anzeigen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afficher dans Files"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar en Files"
           }
         },
         "ko": {
@@ -22618,13 +22618,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar em Files"
+            "value": "Mostrar em Arquivos"
           }
         },
-        "it": {
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra in Files"
+            "value": "在「文件」中显示"
           }
         }
       }
@@ -23729,34 +23729,34 @@
     },
     "This task requires the Sami app to run. Only Photos Library tasks can be run from Shortcuts.": {
       "localizations": {
-        "zh-Hans": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "此任务需要 Sami App 才能运行。只有“照片”图库任务才能通过 Shortcuts 运行。"
+            "value": "Diese Aufgabe benötigt die Sami-App. Über Kurzbefehle lassen sich nur Aufgaben der Fotomediathek ausführen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta tarea requiere la app Sami. Desde Atajos solo se pueden ejecutar tareas de la fototeca."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette tâche nécessite l'app Sami. Seules les tâches de photothèque peuvent être exécutées depuis Raccourcis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa attività richiede l'app Sami. Dai Comandi rapidi si possono eseguire solo attività su Foto."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "このタスクの実行にはSamiアプリが必要です。Shortcutsから実行できるのは写真ライブラリのタスクのみです。"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Für diese Aufgabe wird die App Sami benötigt. Nur Aufgaben für die Fotomediathek können über Shortcuts ausgeführt werden."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette tâche nécessite l'app Sami pour s'exécuter. Seules les tâches de photothèque peuvent être lancées depuis Shortcuts."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta tarea requiere la app Sami para ejecutarse. Desde Shortcuts solo se pueden ejecutar tareas de la fototeca."
           }
         },
         "ko": {
@@ -23768,13 +23768,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta tarefa exige o app Sami para ser executada. Apenas tarefas da Fototeca podem ser executadas pelo Shortcuts."
+            "value": "Esta tarefa exige o app Sami. Somente tarefas da Fototeca podem ser executadas pelo Atalhos."
           }
         },
-        "it": {
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questa attività richiede l'app Sami per essere eseguita. Da Shortcuts è possibile eseguire solo le attività della libreria Foto."
+            "value": "此任务需要运行 Sami 应用。只有“照片图库”任务才能从快捷指令运行。"
           }
         }
       }
