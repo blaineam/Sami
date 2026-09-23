@@ -122,7 +122,7 @@ struct TagEditorView: View {
     /// capture leaves in the container before launching.
     private func seedScreenshotFiles() async {
         guard SamiScreenshotMode.isActive, batch.items.isEmpty else { return }
-        await batch.add(SamiScreenshotMode.demoFiles)
+        await batch.add(SamiScreenshotMode.demoTagFiles)
     }
 
     // MARK: - Toolbar
@@ -273,7 +273,9 @@ struct TagEditorView: View {
         HStack(spacing: 8) {
             Image(systemName: group.isFilms ? "film" : "tv")
                 .foregroundStyle(.secondary)
-            Text(group.name)
+            // The films pile is keyed by an English constant; a series is
+            // named by its files and is shown as it is.
+            Text(group.isFilms ? String(localized: "Films") : group.name)
                 .font(.headline)
             Text("\(group.items.count)")
                 .font(.caption)

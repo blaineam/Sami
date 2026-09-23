@@ -12,6 +12,9 @@ final class NotificationService {
 
     /// Request notification permission from the user
     func requestPermission() async -> Bool {
+        // App Store screenshots: never ask. A consent dialog lands on top of
+        // whatever is being captured, and the capture cannot dismiss it.
+        guard !SamiScreenshotMode.isActive else { return false }
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             #if DEBUG
@@ -24,6 +27,15 @@ final class NotificationService {
             #endif
             return false
         }
+    }
+
+    /// One way out for every notification this service posts.
+    ///
+    /// Posting is what asks for permission the first time, so a capture that
+    /// never asks has to go through one place — see `requestPermission()`.
+    private static func deliver(_ request: UNNotificationRequest) async throws {
+        guard !SamiScreenshotMode.isActive else { return }
+        try await UNUserNotificationCenter.current().add(request)
     }
 
     /// Check current notification authorization status
@@ -53,7 +65,7 @@ final class NotificationService {
         )
 
         do {
-            try await UNUserNotificationCenter.current().add(request)
+            try await Self.deliver(request)
             #if DEBUG
             print("📬 Sent task completion notification")
             #endif
@@ -82,7 +94,7 @@ final class NotificationService {
         )
 
         do {
-            try await UNUserNotificationCenter.current().add(request)
+            try await Self.deliver(request)
             #if DEBUG
             print("📬 Sent task failure notification")
             #endif
@@ -107,7 +119,7 @@ final class NotificationService {
         )
 
         do {
-            try await UNUserNotificationCenter.current().add(request)
+            try await Self.deliver(request)
             #if DEBUG
             print("📬 Sent task paused notification")
             #endif
@@ -135,7 +147,7 @@ final class NotificationService {
         )
 
         do {
-            try await UNUserNotificationCenter.current().add(request)
+            try await Self.deliver(request)
             #if DEBUG
             print("📬 Sent background optimization notification")
             #endif
@@ -186,7 +198,7 @@ extension NotificationService: ShortcutOptimizationNotifying {
             content: content,
             trigger: nil // Deliver immediately
         )
-        try? await UNUserNotificationCenter.current().add(request)
+        try? await Self.deliver(request)
     }
 
     /// Fired when the continued-processing submission was refused and the
@@ -203,7 +215,7 @@ extension NotificationService: ShortcutOptimizationNotifying {
             content: content,
             trigger: nil
         )
-        try? await UNUserNotificationCenter.current().add(request)
+        try? await Self.deliver(request)
     }
 
     func notifyFailed(jobName: String, reason: String) async {
@@ -217,6 +229,6 @@ extension NotificationService: ShortcutOptimizationNotifying {
             content: content,
             trigger: nil
         )
-        try? await UNUserNotificationCenter.current().add(request)
+        try? await Self.deliver(request)
     }
 }

@@ -542,6 +542,18 @@ enum SamiScreenshotMode {
         return (found ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
+    /// Videos the capture leaves for the tag editor — films and episodes
+    /// that already carry a title and a poster — in a folder of their own so
+    /// the optimiser scenes keep working on photographs. Falls back to the
+    /// photographs when a capture did not provide any.
+    static var demoTagFiles: [URL] {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let folder = documents.appendingPathComponent("ScreenshotTagMedia", isDirectory: true)
+        let found = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        return found.isEmpty ? demoFiles : found.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
     /// The folder the capture fills, as a task source.
     ///
     /// A photo-library task would be the truer demonstration, but asking for
@@ -555,7 +567,16 @@ enum SamiScreenshotMode {
             .appendingPathComponent("ScreenshotMedia", isDirectory: true)
         let key = "screenshot-media"
         do {
+            #if os(macOS)
+            // A Mac resolves these with a security scope, and a bookmark made
+            // without one comes back unusable — the scan then finds nothing
+            // and says so, which looked like an empty folder.
+            let bookmark = try folder.bookmarkData(options: .withSecurityScope,
+                                                   includingResourceValuesForKeys: nil,
+                                                   relativeTo: nil)
+            #else
             let bookmark = try folder.bookmarkData()
+            #endif
             try FolderService.saveBookmarkToKeychain(bookmark, forKey: key)
             return .localFolder(bookmark: Data(key.utf8))
         } catch {
@@ -564,13 +585,13 @@ enum SamiScreenshotMode {
     }
 
     static func demoTaskDefinitions() -> [TaskDefinition] {
-        var t1 = TaskDefinition(name: "Holiday photos", sourceType: demoFolderSource())
+        var t1 = TaskDefinition(name: String(localized: "Holiday photos"), sourceType: demoFolderSource())
         t1.description = String(localized: "Recompress the big ones, keep them looking the same")
         t1.mediaTypeFilter.olderThan = .immediately
         t1.mediaTypeFilter.favoriteFilter = .all
-        var t2 = TaskDefinition(name: "Video Compression", sourceType: .photosLibrary)
+        var t2 = TaskDefinition(name: String(localized: "Video Compression"), sourceType: .photosLibrary)
         t2.description = String(localized: "Convert 4K clips to HEVC")
-        var t3 = TaskDefinition(name: "Screenshots & Exports", sourceType: .photosLibrary)
+        var t3 = TaskDefinition(name: String(localized: "Screenshots & Exports"), sourceType: .photosLibrary)
         t3.description = String(localized: "Shrink PNG screenshots and shared exports")
         return [t1, t2, t3]
     }

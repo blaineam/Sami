@@ -116,7 +116,7 @@ private struct RunHistoryRow: View {
                 }
 
                 if run.totalSavings > 0 {
-                    Text(run.formattedSavings + " saved")
+                    Text("\(run.formattedSavings) saved")
                         .font(.caption.bold())
                         .foregroundStyle(.green)
                 }

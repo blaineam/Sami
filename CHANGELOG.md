@@ -1,8 +1,23 @@
 # Changelog
 
-## Unreleased
+## v2.0.3
 
 ### Fixed
+- **More of the app is translated.** Age filters ("1 Month"), the space saved on a
+  finished task, the Films group in the tag editor, the TMDb-key and statistics
+  summaries in Settings, and the comparison's "Optimizing a copy…" / "Couldn't build a
+  preview" were drawn in English in every language.
+- The video summary in Settings read "HDR: )On" — a stray bracket inside the text.
+- **Folder tasks show their pictures.** The preview of a folder task drew a generic
+  icon for every file; photos now show a thumbnail read from the file.
+- **Readable in Light mode.** The task list's title and section headings, and the whole
+  task preview, were dark text on the dark ocean background.
+
+### Store
+- New App Store screenshots for iPhone, iPad and Mac in all nine languages, captured
+  with the app running in each language over sample media named in that language.
+  The capture rigs build that media per locale (`Tools/screenshot_media.py`), use
+  their own simulators, and the Mac rig captures every locale.
 - Apple's **Files** and **Shortcuts** apps are now called by their local names in
   every translation (文件 / Dateien / Fichiers…, 快捷指令 / Kurzbefehle /
   Raccourcis…). The translation tool had treated both as untranslatable brand

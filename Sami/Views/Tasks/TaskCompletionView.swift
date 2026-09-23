@@ -22,7 +22,7 @@ struct TaskCompletionView: View {
                             .font(.title2.bold())
 
                         if summary.totalSavings > 0 {
-                            Text(summary.formattedSavings + " saved")
+                            Text("\(summary.formattedSavings) saved")
                                 .font(.title.bold())
                                 .foregroundStyle(.green)
                         }

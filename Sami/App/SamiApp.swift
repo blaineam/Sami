@@ -291,6 +291,21 @@ final class SamiAppDelegate: NSObject, NSApplicationDelegate {
 
     /// Documents opened in Sami — from the Finder, from another application,
     /// or as the launch that started it.
+    /// App Store screenshots: one window, one size, centred.
+    ///
+    /// The Mac frame the shots are set into is a fixed 2080×1400 raw window
+    /// (2× of 1040×700), so the window is put at that size rather than
+    /// wherever it happened to be left. Nothing else about the app changes;
+    /// this only runs under the gated screenshot flag.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard SamiScreenshotMode.isActive else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard let window = NSApplication.shared.windows.first(where: \.isVisible) else { return }
+            window.setContentSize(NSSize(width: 1040, height: 700))
+            window.center()
+        }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         // Handed over one at a time because that is what the receiver batches;
         // AppKit may deliver a single open as several calls.

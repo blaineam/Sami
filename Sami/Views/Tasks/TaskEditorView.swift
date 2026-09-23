@@ -434,7 +434,7 @@ struct TaskEditorView: View {
                             Spacer()
                             Picker(selection: $olderThan) {
                                 ForEach(TimeWindow.allCases) { window in
-                                    Text(window.rawValue).tag(window)
+                                    Text(window.localizedName).tag(window)
                                 }
                             } label: {
                                 EmptyView()

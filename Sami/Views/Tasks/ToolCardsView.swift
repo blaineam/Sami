@@ -44,9 +44,11 @@ struct ToolCardsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // Drawn on the ocean, which is dark in either appearance; the
+            // secondary colour of Light mode was dark grey on navy.
             Text("Tools")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.7))
 
             LazyVGrid(columns: columns, spacing: Self.spacing) {
                 ForEach(tools) { tool in

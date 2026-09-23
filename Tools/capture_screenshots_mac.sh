@@ -46,7 +46,7 @@
 #   host app, which is exactly the kind of prompt this rig must never raise.
 #   Screenshot mode holds no state, so nothing is lost.
 #
-# BUILD RULES (owner's): /Applications/Xcode.app (26.6 — the beta toolchain
+# BUILD RULES (owner's): /Applications/Xcode.app (the release Xcode — a beta toolchain
 #   xcode-select points at yields an Sami.app with NO executable), Release,
 #   -destination generic/platform=macOS, DerivedData under /tmp, no -sdk, no
 #   -allowProvisioningUpdates (the Mac Team profile is already local), normal
@@ -94,17 +94,10 @@ OUT="screenshots/mac"
 MONKR="docs/appstore-screenshots/Sami-mac.monkr"
 ALL_SCENES=(tasks preview compare convert tags automation)
 
-# The pictures every scene works on, built here and copied into the throwaway
-# container — the same sample photographs the iPhone and iPad legs use, and
+# The pictures every scene works on are built per locale by
+# Tools/screenshot_media.py — the same sample photographs and tagged videos
+# the iPhone and iPad legs use, named in the language being captured, and for
 # the same reason: what a shot shows is Sami's own work on real files.
-SEED_SOURCES=(
-  "../../Ari/Ari/Ari/Showcase/showcase-beach_rock.jpg:Cove at low tide:6000"
-  "../../Ari/Ari/Ari/Showcase/showcase-beach_sunset.jpg:Sunset over the point:6000"
-  "../../Ari/Ari/Ari/Showcase/showcase-grand_canyon.jpg:Canyon rim:6000"
-  "../../Ari/Ari/Ari/Showcase/showcase-earthrise.jpg:Earthrise:6000"
-  "../../Ari/Ari/Ari/Showcase/showcase-grand_canyon.jpg:Canyon rim, wider:5200"
-  "../../Ari/Ari/Ari/Showcase/showcase-beach_sunset.jpg:The point again:5200"
-)
 SETTLE="${SAMI_MAC_SETTLE:-8}"
 WINDOW_WAIT="${SAMI_MAC_WINDOW_WAIT:-30}"
 
@@ -442,19 +435,11 @@ precheck_display() {  # the owner may lock the screen mid-run
   case "$st" in *"locked=1"*|*"asleep=1"*) kill_app; fail "display locked/asleep mid-run ($st) — aborting" ;; esac
 }
 
-# Builds the sample photographs once, into the work directory.
-build_seeds() {
-  local dir="$WORK/seeds"
-  rm -rf "$dir"; mkdir -p "$dir"
-  local made=0 entry src rest name width
-  for entry in "${SEED_SOURCES[@]}"; do
-    src="${entry%%:*}"; rest="${entry#*:}"
-    name="${rest%%:*}"; width="${rest##*:}"
-    [[ -f "$src" ]] || { info "! seed missing: $src"; continue; }
-    sips -s format jpeg -s formatOptions best --resampleWidth "$width" \
-      "$src" --out "$dir/$name.jpg" >/dev/null 2>&1 && made=$((made+1))
-  done
-  info "built $made sample photograph(s)"
+# Builds one locale's sample photographs and tagged videos into the work
+# directory.
+build_seeds() {  # locale
+  python3 Tools/screenshot_media.py "$1" "$WORK/seeds/photos" "$WORK/seeds/tags" \
+    || fail "could not build the $1 sample media"
 }
 
 # Where the app will actually look.
@@ -464,17 +449,26 @@ build_seeds() {
 # container. Seeding under $SHOTS_HOME put the pictures somewhere the app
 # never looks, and every scene that reads them showed an empty folder.
 SEEDED_DOCUMENTS="$HOME/Library/Containers/$BUNDLE_ID/Data/Documents/ScreenshotMedia"
+SEEDED_TAGS="$HOME/Library/Containers/$BUNDLE_ID/Data/Documents/ScreenshotTagMedia"
 
+# Replaced wholesale on every launch, so a scene never sees another locale's
+# files (or what the convert scene wrote next to them).
 seed_container() {
-  mkdir -p "$SEEDED_DOCUMENTS"
-  cp "$WORK/seeds"/*.jpg "$SEEDED_DOCUMENTS/" 2>/dev/null || true
+  rm -rf "$SEEDED_DOCUMENTS" "$SEEDED_TAGS"
+  mkdir -p "$SEEDED_DOCUMENTS" "$SEEDED_TAGS"
+  cp "$WORK/seeds/photos"/* "$SEEDED_DOCUMENTS/"
+  cp "$WORK/seeds/tags"/* "$SEEDED_TAGS/"
 }
 
 # The owner's own container is borrowed, so it is handed back.
 unseed_container() {
   [[ "$SEEDED_DOCUMENTS" == *"/ScreenshotMedia" ]] && rm -rf "$SEEDED_DOCUMENTS"
+  [[ "$SEEDED_TAGS" == *"/ScreenshotTagMedia" ]] && rm -rf "$SEEDED_TAGS"
+  return 0
 }
-trap 'unseed_container' EXIT
+# One EXIT trap for both: a second `trap … EXIT` replaces the first, which
+# had left a launched app running after a failed run. The status is kept.
+trap 'rc=$?; kill_app; unseed_container; exit $rc' EXIT
 
 launch_scene() {  # locale scene [locale-args…]
   local locale="$1" scene="$2"; shift 2
@@ -540,7 +534,7 @@ activate_app() {  # locale scene — make the launched instance key right before
   open -a "$APP" 2>/dev/null || true
   sleep 1
   local extra
-  for extra in $(pgrep -f "^$APP/Contents/MacOS/Ari" || true); do
+  for extra in $(pgrep -f "^$APP/Contents/MacOS/Sami" || true); do
     [[ "$extra" == "$PID" ]] || { kill -TERM "$extra" 2>/dev/null || true; }
   done
   check_sentinel "$1" "$2"
@@ -568,9 +562,9 @@ if [[ -z "$ONLY_SCENES" && -z "$ONLY_LOCALES" ]]; then
 fi
 mkdir -p "$OUT"
 
-build_seeds
 DONE=0
 for L in "${LOCALES[@]}"; do
+  build_seeds "$L"
   LARGS=()
   [[ "$L" != "en-US" ]] && read -r -a LARGS <<< "$(cap_locale_args "$L")"
   log "$L → $(dirname "$(out_for "$L" "${SCENES[0]}")")"

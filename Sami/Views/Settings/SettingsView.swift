@@ -64,7 +64,7 @@ struct SettingsView: View {
                         title: "Time Window",
                         icon: "calendar",
                         isExpanded: $isTimeWindowExpanded,
-                        summary: appState.settings.timeWindow.rawValue
+                        summary: appState.settings.timeWindow.localizedName
                     ) {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Only media older than this will be considered for optimization.")
@@ -77,7 +77,7 @@ struct SettingsView: View {
                                 set: { appState.settings.timeWindow = $0; saveSettings() }
                             )) {
                                 ForEach(TimeWindow.allCases) { window in
-                                    Text(window.rawValue).tag(window)
+                                    Text(window.localizedName).tag(window)
                                 }
                             }
                             .pickerStyle(.menu)
@@ -221,7 +221,7 @@ struct SettingsView: View {
                         title: "Video Compression",
                         icon: "video",
                         isExpanded: $isVideoCompressionExpanded,
-                        summary: String(localized: "Max: \(appState.settings.maxVideoResolution.rawValue), HDR: \(appState.settings.preserveVideoHDR ? ")On" : "Off")"
+                        summary: String(localized: "Max: \(appState.settings.maxVideoResolution.rawValue), HDR: \(appState.settings.preserveVideoHDR ? String(localized: "On") : String(localized: "Off"))"
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Configure how videos are transcoded. Videos will be converted to HEVC for better compression.")
@@ -631,7 +631,7 @@ struct SettingsView: View {
                         title: "Tagging",
                         icon: "tag",
                         isExpanded: $isTaggingExpanded,
-                        summary: apiKeyStored ? "TMDb key saved" : String(localized: "No key")
+                        summary: apiKeyStored ? String(localized: "TMDb key saved") : String(localized: "No key")
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Edit Tags can look up titles, episode numbers and artwork from The Movie Database. That needs an API key, which is free and yours — Sami does not ship one.")
@@ -691,7 +691,7 @@ struct SettingsView: View {
                             title: "Statistics",
                             icon: "chart.bar",
                             isExpanded: $isStatisticsExpanded,
-                            summary: "\(stats.totalOptimized) items optimized"
+                            summary: String(localized: "\(stats.totalOptimized) items optimized")
                         ) {
                             VStack(alignment: .leading, spacing: 12) {
                                 StatRow(label: String(localized: "Total Optimized"), value: "\(stats.totalOptimized) items")

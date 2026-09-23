@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import Photos
+import ImageIO
 
 /// Items that were previewed for a task run. Passed to the executor so it runs on exactly
 /// what the user saw — no silent re-scans that pull in newly-matched media.
@@ -32,6 +33,12 @@ struct TaskPreviewView: View {
     @State private var isScanning = true
     @State private var scanCount = 0
     @State private var thumbnails: [String: Image] = [:]
+    /// Pictures of the files in a folder task, keyed by path. A folder has no
+    /// Photos thumbnail to ask for, so these are read from the files.
+    @State private var fileThumbnails: [String: Image] = [:]
+    /// The task's folder, resolved by the scan and kept so the thumbnails can
+    /// reach inside it after the scan has let go of it.
+    @State private var scannedFolder: URL?
     @State private var selectedAsset: MediaAsset?
     @State private var editingTask = false
     @State private var estimatedSavings: (percentage: Double, bytes: Int64)?
@@ -118,10 +125,15 @@ struct TaskPreviewView: View {
 
                 bottomBar
             }
+            // The ocean behind this screen is dark in either appearance, so
+            // its text is drawn for a dark background. In Light mode it came
+            // out black on navy and could hardly be read.
+            .environment(\.colorScheme, .dark)
         }
         .navigationTitle(task.name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         #endif
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -186,11 +198,12 @@ struct TaskPreviewView: View {
                     let pictures = fileAssets.filter {
                         $0.resourceType != .video && $0.resourceType != .pdf
                     }
-                    // Something with colour in it. Earthrise is the tallest
-                    // of the samples and nearly all of it is black sky, which
-                    // fills the sheet and shows nothing.
-                    comparingFile = pictures.first { !$0.fileName.hasPrefix("Earthrise") }
-                        ?? pictures.first
+                    // The largest picture: the one with the most to save,
+                    // and never Earthrise, the smallest of the samples and
+                    // nearly all black sky. Chosen by size rather than by
+                    // name, because the capture names the samples in each
+                    // listing's language.
+                    comparingFile = pictures.max { $0.fileSize < $1.fileSize }
                 }
             }
         }
@@ -263,9 +276,13 @@ struct TaskPreviewView: View {
                     ForEach(fileAssets) { file in
                         FilePreviewCell(
                             asset: file,
+                            thumbnail: fileThumbnails[file.url.path],
                             isSelected: selectedIDs.contains(file.url.path),
                             selectionMode: selectionMode
                         )
+                        .task {
+                            await loadThumbnail(for: file)
+                        }
                         .onTapGesture {
                             handleTap(id: file.url.path, openAction: {
                                 guard file.resourceType != .video, file.resourceType != .pdf else { return }
@@ -340,7 +357,7 @@ struct TaskPreviewView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {
-                    Text(task.mediaTypeFilter.olderThan.rawValue)
+                    Text(task.mediaTypeFilter.olderThan.localizedName)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -491,6 +508,7 @@ struct TaskPreviewView: View {
             }
 
             await MainActor.run {
+                scannedFolder = url
                 fileAssets = filtered
                 estimatedSavings = calculateFileSavings(for: filtered)
                 isScanning = false
@@ -573,6 +591,31 @@ struct TaskPreviewView: View {
                 thumbnails[asset.id] = Image(nsImage: platformImage)
                 #endif
             }
+        }
+    }
+
+    /// A picture of an image file in a folder task, read from the file itself.
+    ///
+    /// Only still images: a video or a PDF keeps its symbol, which says what
+    /// it is at a glance.
+    private func loadThumbnail(for file: FileAsset) async {
+        let key = file.url.path
+        guard file.resourceType.isImage, fileThumbnails[key] == nil else { return }
+        let folder = scannedFolder
+        let url = file.url
+        let image = await Task.detached(priority: .utility) { () -> CGImage? in
+            let scoped = folder?.startAccessingSecurityScopedResource() ?? false
+            defer { if scoped { folder?.stopAccessingSecurityScopedResource() } }
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 400
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
+        if let image {
+            fileThumbnails[key] = Image(decorative: image, scale: 1)
         }
     }
 
@@ -677,27 +720,36 @@ private struct PreviewAssetCell: View {
 
 private struct FilePreviewCell: View {
     let asset: FileAsset
+    let thumbnail: Image?
     let isSelected: Bool
     let selectionMode: Bool
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottomLeading) {
-                Rectangle()
-                    .fill(.quaternary)
-                    .frame(width: geo.size.width, height: geo.size.width)
-                    .overlay {
-                        VStack(spacing: 4) {
-                            Image(systemName: asset.resourceType.icon)
-                                .font(.system(size: 28))
-                                .foregroundStyle(.secondary)
-                            Text(asset.fileName)
-                                .font(.caption2)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 4)
+                if let thumbnail {
+                    thumbnail
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: geo.size.width, height: geo.size.width)
+                        .clipped()
+                } else {
+                    Rectangle()
+                        .fill(.quaternary)
+                        .frame(width: geo.size.width, height: geo.size.width)
+                        .overlay {
+                            VStack(spacing: 4) {
+                                Image(systemName: asset.resourceType.icon)
+                                    .font(.system(size: 28))
+                                    .foregroundStyle(.secondary)
+                                Text(asset.fileName)
+                                    .font(.caption2)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 4)
+                            }
                         }
-                    }
+                }
 
                 Text(asset.formattedFileSize)
                     .font(.system(size: 9, weight: .medium))

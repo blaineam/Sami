@@ -213,6 +213,21 @@ enum TimeWindow: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// The name shown on screen. The raw value is what a stored task decodes
+    /// from, so it stays English; drawn as-is it put "1 Month" into every
+    /// translation.
+    var localizedName: String {
+        switch self {
+        case .immediately: return String(localized: "No Minimum")
+        case .oneWeek: return String(localized: "1 Week")
+        case .twoWeeks: return String(localized: "2 Weeks")
+        case .oneMonth: return String(localized: "1 Month")
+        case .threeMonths: return String(localized: "3 Months")
+        case .sixMonths: return String(localized: "6 Months")
+        case .oneYear: return String(localized: "1 Year")
+        }
+    }
+
     /// True when no age restriction applies — optimize everything regardless of modification date.
     nonisolated var isImmediate: Bool {
         self == .immediately

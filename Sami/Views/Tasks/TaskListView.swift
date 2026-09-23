@@ -55,9 +55,14 @@ struct TaskListView: View {
             .navigationTitle("Sami")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            // The bar is transparent over the ocean, so its title is drawn
+            // for a dark background whatever the system appearance.
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarBackground(.clear, for: .navigationBar)
             .containerBackground(.clear, for: .navigation)
+            #else
+            .toolbarColorScheme(.dark, for: .windowToolbar)
             #endif
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -139,6 +144,16 @@ struct TaskListView: View {
                     TagEditorView()
                         .environment(appState)
                 }
+            }
+            #else
+            // The Mac opens the tag editor in a window of its own, which a
+            // screenshot cannot hold: a capture is the app's windows cropped
+            // to the largest, so a separate window is cut at the main one's
+            // edges. Only the screenshot scene raises this.
+            .sheet(isPresented: $showingMetadata) {
+                TagEditorView()
+                    .environment(appState)
+                    .frame(width: 940, height: 600)
             }
             #endif
             .sheet(isPresented: $showingLivePhotos) {
@@ -461,9 +476,10 @@ struct TaskListView: View {
                         .padding(.bottom, 8)
 
                     HStack {
+                        // On the ocean, dark in either appearance.
                         Text("Tasks")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.7))
                         Spacer()
                     }
 
@@ -509,7 +525,7 @@ struct TaskListView: View {
                         HStack {
                             Text("Shortcut History")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.white.opacity(0.7))
                             Spacer()
                             Button("Clear") {
                                 clearShortcutHistory(historyJobs)
@@ -1574,7 +1590,7 @@ struct ShortcutHistoryRowView: View {
 
             // Output destination / failure reason (bug 3d: the job detail
             // must say where the files went).
-            if let detail = activity?.detail ?? job.lastRunSummary.map({ $0.formattedSavings + " saved" }) {
+            if let detail = activity?.detail ?? job.lastRunSummary.map({ String(localized: "\($0.formattedSavings) saved") }) {
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(failed ? .red : .secondary)
@@ -1877,7 +1893,7 @@ struct TaskRowView: View {
             }
 
             Label(
-                task.mediaTypeFilter.olderThan.isImmediate ? String(localized: "Any age") : task.mediaTypeFilter.olderThan.rawValue,
+                task.mediaTypeFilter.olderThan.isImmediate ? String(localized: "Any age") : task.mediaTypeFilter.olderThan.localizedName,
                 systemImage: "calendar"
             )
                 .font(.caption2)
@@ -1911,7 +1927,7 @@ struct TaskRowView: View {
 
             Spacer()
 
-            Text(summary.formattedSavings + " saved")
+            Text("\(summary.formattedSavings) saved")
                 .font(.caption.bold())
                 .foregroundStyle(.green)
         }
