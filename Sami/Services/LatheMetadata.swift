@@ -57,8 +57,11 @@ enum LatheMetadata {
 
     // MARK: - The key
 
-    private static let keychainService = "com.blainemiller.Sami.tmdb"
-    private static let keychainAccount = "api-key"
+    // `nonisolated` throughout this section: the target defaults to the main
+    // actor, and `apiKey` is read from the pool by the `@concurrent` lookups
+    // below. Constants and a lock-guarded cache need no actor.
+    private nonisolated static let keychainService = "com.blainemiller.Sami.tmdb"
+    private nonisolated static let keychainAccount = "api-key"
 
     /// The user's TMDb key, or nil if they have not given one.
     /// The key as last read or written, so the keychain is asked once.
@@ -68,9 +71,9 @@ enum LatheMetadata {
     /// main thread every time a tag editor redrew, and the system logged a
     /// warning for each one. The keychain is still the store; this only
     /// remembers the answer. `.some(nil)` means "looked, and there is none".
-    private static let keyCache = KeyCache()
+    private nonisolated static let keyCache = KeyCache()
 
-    private final class KeyCache: @unchecked Sendable {
+    private nonisolated final class KeyCache: @unchecked Sendable {
         private let lock = NSLock()
         private var value: String?? = .none
         func get(_ load: () -> String?) -> String? {

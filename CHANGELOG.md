@@ -15,6 +15,8 @@
 
 ### Under the hood
 - Lathe 1.2.0 (from 1.1.0), and the project now requires at least 1.2.0.
+- The TMDb key's keychain constants and cache are no longer tied to the main actor,
+  which they were reached from outside of (eight concurrency warnings).
 
 ## v2.0.3
 
