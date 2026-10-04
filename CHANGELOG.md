@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.1.0
 
 ### Added
 - **Browse Backups.** A new screen (in the menu, and in the Deletion Queue) shows any

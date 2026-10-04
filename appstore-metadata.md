@@ -95,9 +95,15 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-AVIF files Sami makes now open everywhere. A picture with an odd width or height used to become an AVIF that some web browsers showed a pixel too large, or couldn't open at all. Sami now writes it so every browser can.
+Back up to your NAS, then free up space. A Photos task can now copy every original — the photo, its RAW, a Live Photo's video and your edits — to any folder or network share, check each copy against the original, and only then replace it with the smaller version. If the backup can't be reached, nothing changes.
 
-The folder you choose for downloads now stays the same from one launch to the next.
+Browse Backups shows a backup as a grid of pictures. Put any original back in Photos with its date, place and albums.
+
+Live Photos can now be compressed and stay Live Photos, or be reduced to just the photo.
+
+Compressed copies stay in the same albums, and scheduled tasks now run on their own, even while Sami is closed.
+
+AVIF files Sami makes now open in every browser, and the download folder you choose stays the same from one launch to the next.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
