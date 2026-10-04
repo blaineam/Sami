@@ -133,6 +133,21 @@ struct ImageFormatTests {
         #expect(identifiedType(of: output.data) == "public.avif")
     }
 
+    @Test("AVIF is written at even dimensions, so every browser can open it")
+    func avifEvenDimensions() async throws {
+        // ImageIO alone writes an odd-sized AVIF that libavif (Chrome, Firefox)
+        // decodes a pixel too large or refuses as an invalid grid. Sami goes
+        // through Lathe, which crops the last column and row instead.
+        guard OutputFormat.avif.isAvailable else { return }
+        let output = try await ImageOptimizer().optimize(
+            data: try sampleImage(width: 601, height: 401), sourceType: .jpeg, settings: settings(.avif))
+        let source = try #require(CGImageSourceCreateWithData(output.data as CFData, nil))
+        let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        #expect(properties[kCGImagePropertyPixelWidth] as? Int == 600)
+        #expect(properties[kCGImagePropertyPixelHeight] as? Int == 400)
+        #expect(identifiedType(of: output.data) == "public.avif")
+    }
+
     @Test("a PNG with alpha stays a PNG whatever format is chosen")
     func alphaKeepsPNG() async throws {
         let out = NSMutableData()

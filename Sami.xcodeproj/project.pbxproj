@@ -751,7 +751,7 @@
 			repositoryURL = "https://github.com/blaineam/Lathe.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.0;
+				minimumVersion = 1.2.0;
 			};
 		};
 		A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */ = {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **AVIF opens everywhere.** An AVIF Sami wrote from an odd-sized picture opened only on
+  Apple devices: Chrome and Firefox showed it a pixel too large, or refused it outright.
+  AVIF now goes through Lathe's encoder, which writes even dimensions by cropping the
+  last column or row (a rotated photo is turned upright first) and keeps the metadata.
+
+### Under the hood
+- Lathe 1.2.0 (from 1.1.0), and the project now requires at least 1.2.0.
+
 ## v2.0.3
 
 ### Fixed

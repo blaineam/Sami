@@ -204,11 +204,35 @@ actor ImageOptimizer {
             return Output(
                 data: try await LatheWebP.encode(data: data, quality: quality),
                 format: .webp)
-        case .jpeg, .avif:
+        case .jpeg:
             return Output(
                 data: try reencode(data: data, as: format, quality: quality),
                 format: format)
+        case .avif:
+            return Output(data: try encodeAVIF(data: data, quality: quality), format: format)
         }
+    }
+
+    /// AVIF through Lathe's encoder rather than a bare ImageIO call.
+    ///
+    /// ImageIO writes odd-sized AVIF that only Apple's decoder reads — libavif,
+    /// the decoder in Chrome and Firefox, shows it a pixel too large or refuses
+    /// it outright. Lathe crops the last column or row of the picture as shown
+    /// (baking a rotated photo upright first) and keeps the metadata, so a file
+    /// Sami writes opens wherever it is sent. Its visual comparison knows about
+    /// the crop, so the quality search is not charged for it.
+    private func encodeAVIF(data: Data, quality: Double) throws -> Data {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami-avif-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source")
+        let destination = directory.appendingPathComponent("out.avif")
+        try data.write(to: source)
+        try ImageEncoder().encode(ImageEncodeRequest(
+            source: source, destination: destination, format: .avif,
+            quality: .quality(quality), metadata: .preserveAll))
+        return try Data(contentsOf: destination)
     }
 
     /// An ImageIO re-encode into a named type, preserving what metadata the
