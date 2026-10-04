@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Under the hood
+- Lathe 1.2.1 (from 1.2.0), and the project now requires at least 1.2.1. Its AV1
+  encoder library is rebuilt so that linking it no longer warns that one of its objects
+  was built for macOS 27; the encoder itself is unchanged.
+
 ## v2.0.4
 
 ### Fixed
