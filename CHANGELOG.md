@@ -7,6 +7,11 @@
   Apple devices: Chrome and Firefox showed it a pixel too large, or refused it outright.
   AVIF now goes through Lathe's encoder, which writes even dimensions by cropping the
   last column or row (a rotated photo is turned upright first) and keeps the metadata.
+- **The shared download folder keeps one name.** On the Mac, a folder chosen for the
+  Lathe downloader was announced as the open panel spelled it, then as its real path
+  after the next launch (`/private/var` for `/var`, a symlink's target for the link).
+  It is now announced as its real path from the moment it is chosen, so the downloader
+  is given the same path every launch.
 
 ### Under the hood
 - Lathe 1.2.0 (from 1.1.0), and the project now requires at least 1.2.0.

@@ -27,6 +27,18 @@ struct SharedDownloadFolderTests {
         return (service, target, root)
     }
 
+    /// The folder's real path, symlinks resolved.
+    ///
+    /// The temporary directory is spelled `/var/folders/…`, but `/var` is a
+    /// symlink to `/private/var`, and a resolved bookmark reports the latter.
+    /// The service announces the resolved form — the one every later launch
+    /// sees — so that is what the tests expect. Left on the symlinked spelling
+    /// on purpose: it is the case that once let `choose` and `restore`
+    /// announce different paths for the same folder.
+    private func real(_ url: URL) throws -> String {
+        try #require(url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
+    }
+
     @Test("nothing is shared until a folder is chosen")
     func startsEmpty() {
         let (service, _, root) = makeFolder()
@@ -43,11 +55,12 @@ struct SharedDownloadFolderTests {
         defer { service.clear(); try? FileManager.default.removeItem(at: root) }
 
         try service.choose(target)
+        let expected = try real(target)
 
-        #expect(service.url == target)
+        #expect(service.url?.path == expected)
         // The plain path, which is the only thing the other side can use — a
         // bookmark would be bytes it could not resolve.
-        #expect(service.announced?.path == target.path)
+        #expect(service.announced?.path == expected)
         #expect(service.announced?.chosenBy == "Sami")
         #expect(service.problem == nil)
     }
@@ -66,7 +79,8 @@ struct SharedDownloadFolderTests {
         let data = try Data(contentsOf: root.appendingPathComponent(SharedFolder.fileName))
         let read = try decoder.decode(SharedFolder.self, from: data)
 
-        #expect(read.url == URL(fileURLWithPath: target.path, isDirectory: true))
+        let expected = try real(target)
+        #expect(read.url == URL(fileURLWithPath: expected, isDirectory: true))
     }
 
     @Test("choosing again replaces the announcement rather than adding one")
@@ -79,8 +93,9 @@ struct SharedDownloadFolderTests {
         try service.choose(target)
         try service.choose(second)
 
-        #expect(service.url == second)
-        #expect(service.announced?.path == second.path)
+        let expected = try real(second)
+        #expect(service.url?.path == expected)
+        #expect(service.announced?.path == expected)
     }
 
     @Test("a file is not a folder")
@@ -124,6 +139,7 @@ struct SharedDownloadFolderTests {
 
         let first = SharedDownloadFolder(bookmarkKey: key, publicationURL: { publication })
         try first.choose(target)
+        let announcedAtChoosing = try #require(first.announced?.path)
 
         // The announcement is removed behind the service's back, standing in
         // for a container reset between launches. The bookmark is still good,
@@ -134,8 +150,11 @@ struct SharedDownloadFolderTests {
         next.restore()
         defer { next.clear() }
 
-        #expect(next.url?.path == target.path)
-        #expect(next.announced?.path == target.path)
+        let expected = try real(target)
+        #expect(next.url?.path == expected)
+        // The same path the downloader was given when the folder was chosen,
+        // not merely the same folder spelled differently: it compares strings.
+        #expect(next.announced?.path == announcedAtChoosing)
         #expect(next.problem == nil)
     }
 

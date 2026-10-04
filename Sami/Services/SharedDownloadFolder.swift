@@ -89,11 +89,19 @@ final class SharedDownloadFolder {
     /// The bookmark is made first. If that fails there is nothing worth
     /// announcing — the downloader would write into a folder Sami could not
     /// read on the next launch, which is worse than no arrangement at all.
+    ///
+    /// The folder is adopted as its bookmark resolves, not as the panel spelled
+    /// it. Resolution yields the real path — `/private/var` rather than `/var`,
+    /// the target of a symlinked folder rather than the link — and that is what
+    /// every later launch will see. Announcing the panel's spelling now and the
+    /// resolved one after a relaunch would hand the downloader two different
+    /// paths for one folder.
     func choose(_ folder: URL) throws {
         try FolderService.saveBookmark(for: folder, key: bookmarkKey)
-        adopt(folder)
+        let resolved = (try? FolderService.restoreBookmark(for: bookmarkKey)) ?? folder
+        adopt(resolved)
         do {
-            try announce(folder)
+            try announce(resolved)
             problem = nil
         } catch {
             problem = error.localizedDescription
