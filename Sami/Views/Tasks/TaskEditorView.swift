@@ -114,6 +114,8 @@ struct TaskEditorView: View {
     @State private var backupFolderURL: URL?
     @State private var showingNoBackupWarning = false
     @State private var showingBackupPicker = false
+    @State private var deleteVerifiedOriginals = false
+    @State private var livePhotoHandling: LivePhotoHandling = .skip
 
     // Folder selection
     @State private var showingFolderPicker = false
@@ -180,6 +182,8 @@ struct TaskEditorView: View {
             _pdfImageQuality = State(initialValue: config.pdfImageQuality)
             _createBackup = State(initialValue: config.createBackup)
             _backupFolderBookmark = State(initialValue: config.backupFolderBookmark)
+            _deleteVerifiedOriginals = State(initialValue: config.deleteVerifiedOriginals)
+            _livePhotoHandling = State(initialValue: config.livePhotoHandling)
 
             if let automation = task.automationRules {
                 _isAutomated = State(initialValue: automation.isAutomated)
@@ -242,13 +246,19 @@ struct TaskEditorView: View {
                 }
             }
             #endif
-            .alert("No Backup Directory", isPresented: $showingNoBackupWarning) {
-                Button("Save Anyway", role: .destructive) {
-                    performSave()
+            .alert("Choose a Backup Location", isPresented: $showingNoBackupWarning) {
+                Button("Choose Location") {
+                    createBackup = true
+                    selectBackupFolder()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("You haven't set a backup directory. You won't be able to undo optimizations. Are you sure you want to continue?")
+                // A task that backs up refuses to run without its backup, so
+                // saving one with nowhere to put it would save a task that
+                // never runs.
+                Text(livePhotoHandling == .stillOnly && !createBackup
+                     ? String(localized: "Keeping only the still of a Live Photo needs a backup, so the motion isn't lost. Choose where the backup goes.")
+                     : String(localized: "Create Backup is on, but no location is chosen. Choose one, or turn Create Backup off."))
             }
             .onAppear {
                 // Resolve the per-task bookmark into a display URL when opening an
@@ -401,8 +411,27 @@ struct TaskEditorView: View {
 
                             // Photo filters in horizontal layout
                             HStack(spacing: 12) {
-                                advancedToggle("Exclude Live Photos", isOn: $excludeLivePhotos)
+                                if case .photosLibrary = sourceType {
+                                    // Live Photos are governed by the picker below.
+                                } else {
+                                    advancedToggle("Exclude Live Photos", isOn: $excludeLivePhotos)
+                                }
                                 advancedToggle("Include Screenshots", isOn: $includeScreenshots)
+                            }
+
+                            if case .photosLibrary = sourceType {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Picker("Live Photos", selection: $livePhotoHandling) {
+                                        ForEach(LivePhotoHandling.allCases) { handling in
+                                            Text(handling.title).tag(handling)
+                                        }
+                                    }
+                                    .font(.subheadline)
+                                    Text(livePhotoHandling.explanation)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
                         .padding(.vertical, 8)
@@ -760,6 +789,13 @@ struct TaskEditorView: View {
                     }
 
                     if createBackup {
+                        Text("Every original is copied to the backup location and read back to check it before anything changes. If the location can't be reached, or a copy doesn't match, the original is left as it is. Browse Backups, in the menu, puts any original back.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if createBackup {
                         Divider()
 
                         Button {
@@ -782,6 +818,21 @@ struct TaskEditorView: View {
                                 Spacer()
                                 Image(systemName: "folder.badge.gearshape")
                                     .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if case .photosLibrary = sourceType {
+                            Divider()
+
+                            Toggle(isOn: $deleteVerifiedOriginals) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Delete Originals After Backup")
+                                        .font(.subheadline.weight(.medium))
+                                    Text("Replaced originals stay in your library — and your iCloud storage — until they are deleted. With this on, Sami deletes the ones whose backup was verified at the end of each run. Your device asks first every time, and keeps them in Recently Deleted for 30 days. When a run finishes with Sami closed, you're notified instead.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
                     }
@@ -808,6 +859,18 @@ struct TaskEditorView: View {
 
                             Toggle("Only When Charging", isOn: $runWhenCharging)
                             Toggle("Only on Wi-Fi", isOn: $runOnWiFi)
+
+                            #if os(iOS)
+                            Text("Scheduled tasks run whenever Sami is open, and — with Run Scheduled Tasks in the Background on in Settings — while it's closed, when your iPhone is idle. Photos are done in the background; videos and Live Photos wait until Sami is next open.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            #else
+                            Text("Scheduled tasks run while Sami is running. To keep them running with the window closed, turn on background presence in Settings › Menu Bar & Background.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            #endif
                         }
                     }
                     .padding(.vertical, 8)
@@ -1299,10 +1362,15 @@ struct TaskEditorView: View {
     }
 
     private func attemptSave() {
-        // Warn only when the user ticked backup but no folder is staged yet.
-        if createBackup && backupFolderBookmark == nil {
+        let isPhotos: Bool = {
+            if case .photosLibrary = sourceType { return true }
+            return false
+        }()
+        let needsBackup = createBackup || (isPhotos && livePhotoHandling == .stillOnly)
+        if needsBackup && backupFolderBookmark == nil {
             showingNoBackupWarning = true
         } else {
+            if isPhotos && livePhotoHandling == .stillOnly { createBackup = true }
             performSave()
         }
     }
@@ -1329,7 +1397,11 @@ struct TaskEditorView: View {
         filter.minFileSize = minFileSize
         filter.favoriteFilter = favoriteFilter
         filter.albumMembershipFilter = albumMembershipFilter
-        filter.excludeLivePhotos = excludeLivePhotos
+        if case .photosLibrary = sourceType {
+            filter.excludeLivePhotos = livePhotoHandling == .skip
+        } else {
+            filter.excludeLivePhotos = excludeLivePhotos
+        }
         filter.includeScreenshots = includeScreenshots
         task.mediaTypeFilter = filter
 
@@ -1354,6 +1426,8 @@ struct TaskEditorView: View {
         // Per-task bookmark: stores the Keychain key that resolves to the user's
         // chosen backup folder. The executor pulls this at run time.
         config.backupFolderBookmark = backupFolderBookmark
+        config.deleteVerifiedOriginals = createBackup && deleteVerifiedOriginals
+        config.livePhotoHandling = livePhotoHandling
         task.optimizationConfig = config
 
         // Automation

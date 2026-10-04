@@ -48,6 +48,10 @@ struct SamiApp: App {
                 .environment(appState)
                 .task {
                     await MainActor.run {
+                        // Runs, the schedule, and notification taps — before
+                        // anything below can start a run.
+                        appState.installExecution(modelContainer: sharedModelContainer)
+                        NotificationRouter.shared.install(appState: appState)
                         // Restore watchers and apply the user's presence preferences.
                         // Order matters: install watchers first (cheap if empty) so
                         // the delegate's shouldTerminate check sees the live state
@@ -161,7 +165,7 @@ struct SamiApp: App {
     #if os(iOS)
     private func registerBackgroundTasks() {
         BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: "com.blainemiller.sami.optimize",
+            forTaskWithIdentifier: BackgroundRunner.identifier,
             using: nil
         ) { task in
             self.handleBackgroundOptimization(task: task as! BGProcessingTask)
@@ -176,22 +180,12 @@ struct SamiApp: App {
     }
 
     private func handleBackgroundOptimization(task: BGProcessingTask) {
-        task.expirationHandler = {
-            task.setTaskCompleted(success: false)
-        }
-
-        Task {
-            do {
-                // Background optimization logic will be implemented in BackgroundTaskService
-                let service = BackgroundTaskService(modelContainer: sharedModelContainer)
-                try await service.performBackgroundOptimization()
-                task.setTaskCompleted(success: true)
-            } catch {
-                task.setTaskCompleted(success: false)
-            }
-
-            // Reschedule for next run
-            scheduleBackgroundOptimization()
+        Task { @MainActor in
+            // A background launch may never build the window, so nothing in
+            // its `.task` has run. Install what the run needs here.
+            appState.installExecution(modelContainer: sharedModelContainer)
+            NotificationRouter.shared.install(appState: appState)
+            BackgroundRunner.handle(task, appState: appState)
         }
     }
 
@@ -204,20 +198,6 @@ struct SamiApp: App {
             // Quick refresh to update asset counts
             task.setTaskCompleted(success: true)
             scheduleAppRefresh()
-        }
-    }
-
-    func scheduleBackgroundOptimization() {
-        let request = BGProcessingTaskRequest(identifier: "com.blainemiller.sami.optimize")
-        request.requiresNetworkConnectivity = false
-        request.requiresExternalPower = true
-
-        do {
-            try BGTaskScheduler.shared.submit(request)
-        } catch {
-            #if DEBUG
-            print("Failed to schedule background optimization: \(error)")
-            #endif
         }
     }
 

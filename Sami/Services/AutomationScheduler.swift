@@ -1,0 +1,199 @@
+import Foundation
+
+#if os(iOS)
+import BackgroundTasks
+import UIKit
+#endif
+
+/// Starts tasks whose schedule says they are due.
+///
+/// While Sami is running — the window open, or on a Mac just the menu bar
+/// item — it looks every quarter of an hour and hands due tasks to the
+/// executor. On an iPhone it also books a background run for the next due
+/// time, which the system starts when the phone is idle (overnight on the
+/// charger, typically) — see ``BackgroundRunner``.
+@MainActor
+final class AutomationScheduler {
+    private weak var appState: AppState?
+    private var loop: Task<Void, Never>?
+
+    static let checkInterval: TimeInterval = 15 * 60
+    /// A failed attempt (destination offline, say) is not retried sooner than
+    /// this, so an unplugged drive costs one notification an hour, not four.
+    static let retryInterval: TimeInterval = 60 * 60
+
+    init(appState: AppState) {
+        self.appState = appState
+    }
+
+    func start() {
+        guard loop == nil else { return }
+        loop = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.checkNow()
+                try? await Task.sleep(nanoseconds: UInt64(Self.checkInterval * 1_000_000_000))
+            }
+        }
+    }
+
+    /// Queue every due task and start the first. Also called when Sami comes
+    /// to the foreground.
+    func checkNow() {
+        guard let appState, !SamiScreenshotMode.isActive,
+              appState.executor?.isHostingUnitTests != true else { return }
+        #if os(iOS)
+        // A background launch keeps this loop alive too, but runs there belong
+        // to BackgroundRunner, as `.background` — no GPU, no video encoding.
+        guard UIApplication.shared.applicationState == .active else { return }
+        #endif
+        let now = Date()
+        for task in Self.dueTasks(in: appState.taskDefinitions, now: now, inForeground: true)
+        where !appState.pendingWatchedTaskTriggers.contains(task.id) && appState.runningTaskId != task.id {
+            Self.noteAttempted(task.id, at: now)
+            appState.pendingWatchedTaskTriggers.append(task.id)
+        }
+        appState.executor?.drainTriggers()
+        #if os(iOS)
+        BackgroundRunner.schedule(tasks: appState.taskDefinitions, settings: appState.settings)
+        #endif
+    }
+
+    // MARK: - When a task is due
+
+    static func isScheduled(_ task: TaskDefinition) -> Bool {
+        task.isEnabled && !task.isOneOffShortcutJob
+            && task.automationRules?.isAutomated == true
+            && task.automationRules?.scheduleInterval != nil
+    }
+
+    static func nextDueDate(for task: TaskDefinition) -> Date? {
+        guard isScheduled(task), let interval = task.automationRules?.scheduleInterval else { return nil }
+        let lastDone = [task.lastRunDate, lastChecked(task.id)].compactMap { $0 }.max()
+        let dueBySchedule = lastDone.map { $0.addingTimeInterval(interval.duration) } ?? .distantPast
+        let dueByRetry = lastAttempted(task.id).map { $0.addingTimeInterval(retryInterval) } ?? .distantPast
+        return max(dueBySchedule, dueByRetry)
+    }
+
+    /// - Parameter inForeground: Sami is open, so work a background run had
+    ///   to leave (videos, Live Photos) makes a task due straight away.
+    static func dueTasks(
+        in tasks: [TaskDefinition], now: Date, inForeground: Bool = false
+    ) -> [TaskDefinition] {
+        tasks.filter { task in
+            if inForeground, isScheduled(task), hasForegroundWork(task.id),
+               (lastAttempted(task.id).map { now.timeIntervalSince($0) >= retryInterval } ?? true) {
+                return true
+            }
+            guard let due = nextDueDate(for: task) else { return false }
+            return due <= now
+        }
+    }
+
+    /// The soonest any scheduled task falls due, or nil when none is scheduled.
+    static func nextDueDate(in tasks: [TaskDefinition]) -> Date? {
+        tasks.compactMap(nextDueDate(for:)).min()
+    }
+
+    // MARK: - Bookkeeping
+
+    /// A run that finished finding nothing to do still counts as done: the
+    /// last-run date is only set by a run that processed something.
+    static func noteChecked(_ taskID: UUID, at date: Date = Date()) {
+        UserDefaults.standard.set(date, forKey: "com.sami.automation.checked.\(taskID.uuidString)")
+    }
+
+    static func lastChecked(_ taskID: UUID) -> Date? {
+        UserDefaults.standard.object(forKey: "com.sami.automation.checked.\(taskID.uuidString)") as? Date
+    }
+
+    /// A background run left items only a foreground run can do.
+    static func setForegroundWork(_ pending: Bool, for taskID: UUID) {
+        let key = "com.sami.automation.foreground.\(taskID.uuidString)"
+        if pending {
+            UserDefaults.standard.set(true, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    static func hasForegroundWork(_ taskID: UUID) -> Bool {
+        UserDefaults.standard.bool(forKey: "com.sami.automation.foreground.\(taskID.uuidString)")
+    }
+
+    static func noteAttempted(_ taskID: UUID, at date: Date = Date()) {
+        UserDefaults.standard.set(date, forKey: "com.sami.automation.attempted.\(taskID.uuidString)")
+    }
+
+    static func lastAttempted(_ taskID: UUID) -> Date? {
+        UserDefaults.standard.object(forKey: "com.sami.automation.attempted.\(taskID.uuidString)") as? Date
+    }
+}
+
+#if os(iOS)
+/// Scheduled tasks on an iPhone with Sami closed.
+///
+/// A `BGProcessingTask` the system starts when it chooses — when the phone is
+/// idle, and on the charger if any scheduled task asks for power. It runs the
+/// due tasks through the same executor as everything else, as
+/// ``TaskExecutor/Origin/background``: photos on the CPU, videos and Live
+/// Photos left for a run with Sami open, no prompts.
+@MainActor
+enum BackgroundRunner {
+    static let identifier = "com.blainemiller.sami.optimize"
+
+    /// Book (or cancel) the next background run. Safe to call often: a new
+    /// request replaces the pending one.
+    static func schedule(tasks: [TaskDefinition], settings: OptimizationSettings) {
+        let scheduled = tasks.filter(AutomationScheduler.isScheduled)
+        guard settings.enableBackgroundOptimization, !scheduled.isEmpty,
+              let next = AutomationScheduler.nextDueDate(in: scheduled) else {
+            // A request the shortcut queue asked for stays booked.
+            if ShortcutTaskQueue.shared.getQueue().isEmpty {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            }
+            return
+        }
+        let request = BGProcessingTaskRequest(identifier: identifier)
+        request.earliestBeginDate = max(next, Date().addingTimeInterval(60))
+        // Ask for power only when every scheduled task wants it; a task that
+        // doesn't mind battery shouldn't wait for the charger.
+        request.requiresExternalPower = scheduled.allSatisfy { $0.automationRules?.runWhenCharging ?? true }
+        request.requiresNetworkConnectivity = scheduled.contains { $0.optimizationConfig.createBackup }
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            #if DEBUG
+            print("Failed to schedule background run: \(error)")
+            #endif
+        }
+    }
+
+    /// A background launch as soon as the system allows, for work queued
+    /// from a shortcut that could not finish in the foreground.
+    static func requestRun(requiresExternalPower: Bool) {
+        let request = BGProcessingTaskRequest(identifier: identifier)
+        request.requiresNetworkConnectivity = false
+        request.requiresExternalPower = requiresExternalPower
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    static func handle(_ task: BGProcessingTask, appState: AppState) {
+        task.expirationHandler = {
+            Task { @MainActor in appState.cancelOptimization() }
+        }
+        Task { @MainActor in
+            var completed = true
+            if appState.settings.enableBackgroundOptimization, let executor = appState.executor {
+                let now = Date()
+                for due in AutomationScheduler.dueTasks(in: appState.taskDefinitions, now: now) {
+                    guard !appState.isOptimizing else { completed = false; break }
+                    AutomationScheduler.noteAttempted(due.id, at: now)
+                    await executor.runToCompletion(due, origin: .background)
+                }
+            }
+            task.setTaskCompleted(success: completed)
+            schedule(tasks: appState.taskDefinitions, settings: appState.settings)
+        }
+    }
+}
+#endif

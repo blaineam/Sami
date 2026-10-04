@@ -2,7 +2,65 @@
 
 ## Unreleased
 
+### Added
+- **Browse Backups.** A new screen (in the menu, and in the Deletion Queue) shows any
+  backup destination as a grid of pictures, grouped by month. You can search it, filter
+  it to Live Photos, videos or RAW, play a Live Photo's motion, and put any original back
+  in Photos with its date, place, favourite and albums. Checksums are checked on the way
+  back in, so a backup that has changed since it was written is refused. If the original
+  is still in the Deletion Queue, Sami offers to keep it instead of copying it back, and
+  can delete the compressed copy at the same time.
+- **Live Photos in Photos tasks.** A task can now leave Live Photos alone (the default),
+  compress both halves and keep the result a Live Photo, or keep only the still (this
+  needs a backup, so the motion isn't lost). The new pair keeps the original's identifier
+  and the moment the still was taken, and the system checks it is a real Live Photo
+  before it goes into the library.
+- **Delete Originals After Backup**, per task. Nothing in iCloud gets smaller until the
+  replaced originals are deleted. With this on, the originals whose backup was verified
+  are deleted at the end of the run, behind one system prompt for the whole run. A run
+  that finishes with Sami closed sends a notification instead, and tapping it opens the
+  Deletion Queue.
+- **Schedules run.** The task editor's Daily / Weekly / Monthly schedule used to be saved
+  and never acted on. Scheduled tasks now run whenever Sami is running, including on a
+  Mac with only the menu bar item open. On iPhone and iPad they can also run with Sami
+  closed (Settings › Background Processing), usually overnight while charging. Photos
+  are done in the background. Videos and Live Photos wait until Sami is next open,
+  because iOS stops video encoding in the background. A destination that's offline is
+  retried hourly at most.
+
+### Fixed
+- **A Photos task that backs up no longer replaces anything without a backup.** Before,
+  if the backup failed, or the backup folder couldn't be found, the photo was replaced
+  anyway. Now an unreachable or full destination stops the run before anything changes,
+  and any failed copy leaves that original as it was. The same applies to folder tasks.
+- **Backups are verified.** Each file is flushed to disk, read back past the cache, and
+  checked against a SHA-256 of the original. Only then does it get its real name, and
+  only then is the original replaced.
+- **The backup is the original.** Photos backups were the edited, rendered image: a RAW
+  came out as its JPEG, and a Live Photo's video was missing. They are now every stored
+  file as shot: the photo, the RAW of a RAW+JPEG pair, the Live Photo video, and the
+  edited version and its edits when there are any. Each asset gets a `.sami.json`
+  manifest with its date, place, favourite, hidden state, albums, iCloud identifier,
+  checksums, and the identifier of the compressed copy that replaced it. A small
+  `.sami.jpg` preview sits beside them.
+- **The compressed copy stays in the original's albums,** and keeps its hidden state as
+  well as its date, place and favourite.
+- **A compressed copy is never compressed again.** Its identifier wasn't recorded, so the
+  next run could pick up a replaced video and shrink it a second time.
+- **The Deletion Queue's Restore did the wrong thing.** It replaced the original with its
+  own backup. It is now **Keep Originals**, which takes the original out of the queue and
+  deletes the compressed copy. Originals with a verified backup carry a badge, and one
+  button deletes all of them.
+- **Background optimization never ran.** It was never scheduled. When it did run, it
+  ignored tasks and backups entirely. It has been replaced by the scheduled-task runner
+  above.
+
 ### Under the hood
+- Task execution moved out of the task list view into `TaskExecutor`, so a run no longer
+  needs a window open.
+- New tests run the whole pipeline against a real simulator photo library: an
+  unreachable destination changes nothing, checksums match, metadata and albums carry
+  over, a Live Photo stays live, and a restore is byte-for-byte the original.
 - Lathe 1.2.1 (from 1.2.0), and the project now requires at least 1.2.1. Its AV1
   encoder library is rebuilt so that linking it no longer warns that one of its objects
   was built for macOS 27; the encoder itself is unchanged.

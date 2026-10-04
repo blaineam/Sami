@@ -746,7 +746,7 @@ extension ContinuedOptimizationRunner {
                 taskName: job.name,
                 estimatedItemCount: remaining
             )
-            BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+            BackgroundRunner.requestRun(requiresExternalPower: false)
         },
         checkpointResumable: { job, folder, files, remaining in
             // Persist the resume checkpoint: the remaining filenames live in
@@ -764,7 +764,7 @@ extension ContinuedOptimizationRunner {
             ShortcutTaskQueue.shared.enqueueTask(
                 taskId: job.id, taskName: job.name, estimatedItemCount: remaining
             )
-            BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+            BackgroundRunner.requestRun(requiresExternalPower: false)
         }
     )
 

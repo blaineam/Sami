@@ -82,13 +82,24 @@ final class OptimizedAssetRecord {
     /// Version of the optimization algorithm used (for future re-optimization)
     var optimizationVersion: Int
 
+    /// The library asset that took this one's place, when the original was
+    /// replaced by a compressed copy. Lets the two be matched later, and keeps
+    /// the copy from being picked up and compressed again by the next run.
+    var replacementLocalIdentifier: String?
+
+    /// The backup at `backupPath` was read back and its checksum matched the
+    /// library's original before anything was replaced.
+    var backupVerified: Bool = false
+
     init(
         assetLocalIdentifier: String,
         originalSize: Int64,
         optimizedSize: Int64,
         compressionType: String,
         backupPath: String? = nil,
-        optimizationVersion: Int = 1
+        optimizationVersion: Int = 1,
+        replacementLocalIdentifier: String? = nil,
+        backupVerified: Bool = false
     ) {
         self.assetLocalIdentifier = assetLocalIdentifier
         self.optimizedDate = Date()
@@ -97,6 +108,8 @@ final class OptimizedAssetRecord {
         self.compressionType = compressionType
         self.backupPath = backupPath
         self.optimizationVersion = optimizationVersion
+        self.replacementLocalIdentifier = replacementLocalIdentifier
+        self.backupVerified = backupVerified
     }
 
     nonisolated var bytesSaved: Int64 {
@@ -143,14 +156,21 @@ actor OptimizedAssetStore {
         originalSize: Int64,
         optimizedSize: Int64,
         compressionType: MediaResourceType,
-        backupPath: String? = nil
+        backupPath: String? = nil,
+        replacementIdentifier: String? = nil,
+        backupVerified: Bool = false
     ) throws {
+        // Unique on the identifier: a second run over the same asset (one
+        // restored and re-optimized, say) replaces the old record.
+        try deleteRecord(for: assetIdentifier)
         let record = OptimizedAssetRecord(
             assetLocalIdentifier: assetIdentifier,
             originalSize: originalSize,
             optimizedSize: optimizedSize,
             compressionType: compressionType.rawValue,
-            backupPath: backupPath
+            backupPath: backupPath,
+            replacementLocalIdentifier: replacementIdentifier,
+            backupVerified: backupVerified
         )
         modelContext.insert(record)
         try modelContext.save()
@@ -230,11 +250,45 @@ actor OptimizedAssetStore {
         )
     }
 
-    /// Get identifiers of all optimized assets
+    /// Get identifiers of all optimized assets — and of the compressed copies
+    /// that replaced them, which must not be compressed a second time.
     func getOptimizedIdentifiers() throws -> Set<String> {
         let descriptor = FetchDescriptor<OptimizedAssetRecord>()
         let records = try modelContext.fetch(descriptor)
-        return Set(records.map { $0.assetLocalIdentifier })
+        var identifiers = Set(records.map { $0.assetLocalIdentifier })
+        identifiers.formUnion(records.compactMap { $0.replacementLocalIdentifier })
+        return identifiers
+    }
+
+    /// The record whose original was replaced by `replacementIdentifier`.
+    func record(forReplacement replacementIdentifier: String) throws -> OptimizedAssetRecord? {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>(
+            predicate: #Predicate { $0.replacementLocalIdentifier == replacementIdentifier }
+        )
+        return try modelContext.fetch(descriptor).first
+    }
+
+    /// Identifiers of originals whose backup was verified — the ones safe to
+    /// delete from the library.
+    func verifiedBackupIdentifiers() throws -> Set<String> {
+        let descriptor = FetchDescriptor<OptimizedAssetRecord>(
+            predicate: #Predicate { $0.backupVerified == true }
+        )
+        return Set(try modelContext.fetch(descriptor).map { $0.assetLocalIdentifier })
+    }
+
+    /// Keep an asset out of every future run without counting it as a saving:
+    /// an original put back from a backup is there because someone wanted it
+    /// as it was.
+    func markHandled(assetIdentifier: String, size: Int64) throws {
+        try deleteRecord(for: assetIdentifier)
+        modelContext.insert(OptimizedAssetRecord(
+            assetLocalIdentifier: assetIdentifier,
+            originalSize: size,
+            optimizedSize: size,
+            compressionType: "Restored"
+        ))
+        try modelContext.save()
     }
 
     // MARK: - Run History

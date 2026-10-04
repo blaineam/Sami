@@ -107,6 +107,34 @@ enum LivePhotoService {
         return false
     }
 
+    /// When the still was taken, as a time in the video, if the video says.
+    ///
+    /// The first sample of the still-image-time track. Read so a video that
+    /// is re-encoded can be marked at the same moment again.
+    @concurrent
+    nonisolated static func stillImageTime(of url: URL) async -> CMTime? {
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .metadata) else { return nil }
+        for track in tracks {
+            guard let descriptions = try? await track.load(.formatDescriptions) else { continue }
+            let marksStill = descriptions.contains { description in
+                (CMMetadataFormatDescriptionGetIdentifiers(description) as? [String] ?? [])
+                    .contains { $0.contains("still-image-time") }
+            }
+            guard marksStill, let reader = try? AVAssetReader(asset: asset) else { continue }
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            guard reader.canAdd(output) else { continue }
+            reader.add(output)
+            guard reader.startReading() else { continue }
+            defer { reader.cancelReading() }
+            if let sample = output.copyNextSampleBuffer() {
+                let time = CMSampleBufferGetPresentationTimeStamp(sample)
+                if time.isValid { return time }
+            }
+        }
+        return nil
+    }
+
     /// Whether these two files really are a Live Photo, asked of the system.
     ///
     /// The only honest check there is. `PHLivePhoto` reads both files, compares
@@ -147,11 +175,13 @@ enum LivePhotoService {
     ///   Photos is how a library ends up pairing the wrong still with the wrong
     ///   video.
     @discardableResult
+    @concurrent
     nonisolated static func makePair(
         still: URL,
         video: URL,
         into directory: URL,
-        identifier: String = UUID().uuidString
+        identifier: String = UUID().uuidString,
+        stillImageTime: CMTime = .zero
     ) async throws -> Pair {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
@@ -164,7 +194,8 @@ enum LivePhotoService {
         let videoOut = directory.appendingPathComponent("\(identifier).mov")
 
         try writeStill(copying: still, to: stillOut, identifier: identifier)
-        try await writeVideo(copying: video, to: videoOut, identifier: identifier)
+        try await writeVideo(
+            copying: video, to: videoOut, identifier: identifier, stillImageTime: stillImageTime)
 
         return Pair(still: stillOut, video: videoOut, identifier: identifier)
     }
@@ -370,8 +401,13 @@ enum LivePhotoService {
     /// reader and writer are both given `nil` output settings — so this is a
     /// remux. A Live Photo's video is already H.264 or HEVC at the right size,
     /// and re-encoding it would cost quality and time to produce the same file.
+    ///
+    /// - Parameter stillImageTime: where in the video the still was taken. A
+    ///   camera's Live Photo marks a moment mid-clip; putting it back where it
+    ///   was keeps the photo and the motion lined up when the Live Photo plays.
     nonisolated static func writeVideo(
-        copying source: URL, to destination: URL, identifier: String
+        copying source: URL, to destination: URL, identifier: String,
+        stillImageTime: CMTime = .zero
     ) async throws {
         let asset = AVURLAsset(url: source)
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
@@ -424,7 +460,9 @@ enum LivePhotoService {
 
         guard writer.startWriting() else { throw Failure.cannotWriteVideo }
         writer.startSession(atSourceTime: .zero)
-        try appendStillImageTime(using: stillTimeAdaptor, at: .zero)
+        try appendStillImageTime(
+            using: stillTimeAdaptor,
+            at: stillImageTime.isValid && stillImageTime >= .zero ? stillImageTime : .zero)
         guard reader.startReading() else { throw Failure.cannotWriteVideo }
 
         while let sample = videoOutput.copyNextSampleBuffer() {
@@ -642,6 +680,7 @@ enum LivePhotoService {
     /// `PHAssetResourceManager` — needs a real photo library with a real Live
     /// Photo in it, and there is no honest way to fake one.
     @discardableResult
+    @concurrent
     nonisolated static func exportComponents(
         of asset: PHAsset, into directory: URL
     ) async throws -> Pair {

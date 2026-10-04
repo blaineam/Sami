@@ -1,6 +1,7 @@
 import Foundation
 import Photos
 import AVFoundation
+import CoreLocation
 
 #if canImport(UIKit)
 import UIKit
@@ -29,19 +30,25 @@ actor PhotosService {
     /// Fetch assets that are candidates for optimization based on settings
     func fetchOptimizableAssets(
         settings: OptimizationSettings,
-        optimizedIdentifiers: Set<String>
+        optimizedIdentifiers: Set<String>,
+        includeLivePhotos: Bool = false
     ) async throws -> [MediaAsset] {
         try await fetchOptimizableAssetsWithProgress(
             settings: settings,
             optimizedIdentifiers: optimizedIdentifiers,
+            includeLivePhotos: includeLivePhotos,
             progressCallback: nil
         )
     }
 
     /// Fetch assets with progress callback for UI updates
+    ///
+    /// - Parameter includeLivePhotos: a task that compresses Live Photos asks
+    ///   for them; everything else leaves them out.
     func fetchOptimizableAssetsWithProgress(
         settings: OptimizationSettings,
         optimizedIdentifiers: Set<String>,
+        includeLivePhotos: Bool = false,
         progressCallback: ((Int, Int) -> Void)?
     ) async throws -> [MediaAsset] {
         let fetchOptions = PHFetchOptions()
@@ -84,8 +91,9 @@ actor PhotosService {
             // Skip favorites if setting is enabled
             if settings.excludeFavorites && asset.isFavorite { return }
 
-            // Skip Live Photos (per design decision)
-            if asset.mediaSubtypes.contains(.photoLive) { return }
+            // Live Photos only when the task says what to do with them
+            let isLivePhoto = asset.mediaSubtypes.contains(.photoLive)
+            if isLivePhoto && !includeLivePhotos { return }
 
             // Get resource info
             let resources = PHAssetResource.assetResources(for: asset)
@@ -94,8 +102,9 @@ actor PhotosService {
             // Determine resource type
             let resourceType = self.determineResourceType(from: resources)
 
-            // Skip HEIF images (already optimized)
-            if asset.mediaType == .image && resourceType == .heif { return }
+            // Skip HEIF images (already optimized). A Live Photo's still is
+            // HEIF too, but its video is where the space is.
+            if asset.mediaType == .image && resourceType == .heif && !isLivePhoto { return }
 
             // Get file size
             let fileSize = self.getFileSize(from: resources)
@@ -251,97 +260,121 @@ actor PhotosService {
         }
     }
 
-    /// Save optimized image data as a new asset
-    func saveOptimizedImage(data: Data, originalAsset: PHAsset) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
+    // MARK: - Creating Assets
+
+    /// What a new asset should carry over from the one it stands in for.
+    nonisolated struct LibraryMetadata: Sendable {
+        var creationDate: Date?
+        var location: CLLocation?
+        var isFavorite: Bool
+        var isHidden: Bool
+
+        init(creationDate: Date?, location: CLLocation?, isFavorite: Bool, isHidden: Bool) {
+            self.creationDate = creationDate
+            self.location = location
+            self.isFavorite = isFavorite
+            self.isHidden = isHidden
+        }
+
+        init(copying asset: PHAsset) {
+            self.init(
+                creationDate: asset.creationDate, location: asset.location,
+                isFavorite: asset.isFavorite, isHidden: asset.isHidden)
+        }
+    }
+
+    /// One file of a new asset and the part it plays in it.
+    nonisolated struct NewResource: Sendable {
+        var type: PHAssetResourceType
+        var url: URL
+        var originalFilename: String?
+    }
+
+    /// Adds an asset built from `resources` in a single change: the files, the
+    /// metadata, and membership of `albums`.
+    ///
+    /// One request matters twice over. A Live Photo's still and video, or a
+    /// photo and its RAW, only become one asset when they arrive together;
+    /// and an asset added to its albums in the same change can never exist
+    /// half-filed if the app is stopped between two requests.
+    ///
+    /// - Parameter moveFiles: the library takes the files instead of copying
+    ///   them. Only for temporary files the caller does not need afterwards.
+    /// - Returns: the new asset's local identifier.
+    func createAsset(
+        resources: [NewResource],
+        metadata: LibraryMetadata,
+        albums: [PHAssetCollection],
+        moveFiles: Bool
+    ) async throws -> String {
+        guard !resources.isEmpty else { throw PhotosServiceError.saveFailed }
+        return try await withCheckedThrowingContinuation { continuation in
             var newAssetIdentifier: String?
 
             PHPhotoLibrary.shared().performChanges {
-                let creationRequest = PHAssetCreationRequest.forAsset()
-                creationRequest.addResource(with: .photo, data: data, options: nil)
+                let request = PHAssetCreationRequest.forAsset()
+                for resource in resources {
+                    let options = PHAssetResourceCreationOptions()
+                    options.shouldMoveFile = moveFiles
+                    if let name = resource.originalFilename {
+                        options.originalFilename = name
+                    }
+                    request.addResource(with: resource.type, fileURL: resource.url, options: options)
+                }
+                // Unset rather than nil: with nothing given, the library reads
+                // the date and place from the file itself.
+                if let creationDate = metadata.creationDate {
+                    request.creationDate = creationDate
+                }
+                if let location = metadata.location {
+                    request.location = location
+                }
+                request.isFavorite = metadata.isFavorite
+                request.isHidden = metadata.isHidden
 
-                // Copy metadata from original
-                creationRequest.creationDate = originalAsset.creationDate
-                creationRequest.location = originalAsset.location
-                creationRequest.isFavorite = originalAsset.isFavorite
-
-                if let placeholder = creationRequest.placeholderForCreatedAsset {
-                    newAssetIdentifier = placeholder.localIdentifier
+                guard let placeholder = request.placeholderForCreatedAsset else { return }
+                newAssetIdentifier = placeholder.localIdentifier
+                for album in albums where album.canPerform(.addContent) {
+                    PHAssetCollectionChangeRequest(for: album)?
+                        .addAssets([placeholder] as NSFastEnumeration)
                 }
             } completionHandler: { success, error in
-                if let error = error {
-                    #if DEBUG
-                    print("❌ PhotosService: Failed to save optimized image - \(error.localizedDescription)")
-                    if let nsError = error as NSError? {
-                        print("   Error domain: \(nsError.domain), code: \(nsError.code)")
-                        print("   User info: \(nsError.userInfo)")
-                    }
-                    #endif
+                if let error {
                     continuation.resume(throwing: error)
-                    return
-                }
-
-                guard success, let identifier = newAssetIdentifier else {
-                    #if DEBUG
-                    print("❌ PhotosService: Save operation reported success=\(success) but identifier is nil")
-                    #endif
+                } else if success, let identifier = newAssetIdentifier {
+                    continuation.resume(returning: identifier)
+                } else {
                     continuation.resume(throwing: PhotosServiceError.saveFailed)
-                    return
                 }
-
-                #if DEBUG
-                print("✅ PhotosService: Successfully saved optimized image (ID: \(identifier))")
-                #endif
-                continuation.resume(returning: identifier)
             }
         }
     }
 
-    /// Save optimized video as a new asset
-    func saveOptimizedVideo(url: URL, originalAsset: PHAsset) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            var newAssetIdentifier: String?
+    /// Adds a compressed copy in place of `original`, filed in the same
+    /// albums with the same date, place, favourite and hidden state, then puts
+    /// the original in the Deletion Queue. The original is not deleted here.
+    ///
+    /// - Returns: the copy's local identifier.
+    func replace(
+        _ original: PHAsset, with resources: [NewResource]
+    ) async throws -> String {
+        let identifier = try await createAsset(
+            resources: resources,
+            metadata: LibraryMetadata(copying: original),
+            albums: AlbumSnapshot.collections(containing: original),
+            moveFiles: true
+        )
+        try await addAssetsToDeletionQueue([original])
+        return identifier
+    }
 
-            PHPhotoLibrary.shared().performChanges {
-                let creationRequest = PHAssetCreationRequest.forAsset()
-                let options = PHAssetResourceCreationOptions()
-                options.shouldMoveFile = true
-
-                creationRequest.addResource(with: .video, fileURL: url, options: options)
-                creationRequest.creationDate = originalAsset.creationDate
-                creationRequest.location = originalAsset.location
-                creationRequest.isFavorite = originalAsset.isFavorite
-
-                if let placeholder = creationRequest.placeholderForCreatedAsset {
-                    newAssetIdentifier = placeholder.localIdentifier
-                }
-            } completionHandler: { success, error in
-                if let error = error {
-                    #if DEBUG
-                    print("❌ PhotosService: Failed to save optimized video - \(error.localizedDescription)")
-                    if let nsError = error as NSError? {
-                        print("   Error domain: \(nsError.domain), code: \(nsError.code)")
-                        print("   User info: \(nsError.userInfo)")
-                    }
-                    #endif
-                    continuation.resume(throwing: error)
-                    return
-                }
-
-                guard success, let identifier = newAssetIdentifier else {
-                    #if DEBUG
-                    print("❌ PhotosService: Save operation reported success=\(success) but identifier is nil")
-                    #endif
-                    continuation.resume(throwing: PhotosServiceError.saveFailed)
-                    return
-                }
-
-                #if DEBUG
-                print("✅ PhotosService: Successfully saved optimized video (ID: \(identifier))")
-                #endif
-                continuation.resume(returning: identifier)
-            }
-        }
+    /// Assets by local identifier, skipping any that no longer exist.
+    nonisolated static func assets(withIdentifiers identifiers: [String]) -> [PHAsset] {
+        guard !identifiers.isEmpty else { return [] }
+        let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
+        var result: [PHAsset] = []
+        fetched.enumerateObjects { asset, _, _ in result.append(asset) }
+        return result
     }
 
     /// Delete an asset from the library
@@ -364,26 +397,9 @@ actor PhotosService {
         }
     }
 
-    /// Replace an asset (save new + move original to deletion queue)
-    func replaceAsset(_ originalAsset: PHAsset, withImageData data: Data) async throws {
-        // Save the new optimized version
-        _ = try await saveOptimizedImage(data: data, originalAsset: originalAsset)
-
-        // Move original to deletion queue instead of deleting
-        try await addAssetsToDeletionQueue([originalAsset])
-    }
-
-    func replaceAsset(_ originalAsset: PHAsset, withVideoURL url: URL) async throws {
-        // Save the new optimized version
-        _ = try await saveOptimizedVideo(url: url, originalAsset: originalAsset)
-
-        // Move original to deletion queue instead of deleting
-        try await addAssetsToDeletionQueue([originalAsset])
-    }
-
     // MARK: - Deletion Queue Album
 
-    private static let deletionQueueAlbumTitle = "Sami Deletion Queue"
+    nonisolated static let deletionQueueAlbumTitle = "Sami Deletion Queue"
 
     /// Get or create the "Sami Deletion Queue" album for holding originals pending review
     func getOrCreateDeletionQueueAlbum() async throws -> PHAssetCollection {

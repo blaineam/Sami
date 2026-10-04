@@ -147,6 +147,13 @@ final class RunConditions {
     }
     #endif
 
+    /// Whether the network is metered right now, read from the monitor's
+    /// current path rather than the last update — a background launch asks
+    /// before the first update has arrived.
+    var isOnExpensiveNetworkNow: Bool {
+        pathMonitor.currentPath.isExpensive || snapshot.isNetworkExpensive
+    }
+
     // MARK: - Evaluation
 
     /// Check whether an optimization run should currently proceed given the task

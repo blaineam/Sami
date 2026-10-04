@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import Photos
 
 #if os(iOS)
@@ -135,6 +136,33 @@ final class AppState {
         }
     }
 
+    // MARK: - Running Tasks
+    /// Runs tasks for the task list, the schedule and background launches.
+    /// Installed at launch, once the model container exists.
+    @ObservationIgnored var executor: TaskExecutor?
+    @ObservationIgnored var automationScheduler: AutomationScheduler?
+
+    /// A run someone started by hand has finished; the task list shows its
+    /// summary and clears this.
+    var completionToPresent: UUID?
+
+    /// Open the Deletion Queue — set when a notification about originals
+    /// ready to delete is tapped.
+    var showDeletionQueueRequest = false
+
+    /// Install the executor and the schedule. Idempotent.
+    @MainActor
+    func installExecution(modelContainer: ModelContainer) {
+        if executor == nil {
+            executor = TaskExecutor(appState: self, modelContainer: modelContainer)
+        }
+        if automationScheduler == nil {
+            let scheduler = AutomationScheduler(appState: self)
+            automationScheduler = scheduler
+            scheduler.start()
+        }
+    }
+
     // MARK: - UI State
     var showingError = false
     var errorMessage: String?
@@ -188,7 +216,13 @@ final class AppState {
         }
         TaskDefinition.saveAll(taskDefinitions)
         syncWatchedFolders()
-        Task { @MainActor in SamiIndexer.reindex() }
+        Task { @MainActor in
+            SamiIndexer.reindex()
+            #if os(iOS)
+            // A schedule may have been added, changed or turned off.
+            BackgroundRunner.schedule(tasks: taskDefinitions, settings: settings)
+            #endif
+        }
     }
 
     func deleteTask(_ task: TaskDefinition) {

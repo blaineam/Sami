@@ -158,6 +158,31 @@ final class NotificationService {
         }
     }
 
+    // MARK: - Originals Ready to Delete
+
+    /// The `userInfo` key and value a tap is routed by.
+    nonisolated static let actionKey = "sami.action"
+    nonisolated static let openDeletionQueueAction = "deletionQueue"
+
+    /// Originals were backed up and verified while nobody was there to answer
+    /// the system's delete prompt. Tapping opens the Deletion Queue, where one
+    /// button deletes them.
+    func notifyOriginalsReadyToDelete(count: Int, bytes: Int64) async {
+        guard count > 0 else { return }
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Originals Backed Up")
+        content.body = String(localized: "\(count) originals are safely backed up and verified. Open Sami to delete them from your library and free \(formatBytes(bytes)).")
+        content.sound = .default
+        content.userInfo = [Self.actionKey: Self.openDeletionQueueAction]
+
+        let request = UNNotificationRequest(
+            identifier: "sami.originals-ready",
+            content: content,
+            trigger: nil
+        )
+        try? await Self.deliver(request)
+    }
+
     // MARK: - Helpers
 
     private func formatBytes(_ bytes: Int64) -> String {
@@ -230,5 +255,40 @@ extension NotificationService: ShortcutOptimizationNotifying {
             trigger: nil
         )
         try? await Self.deliver(request)
+    }
+}
+
+// MARK: - Taps
+
+/// Routes notification taps to the screen they are about.
+final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let shared = NotificationRouter()
+
+    /// Set at launch; a tap that arrives before it is set opens Sami and no more.
+    @MainActor weak var appState: AppState?
+
+    @MainActor
+    func install(appState: AppState) {
+        self.appState = appState
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let action = response.notification.request.content.userInfo[NotificationService.actionKey] as? String
+        guard action == NotificationService.openDeletionQueueAction else { return }
+        await MainActor.run {
+            appState?.showDeletionQueueRequest = true
+        }
+    }
+
+    /// Shown while Sami is open too — a scheduled run can finish then.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
     }
 }

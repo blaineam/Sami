@@ -26,7 +26,40 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     // MARK: - Optimization Settings (per-task)
     var optimizationConfig: TaskOptimizationConfig
 
-    // MARK: - Automation Rules
+    // MARK: - Live Photo Handling
+
+/// What a Photos Library task does with a Live Photo.
+enum LivePhotoHandling: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Leave Live Photos alone.
+    case skip
+    /// Compress both halves and keep it a Live Photo.
+    case keepLive
+    /// Keep only the still. The motion is kept in the backup, not the library.
+    case stillOnly
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .skip: return String(localized: "Leave Alone")
+        case .keepLive: return String(localized: "Compress, Keep Live")
+        case .stillOnly: return String(localized: "Keep Still Only")
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .skip:
+            return String(localized: "Live Photos are not changed.")
+        case .keepLive:
+            return String(localized: "The photo and its video are both compressed and saved as one Live Photo again.")
+        case .stillOnly:
+            return String(localized: "Only the photo stays in your library. The motion is kept with the original in the backup, so a backup is required.")
+        }
+    }
+}
+
+// MARK: - Automation Rules
     var automationRules: AutomationRules?
 
     // MARK: - Preview Behavior
@@ -415,7 +448,9 @@ struct MediaTypeFilter: Codable, Equatable, Sendable {
             case .raw: if !includeRAW { return false }
             case .jpeg: if !includeJPEG { return false }
             case .png: if !includePNG { return false }
-            case .heif: if !includeHEIF { return false }
+            // A Live Photo's still is HEIF; whether Live Photos are
+            // included is the Live Photo setting's call, not this one's.
+            case .heif: if !includeHEIF && !asset.isLivePhoto { return false }
             case .gif: if !includeGIF { return false }
             default: break
             }
@@ -486,6 +521,23 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
     // Backup
     var createBackup: Bool = false
     var backupFolderBookmark: Data?
+    /// Optional so tasks saved before these existed still decode — a
+    /// synthesized decoder ignores defaults and fails on a missing key.
+    var deleteVerifiedOriginalsStored: Bool?
+    var livePhotoHandlingStored: LivePhotoHandling?
+
+    /// Delete the library originals once their backup has been verified,
+    /// rather than leaving them in the Deletion Queue for review. Nothing in
+    /// iCloud gets smaller until they are deleted.
+    var deleteVerifiedOriginals: Bool {
+        get { deleteVerifiedOriginalsStored ?? false }
+        set { deleteVerifiedOriginalsStored = newValue }
+    }
+
+    var livePhotoHandling: LivePhotoHandling {
+        get { livePhotoHandlingStored ?? .skip }
+        set { livePhotoHandlingStored = newValue }
+    }
 
     /// Convert to full OptimizationSettings for use with existing services
     nonisolated func toOptimizationSettings(baseSettings: OptimizationSettings? = nil) -> OptimizationSettings {
@@ -533,6 +585,39 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Live Photo Handling
+
+/// What a Photos Library task does with a Live Photo.
+enum LivePhotoHandling: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Leave Live Photos alone.
+    case skip
+    /// Compress both halves and keep it a Live Photo.
+    case keepLive
+    /// Keep only the still. The motion is kept in the backup, not the library.
+    case stillOnly
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .skip: return String(localized: "Leave Alone")
+        case .keepLive: return String(localized: "Compress, Keep Live")
+        case .stillOnly: return String(localized: "Keep Still Only")
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .skip:
+            return String(localized: "Live Photos are not changed.")
+        case .keepLive:
+            return String(localized: "The photo and its video are both compressed and saved as one Live Photo again.")
+        case .stillOnly:
+            return String(localized: "Only the photo stays in your library. The motion is kept with the original in the backup, so a backup is required.")
+        }
+    }
+}
+
 // MARK: - Automation Rules
 
 /// Rules for automatic task execution
@@ -556,6 +641,15 @@ enum ScheduleInterval: String, Codable, CaseIterable, Identifiable, Sendable {
     case monthly = "Monthly"
 
     var id: String { rawValue }
+
+    /// How long after one run the next is due.
+    nonisolated var duration: TimeInterval {
+        switch self {
+        case .daily: return 24 * 60 * 60
+        case .weekly: return 7 * 24 * 60 * 60
+        case .monthly: return 30 * 24 * 60 * 60
+        }
+    }
 
     var icon: String {
         switch self {

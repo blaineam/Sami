@@ -429,6 +429,7 @@ struct TaskPreviewView: View {
             let allAssets = try await photosService.fetchOptimizableAssetsWithProgress(
                 settings: settings,
                 optimizedIdentifiers: optimizedIdentifiers,
+                includeLivePhotos: task.optimizationConfig.livePhotoHandling != .skip,
                 progressCallback: { found, _ in
                     Task { @MainActor in
                         scanCount = found

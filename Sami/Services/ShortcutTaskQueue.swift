@@ -170,7 +170,7 @@ enum OneOffShortcutJobFactory {
             estimatedItemCount: staged.filenames.count
         )
         #if os(iOS)
-        BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+        BackgroundRunner.requestRun(requiresExternalPower: false)
         #endif
         return staged.job
     }

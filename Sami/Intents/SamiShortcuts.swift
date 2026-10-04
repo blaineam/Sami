@@ -108,7 +108,7 @@ struct RunTaskIntent: AppIntent {
 
         // Schedule background task to process it
         #if os(iOS)
-        BackgroundTaskService.scheduleBackgroundOptimization(requiresExternalPower: false)
+        BackgroundRunner.requestRun(requiresExternalPower: false)
         #endif
 
         let message = "Queued '\(taskDef.name)' for processing. Task will run when the app is active or in background."

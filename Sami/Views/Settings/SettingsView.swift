@@ -462,7 +462,10 @@ struct SettingsView: View {
                         }
                     }
 
-                    // Background Processing Section
+                    // Background Processing Section — iPhone and iPad. A Mac
+                    // runs scheduled tasks for as long as Sami is running; see
+                    // Menu Bar & Background below.
+                    #if os(iOS)
                     CollapsibleSection(
                         title: "Background Processing",
                         icon: "clock.arrow.circlepath",
@@ -470,14 +473,19 @@ struct SettingsView: View {
                         summary: appState.settings.enableBackgroundOptimization ? String(localized: "Enabled") : String(localized: "Disabled")
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
-                            Text("When enabled, Sami will automatically optimize media in the background when conditions are met.")
+                            Text("Lets tasks with a schedule run while Sami is closed. Your device chooses the moment — usually overnight, while it charges. Photos are done in the background; videos and Live Photos wait until Sami is next open, because iOS stops video encoding in the background.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            Toggle("Enable Background Optimization", isOn: Binding(
+                            Toggle("Run Scheduled Tasks in the Background", isOn: Binding(
                                 get: { appState.settings.enableBackgroundOptimization },
-                                set: { appState.settings.enableBackgroundOptimization = $0; saveSettings() }
+                                set: {
+                                    appState.settings.enableBackgroundOptimization = $0
+                                    saveSettings()
+                                    BackgroundRunner.schedule(
+                                        tasks: appState.taskDefinitions, settings: appState.settings)
+                                }
                             ))
 
                             // The "Require External Power" toggle used to live here too
@@ -490,6 +498,8 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+
+                    #endif
 
                     // App Presence Section — macOS only. Watched folders and scheduled
                     // automations need the app to stay alive between window closes,

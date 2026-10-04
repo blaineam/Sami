@@ -13,10 +13,17 @@ import AppKit
 
 /// Service for optimizing images (HEIF conversion, JPEG/PNG compression, GIF optimization)
 actor ImageOptimizer {
-    private let context = CIContext(options: [
-        .useSoftwareRenderer: false,
-        .highQualityDownsample: true
-    ])
+    private let context: CIContext
+
+    /// - Parameter softwareRendering: render RAW on the CPU. An iPhone may not
+    ///   submit GPU work while Sami is in the background, so a background run
+    ///   asks for this; it is slower, and it is allowed.
+    init(softwareRendering: Bool = false) {
+        context = CIContext(options: [
+            .useSoftwareRenderer: softwareRendering,
+            .highQualityDownsample: true
+        ])
+    }
 
     // MARK: - Main Optimization Entry Point
 
@@ -90,7 +97,9 @@ actor ImageOptimizer {
             return try await encodeStill(
                 data: data, quality: quality ?? settings.rawOutputFormat.quality, settings: settings,
                 fallback: { try await self.convertRAWToHEIF(data: data, settings: settings, quality: quality) })
-        case .jpeg:
+        case .jpeg, .heif:
+            // HEIF arrives here only as the still of a Live Photo; a plain
+            // HEIF photo is already as small as this would make it.
             let quality = quality ?? settings.imageQuality
             return try await encodeStill(
                 data: data, quality: quality, settings: settings,
@@ -126,7 +135,7 @@ actor ImageOptimizer {
     /// PNG is kept lossless, so neither has a quality to search.
     static func canSearchQuality(data: Data, sourceType: MediaResourceType) -> Bool {
         switch sourceType {
-        case .raw, .jpeg:
+        case .raw, .jpeg, .heif:
             return true
         case .png, .webp:
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -173,6 +182,7 @@ actor ImageOptimizer {
         case .png: return "png"
         case .webp: return "webp"
         case .raw: return "dng"
+        case .heif: return "heic"
         default: return "jpg"
         }
     }

@@ -46,34 +46,13 @@ actor BackupService {
 
     // MARK: - Backup Operations
 
-    /// Backup image data (e.g. from PhotosKit) before optimization.
-    /// Returns the backup URL on success, nil on failure.
-    func backupImage(
-        data: Data,
-        fileName: String,
-        creationDate: Date?
-    ) async -> URL? {
-        do {
-            let backupURL = try await performBackup(
-                data: data,
-                fileName: fileName,
-                creationDate: creationDate,
-                to: backupFolder
-            )
-            #if DEBUG
-            print("✅ BackupService: Backed up \(fileName) to \(backupURL.path)")
-            #endif
-            return backupURL
-        } catch {
-            #if DEBUG
-            print("❌ BackupService: Failed to backup \(fileName) - \(error.localizedDescription)")
-            #endif
-            return nil
-        }
-    }
-
     /// Backup a file from disk before optimization. Throws on failure — optimization
-    /// should not proceed without a confirmed backup once the user has opted in.
+    /// must not proceed without a confirmed backup once the user has opted in.
+    ///
+    /// The copy is flushed, read back past the cache and checksummed against
+    /// the source before this returns (see ``VerifiedCopy``), so a share that
+    /// accepted the write but kept different bytes is caught here rather than
+    /// discovered on the day the backup is needed.
     func backupFile(at url: URL, creationDate: Date?) async throws -> URL? {
         // Sanity-check the source. Streaming removed the memory cap, so we only reject
         // empty/unreadable files.
@@ -85,152 +64,15 @@ actor BackupService {
 
         let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
         let destinationURL = generateUniqueURL(in: dateFolder, fileName: url.lastPathComponent)
-        try await streamCopy(from: url, to: destinationURL, totalBytes: fileSize)
-        return destinationURL
-    }
-
-    /// Backup a video file before optimization. Never throws — failures return nil, and
-    /// the Photos Library pipeline then skips the asset rather than replace it unbacked.
-    func backupVideo(at url: URL, creationDate: Date?) async -> URL? {
-        do {
-            let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
-            let destinationURL = generateUniqueURL(in: dateFolder, fileName: url.lastPathComponent)
-            let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
-            try await streamCopy(from: url, to: destinationURL, totalBytes: fileSize)
-            #if DEBUG
-            print("✅ BackupService: Backed up \(url.lastPathComponent) to \(destinationURL.path)")
-            #endif
-            return destinationURL
-        } catch {
-            #if DEBUG
-            print("❌ BackupService: Failed to backup \(url.lastPathComponent) - \(error.localizedDescription)")
-            #endif
-            return nil
+        let (_, written) = try await VerifiedCopy.copy(from: url, to: destinationURL)
+        guard written == fileSize else {
+            try? FileManager.default.removeItem(at: destinationURL)
+            throw BackupServiceError.backupFailed("The backup of \(url.lastPathComponent) is incomplete")
         }
+        return destinationURL
     }
 
     // MARK: - Private Helpers
-
-    private func performBackup(
-        data: Data,
-        fileName: String,
-        creationDate: Date?,
-        to backupFolder: URL
-    ) async throws -> URL {
-        let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)
-        let destinationURL = generateUniqueURL(in: dateFolder, fileName: fileName)
-        try await streamWrite(data, to: destinationURL)
-        return destinationURL
-    }
-
-    // MARK: - Throttled streaming writes
-    //
-    // Single-shot Data.write / FileManager.copyItem saturate network mounts. These
-    // helpers chunk writes into ~4 MB pieces and yield between chunks on
-    // bandwidth-sensitive destinations.
-
-    private static let streamChunkBytes = 4 * 1024 * 1024
-
-    private func streamCopy(from source: URL, to destination: URL, totalBytes: Int64) async throws {
-        let destinationKind = VolumeInfo.classify(destination)
-        let yieldNanos = Self.yieldNanoseconds(for: destinationKind)
-
-        guard let input = InputStream(url: source) else {
-            throw BackupServiceError.backupFailed("Couldn't open source \(source.lastPathComponent) for backup")
-        }
-        guard let output = OutputStream(url: destination, append: false) else {
-            throw BackupServiceError.backupFailed("Couldn't open destination for backup")
-        }
-
-        input.open()
-        output.open()
-        defer {
-            input.close()
-            output.close()
-        }
-
-        if let error = output.streamError { throw error }
-
-        var buffer = [UInt8](repeating: 0, count: Self.streamChunkBytes)
-        while true {
-            let bytesRead = buffer.withUnsafeMutableBufferPointer { ptr -> Int in
-                input.read(ptr.baseAddress!, maxLength: ptr.count)
-            }
-            if bytesRead < 0 {
-                throw input.streamError ?? BackupServiceError.writeFailed
-            }
-            if bytesRead == 0 { break }
-
-            var written = 0
-            while written < bytesRead {
-                let chunk = buffer.withUnsafeBufferPointer { ptr -> Int in
-                    output.write(ptr.baseAddress!.advanced(by: written), maxLength: bytesRead - written)
-                }
-                if chunk <= 0 {
-                    throw output.streamError ?? BackupServiceError.writeFailed
-                }
-                written += chunk
-            }
-
-            if yieldNanos > 0 {
-                try? await Task.sleep(nanoseconds: yieldNanos)
-            } else {
-                await Task.yield()
-            }
-        }
-        _ = totalBytes
-    }
-
-    private func streamWrite(_ data: Data, to destination: URL) async throws {
-        let destinationKind = VolumeInfo.classify(destination)
-        let yieldNanos = Self.yieldNanoseconds(for: destinationKind)
-
-        if !destinationKind.isBandwidthSensitive {
-            try data.write(to: destination, options: .atomic)
-            return
-        }
-
-        guard let output = OutputStream(url: destination, append: false) else {
-            throw BackupServiceError.writeFailed
-        }
-        output.open()
-        defer { output.close() }
-
-        let total = data.count
-        var offset = 0
-        while offset < total {
-            let chunkSize = min(Self.streamChunkBytes, total - offset)
-            try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-                guard let base = raw.baseAddress else { throw BackupServiceError.writeFailed }
-                var written = 0
-                while written < chunkSize {
-                    let w = output.write(
-                        base.advanced(by: offset + written).assumingMemoryBound(to: UInt8.self),
-                        maxLength: chunkSize - written
-                    )
-                    if w <= 0 {
-                        throw output.streamError ?? BackupServiceError.writeFailed
-                    }
-                    written += w
-                }
-            }
-            offset += chunkSize
-
-            if yieldNanos > 0 {
-                try? await Task.sleep(nanoseconds: yieldNanos)
-            } else {
-                await Task.yield()
-            }
-        }
-    }
-
-    private static func yieldNanoseconds(for kind: VolumeKind) -> UInt64 {
-        switch kind {
-        case .network: return 100_000_000
-        case .fileProvider: return 50_000_000
-        default: return 0
-        }
-    }
 
     /// Create YYYY/MM/DD folder structure
     private func createDateFolder(in baseURL: URL, for date: Date?) throws -> URL {
