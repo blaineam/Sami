@@ -95,11 +95,9 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-More of Sami speaks your language: age filters, space-saved totals, the Films group in the tag editor and several Settings summaries were still in English, and Apple's Files and Shortcuts apps are now called by their local names.
+AVIF files Sami makes now open everywhere. A picture with an odd width or height used to become an AVIF that some web browsers showed a pixel too large, or couldn't open at all. Sami now writes it so every browser can.
 
-Folder tasks show a picture of each photo in their preview instead of a generic icon, and the task list and preview are easier to read in Light mode. The video summary in Settings no longer shows a stray bracket next to HDR.
-
-New App Store previews in every language.
+The folder you choose for downloads now stays the same from one launch to the next.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.0.4
 
 ### Fixed
 - **AVIF opens everywhere.** An AVIF Sami wrote from an odd-sized picture opened only on

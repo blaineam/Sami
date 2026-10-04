@@ -97,11 +97,9 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-Noch mehr von Sami spricht deine Sprache: Altersfilter, gesparte Speicherplatz-Summen, die Gruppe „Filme“ im Tag-Editor und einige Zusammenfassungen in den Einstellungen waren noch auf Englisch, und Apples Dateien und Kurzbefehle heißen jetzt auch hier so.
+AVIF-Dateien aus Sami lassen sich jetzt überall öffnen. Bilder mit ungerader Breite oder Höhe wurden zu AVIF-Dateien, die manche Webbrowser ein Pixel zu groß oder gar nicht anzeigten. Jetzt schreibt Sami sie so, dass jeder Browser sie öffnet.
 
-Ordner-Aufgaben zeigen in der Vorschau ein Bild jedes Fotos statt eines allgemeinen Symbols, und Aufgabenliste wie Vorschau lassen sich im hellen Modus besser lesen. In der Video-Zusammenfassung in den Einstellungen steht keine überflüssige Klammer mehr neben HDR.
-
-Neue App Store-Vorschauen in allen Sprachen.
+Der Ordner, den du für Downloads auswählst, bleibt jetzt von Start zu Start derselbe.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

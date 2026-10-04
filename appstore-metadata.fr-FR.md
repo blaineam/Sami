@@ -97,11 +97,9 @@ compression photo,compresser vidéo,réduire pdf,nettoyage stockage,optimiser m�
 Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des médias. Comparez chaque modification avant de valider. Automatisez avec Shortcuts.
 
 ## whats_new
-Sami parle encore mieux votre langue : les filtres par âge, les totaux d'espace libéré, le groupe Films de l'éditeur de tags et plusieurs résumés des Réglages étaient encore en anglais, et les apps Fichiers et Raccourcis d'Apple portent désormais leur nom local.
+Les fichiers AVIF créés par Sami s'ouvrent désormais partout. Une image de largeur ou de hauteur impaire donnait un AVIF que certains navigateurs affichaient avec un pixel de trop, ou n'ouvraient pas du tout. Sami l'écrit maintenant pour que tous les navigateurs puissent l'ouvrir.
 
-Les tâches de dossier affichent un aperçu de chaque photo au lieu d'une icône générique, et la liste des tâches comme l'aperçu se lisent mieux en mode clair. Le résumé vidéo des Réglages n'affiche plus de parenthèse parasite à côté de HDR.
-
-De nouveaux aperçus sur l'App Store dans toutes les langues.
+Le dossier que vous choisissez pour les téléchargements reste désormais le même d'un lancement à l'autre.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
