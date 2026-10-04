@@ -421,12 +421,24 @@ struct TaskEditorView: View {
 
                             if case .photosLibrary = sourceType {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Picker("Live Photos", selection: $livePhotoHandling) {
-                                        ForEach(LivePhotoHandling.allCases) { handling in
-                                            Text(handling.title).tag(handling)
+                                    // Labelled by hand: a menu picker in this
+                                    // layout draws only its value, which left
+                                    // "Leave Alone" floating with no subject.
+                                    // Side by side when it fits, stacked when a
+                                    // translation is too long to share a line.
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack {
+                                            Text("Live Photos")
+                                                .font(.subheadline)
+                                            Spacer()
+                                            livePhotoPicker
+                                        }
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Live Photos")
+                                                .font(.subheadline)
+                                            livePhotoPicker
                                         }
                                     }
-                                    .font(.subheadline)
                                     Text(livePhotoHandling.explanation)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -850,11 +862,20 @@ struct TaskEditorView: View {
                         Toggle("Enable Automation", isOn: $isAutomated)
 
                         if isAutomated {
-                            Picker("Schedule", selection: $scheduleInterval) {
-                                Text("None").tag(Optional<ScheduleInterval>.none)
-                                ForEach(ScheduleInterval.allCases) { interval in
-                                    Label(interval.rawValue, systemImage: interval.icon).tag(Optional(interval))
+                            // Labelled by hand, like Live Photos: in this layout
+                            // a menu picker draws only its value ("None").
+                            HStack {
+                                Text("Schedule")
+                                Spacer()
+                                Picker("Schedule", selection: $scheduleInterval) {
+                                    Text("None").tag(Optional<ScheduleInterval>.none)
+                                    ForEach(ScheduleInterval.allCases) { interval in
+                                        Label(interval.localizedName, systemImage: interval.icon)
+                                            .tag(Optional(interval))
+                                    }
                                 }
+                                .labelsHidden()
+                                .fixedSize()
                             }
 
                             Toggle("Only When Charging", isOn: $runWhenCharging)
@@ -902,8 +923,13 @@ struct TaskEditorView: View {
     private var bottomNavigationBar: some View {
         HStack(spacing: 12) {
             // Cancel button (always visible)
+            // Every button keeps its own width on one line; with Back shown
+            // as well, four buttons in a phone's width used to break each
+            // label mid-word ("Can-cel", "Bac k").
             Button("Cancel") { dismiss() }
                 .buttonStyle(.bordered)
+                .lineLimit(1)
+                .fixedSize()
 
             // Back button
             if currentStep > 0 {
@@ -911,16 +937,29 @@ struct TaskEditorView: View {
                     withAnimation { currentStep -= 1 }
                 } label: {
                     Label("Back", systemImage: "chevron.left")
+                        #if os(iOS)
+                        // A chevron alone on a phone: four labelled buttons
+                        // don't fit its width in the longer languages.
+                        .labelStyle(.iconOnly)
+                        #endif
                 }
                 .buttonStyle(.bordered)
+                .lineLimit(1)
+                .fixedSize()
             }
 
             Spacer()
 
             // Save with defaults (skip to end)
             if currentStep < totalSteps - 1 {
-                Button("Save with Defaults") {
-                    attemptSave()
+                // The one control that gives way: where its full label doesn't
+                // fit (a phone, with Back showing, in a longer language) it
+                // says just "Save", which is what it does.
+                ViewThatFits(in: .horizontal) {
+                    Button("Save with Defaults") { attemptSave() }
+                        .lineLimit(1)
+                    Button("Save") { attemptSave() }
+                        .lineLimit(1)
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -936,6 +975,8 @@ struct TaskEditorView: View {
                         .labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(.borderedProminent)
+                .lineLimit(1)
+                .fixedSize()
             } else {
                 Button("Save") {
                     attemptSave()
@@ -944,7 +985,11 @@ struct TaskEditorView: View {
                 .disabled(name.isEmpty)
             }
         }
+        #if os(iOS)
+        .padding(.horizontal, 16)
+        #else
         .padding(.horizontal, 24)
+        #endif
         .padding(.vertical, 12)
         .background(.bar)
     }
@@ -1027,6 +1072,17 @@ struct TaskEditorView: View {
         }
         .padding()
         .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// One line at its own width: wrapped, the value ran into the caption.
+    private var livePhotoPicker: some View {
+        Picker("Live Photos", selection: $livePhotoHandling) {
+            ForEach(LivePhotoHandling.allCases) { handling in
+                Text(handling.title).tag(handling)
+            }
+        }
+        .labelsHidden()
+        .fixedSize()
     }
 
     private func advancedToggle(_ title: String, isOn: Binding<Bool>) -> some View {

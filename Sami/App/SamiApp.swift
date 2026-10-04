@@ -76,7 +76,7 @@ struct SamiApp: App {
                         #endif
                     }
                     #if DEBUG
-                    await SamiQAHooks.runIfRequested()
+                    await SamiQAHooks.runIfRequested(appState: appState)
                     #endif
                 }
         }

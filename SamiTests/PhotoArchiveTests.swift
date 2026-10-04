@@ -65,6 +65,38 @@ struct PhotoArchiveFileTests {
         #expect(leftovers.isEmpty)
     }
 
+    @Test("A large verified copy to the backup destination, and its reachability probe")
+    func verifiedCopyToDestination() async throws {
+        // A real network share when SAMI_QA_ARCHIVE_ROOT names one.
+        let shared = ProcessInfo.processInfo.environment["SAMI_QA_ARCHIVE_ROOT"]
+            .flatMap { $0.isEmpty ? nil : $0 }
+        let base = shared.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.temporaryDirectory
+        let destination = base.appendingPathComponent("copy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        try PhotoArchive(root: destination).checkReachable(needingBytes: 1)
+
+        let local = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: local) }
+        var data = Data(count: 48 * 1024 * 1024)
+        data.withUnsafeMutableBytes { raw in
+            for i in stride(from: 0, to: raw.count, by: 4096) { raw[i] = UInt8(truncatingIfNeeded: i / 4096) }
+        }
+        let source = local.appendingPathComponent("clip.mov")
+        try data.write(to: source)
+
+        let target = destination.appendingPathComponent("clip.mov")
+        let (digest, size) = try await VerifiedCopy.copy(from: source, to: target)
+        #expect(size == Int64(data.count))
+        #expect(digest == Self.sha256(data))
+        #expect(try VerifiedCopy.sha256(of: target).0 == digest)
+        // Writing it again over itself replaces it cleanly.
+        _ = try await VerifiedCopy.copy(from: source, to: target)
+        let names = try FileManager.default.contentsOfDirectory(atPath: destination.path)
+        #expect(names == ["clip.mov"])
+    }
+
     @Test("A source that no longer matches its recorded checksum is refused")
     func rottedSourceIsRefused() async throws {
         let directory = try Self.temporaryDirectory()
@@ -227,6 +259,27 @@ struct AutomationScheduleTests {
         #expect(AutomationScheduler.dueTasks(in: [task], now: now.addingTimeInterval(3600)).count == 1)
     }
 
+    @Test("Work a background run left is due as soon as Sami is open, despite that run's attempt")
+    func deferredWorkRunsInForeground() {
+        let now = Date()
+        let task = scheduledTask(.daily, lastRun: now.addingTimeInterval(-600))
+        let id = task.id.uuidString
+        defer {
+            for key in ["attempted", "foreground", "foreground-attempted"] {
+                UserDefaults.standard.removeObject(forKey: "com.sami.automation.\(key).\(id)")
+            }
+        }
+        AutomationScheduler.noteAttempted(task.id, at: now.addingTimeInterval(-300))
+        AutomationScheduler.setForegroundWork(true, for: task.id)
+        // Not due by schedule, and a background attempt five minutes ago —
+        // but Sami is open and there is work only it can do.
+        #expect(AutomationScheduler.dueTasks(in: [task], now: now).isEmpty)
+        #expect(AutomationScheduler.dueTasks(in: [task], now: now, inForeground: true).count == 1)
+        // A foreground attempt that just happened (and failed) waits the hour.
+        AutomationScheduler.noteForegroundAttempted(task.id, at: now.addingTimeInterval(-60))
+        #expect(AutomationScheduler.dueTasks(in: [task], now: now, inForeground: true).isEmpty)
+    }
+
     @Test("A run that found nothing counts as done until the next interval")
     func emptyRunCounts() {
         let now = Date()
@@ -277,6 +330,18 @@ struct PhotoArchiveLibraryTests {
     private static func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("archive-lib-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// Where backups go: a temporary folder, or — when `SAMI_QA_ARCHIVE_ROOT`
+    /// names one (passed as `TEST_RUNNER_SAMI_QA_ARCHIVE_ROOT`) — a fresh folder
+    /// on that destination, so the same tests run against a real network share.
+    private static func archiveRoot() throws -> URL {
+        guard let shared = ProcessInfo.processInfo.environment["SAMI_QA_ARCHIVE_ROOT"],
+              !shared.isEmpty else { return try temporaryDirectory() }
+        let url = URL(fileURLWithPath: shared, isDirectory: true)
+            .appendingPathComponent("run-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -393,6 +458,34 @@ struct PhotoArchiveLibraryTests {
         Set(AlbumSnapshot.albums(containing: asset).map(\.localIdentifier))
     }
 
+    // MARK: Seeding for UI checks
+
+    /// Fills a simulator library for driving the real UI by hand: two JPEGs,
+    /// a Live Photo and a video, dated 2020, favourited, in "Sami QA". Runs
+    /// only when SAMI_QA_SEED is set (as TEST_RUNNER_SAMI_QA_SEED).
+    @Test("Seed the library for a UI walkthrough",
+          .enabled(if: ProcessInfo.processInfo.environment["SAMI_QA_SEED"] != nil))
+    func seedForUIWalkthrough() async throws {
+        let album = try await Self.album(titled: "Sami QA")
+        _ = try await Self.addJPEG(in: album)
+        _ = try await Self.addJPEG(in: album)
+        _ = try await Self.addLivePhoto(in: album)
+
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frames = try (0..<90).map { index in
+            AnimatedImage.Frame(
+                image: try #require(Self.noisyImage(width: 1920, height: 1080, seed: UInt32(index + 100))),
+                delay: 1.0 / 30)
+        }
+        let video = directory.appendingPathComponent("QA_CLIP.MOV")
+        try await LivePhotoService.writeVideo(frames: frames, to: video, identifier: UUID().uuidString)
+        _ = try await PhotosService().createAsset(
+            resources: [.init(type: .video, url: video, originalFilename: "QA_CLIP.MOV")],
+            metadata: .init(creationDate: Self.takenAt, location: Self.takenWhere, isFavorite: true, isHidden: false),
+            albums: [album], moveFiles: false)
+    }
+
     // MARK: Tests
 
     @Test("An unreachable destination stops the asset with nothing changed")
@@ -441,7 +534,7 @@ struct PhotoArchiveLibraryTests {
     func photoArchivedThenReplaced() async throws {
         let album = try await Self.album(titled: "Sami QA")
         let original = try await Self.addJPEG(in: album)
-        let root = try Self.temporaryDirectory()
+        let root = try Self.archiveRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try Self.store()
 
@@ -488,7 +581,7 @@ struct PhotoArchiveLibraryTests {
     func livePhotoStaysLive() async throws {
         let album = try await Self.album(titled: "Sami QA")
         let original = try await Self.addLivePhoto(in: album)
-        let root = try Self.temporaryDirectory()
+        let root = try Self.archiveRoot()
         defer { try? FileManager.default.removeItem(at: root) }
 
         let outcome = try await Self.pipeline(archive: PhotoArchive(root: root), store: try Self.store())
@@ -511,7 +604,7 @@ struct PhotoArchiveLibraryTests {
     func restoreFromBackup() async throws {
         let album = try await Self.album(titled: "Sami QA")
         let original = try await Self.addJPEG(in: album)
-        let root = try Self.temporaryDirectory()
+        let root = try Self.archiveRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         _ = try await Self.pipeline(archive: PhotoArchive(root: root), store: try Self.store())
             .process(Self.mediaAsset(original, type: .jpeg)) { _, _ in }

@@ -48,9 +48,43 @@ export default {
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
       destination: 'platform=iOS Simulator,name=iPhone 17 Pro',
-      extraArgs: ['-only-testing:SamiTests', '-parallel-testing-enabled', 'NO'],
+      // The Photos-library half of PhotoArchiveTests needs a simulator with
+      // Photos access and would only SKIP here — reported as a pass. It runs
+      // in `photos-archive` below, which provisions access and fails on skips.
+      extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
+                  '-parallel-testing-enabled', 'NO'],
       description: 'SamiTests unit suite (Swift Testing, iOS simulator)',
       tags: ['regression'],
+    },
+
+    // ── The Photos archive pipeline against a REAL simulator photo library:
+    //    an unreachable backup changes nothing, backups are checksum-verified,
+    //    the compressed copy keeps date/place/favourite/albums, a Live Photo
+    //    stays live, a restore is byte-for-byte the original, and the
+    //    automation schedule. scripts/qa-photos-archive.sh owns its own
+    //    "Sami Archive QA" simulator (grants Photos, incl. the iOS 26.5
+    //    auth_version fix), FAILS if the library tests skip, and shuts the
+    //    simulator down afterwards.
+    'photos-archive': {
+      type: 'cmd',
+      cmd: './scripts/qa-photos-archive.sh',
+      description: 'Photos archive pipeline on a real simulator library (fails on skips)',
+      tags: ['regression'],
+    },
+
+    // ── The same, with every backup written to the NAS over SMB — the setup
+    //    the feature exists for. Needs the LAN and the share's login in the
+    //    Keychain (it mounts with `mount volume`), so it is not a release gate;
+    //    run it when touching PhotoArchive / VerifiedCopy.
+    'photos-archive-nas': {
+      type: 'cmd',
+      cmd: './scripts/qa-photos-archive.sh',
+      env: {
+        SAMI_QA_NAS_URL: process.env.SAMI_QA_NAS_URL ?? 'smb://nas.invalid/QA',
+        SAMI_QA_NAS_MOUNT: process.env.SAMI_QA_NAS_MOUNT ?? '/Volumes/QA',
+        SAMI_QA_ARCHIVE_ROOT: process.env.SAMI_QA_ARCHIVE_ROOT ?? '/Volumes/QA/SamiQA',
+      },
+      description: 'Photos archive pipeline with backups on the NAS (SMB)',
     },
 
     // ── macOS is BUILD-ONLY, and that is a deliberate, verified choice.
@@ -83,5 +117,5 @@ export default {
   // 'migration' and it will be picked up here automatically.)
   migration: ['unit'],
 
-  release: { requireGreen: ['unit', 'macos'] },
+  release: { requireGreen: ['unit', 'photos-archive', 'macos'] },
 };

@@ -23,7 +23,8 @@ import os
 @MainActor
 enum SamiQAHooks {
     /// Entry point, called from SamiApp's root `.task` after AppState is up.
-    static func runIfRequested() async {
+    static func runIfRequested(appState: AppState) async {
+        await runBackgroundRunIfRequested(appState: appState)
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-SamiQALongOptimize"), index + 1 < args.count else {
             return
@@ -56,6 +57,23 @@ enum SamiQAHooks {
         }
 
         await runResumeProbeIfRequested()
+    }
+
+    /// The scheduled-task background run, driven from a launch argument
+    /// (`-SamiQABackgroundRun`): every scheduled task through the same code
+    /// a BGProcessingTask launch uses, as `.background` — photos on the CPU,
+    /// videos and Live Photos deferred, a notification instead of the delete
+    /// prompt. Press Home straight after launching to run it backgrounded.
+    static func runBackgroundRunIfRequested(appState: AppState) async {
+        #if os(iOS)
+        guard ProcessInfo.processInfo.arguments.contains("-SamiQABackgroundRun") else { return }
+        shortcutJobLog.info("QA background run: starting")
+        let completed = await BackgroundRunner.runDueTasks(appState: appState, includeNotDue: true)
+        for task in appState.taskDefinitions where AutomationScheduler.isScheduled(task) {
+            shortcutJobLog.info("QA background run: \(task.name, privacy: .public) → \(String(describing: appState.taskStatus(for: task.id)), privacy: .public); foreground work left: \(AutomationScheduler.hasForegroundWork(task.id), privacy: .public)")
+        }
+        shortcutJobLog.info("QA background run: done (completed \(completed, privacy: .public))")
+        #endif
     }
 
     /// Bug 1 evidence (sim): continued-processing is denied in the simulator,

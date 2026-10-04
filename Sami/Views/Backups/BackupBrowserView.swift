@@ -435,6 +435,9 @@ struct BackupItemDetailView: View {
     @State private var deleteCopy = true
     @State private var originalInLibrary: PHAsset?
     @State private var replacementInLibrary: PHAsset?
+    /// Set once this screen has put the original back, so it says so and
+    /// can't be tapped into a second copy.
+    @State private var restoredIdentifier: String?
     @State private var isWorking = false
     @State private var resultMessage: String?
     @State private var errorMessage: String?
@@ -578,6 +581,9 @@ struct BackupItemDetailView: View {
     }
 
     private var libraryStateText: String {
+        if restoredIdentifier != nil {
+            return String(localized: "Restored to your library")
+        }
         if originalInLibrary != nil {
             return String(localized: "Original still in your library")
         }
@@ -601,7 +607,9 @@ struct BackupItemDetailView: View {
     @ViewBuilder
     private var actions: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if originalInLibrary != nil {
+            if restoredIdentifier != nil {
+                EmptyView()
+            } else if originalInLibrary != nil {
                 Text("The original hasn't been deleted yet — it's in the Deletion Queue. Keeping it takes it out of the queue; nothing has to be copied back.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -652,6 +660,7 @@ struct BackupItemDetailView: View {
                 // Restored on purpose: never compress it again.
                 let store = OptimizedAssetStore(modelContainer: modelContext.container)
                 try? await store.markHandled(assetIdentifier: result.localIdentifier, size: item.size)
+                restoredIdentifier = result.localIdentifier
 
                 var message = String(localized: "\(item.displayName) is back in your library, with its original date, place and albums.")
                 if result.editsDropped {

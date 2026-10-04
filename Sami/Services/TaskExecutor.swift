@@ -227,7 +227,7 @@ final class TaskExecutor {
         preSelectedAssets: [MediaAsset]? = nil,
         origin: Origin
     ) async throws {
-        let settings = task.optimizationConfig.toOptimizationSettings()
+        let settings = task.photosScanSettings
         let config = task.optimizationConfig
 
         // Check for cancellation before starting scan
@@ -258,6 +258,7 @@ final class TaskExecutor {
                 settings: settings,
                 optimizedIdentifiers: optimizedIdentifiers,
                 includeLivePhotos: config.livePhotoHandling != .skip,
+                needsAlbumMembership: task.scanNeedsAlbumMembership,
                 progressCallback: { [appState] found, _ in
                     Task { @MainActor in
                         if appState.isOptimizing {

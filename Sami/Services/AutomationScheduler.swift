@@ -50,6 +50,7 @@ final class AutomationScheduler {
         for task in Self.dueTasks(in: appState.taskDefinitions, now: now, inForeground: true)
         where !appState.pendingWatchedTaskTriggers.contains(task.id) && appState.runningTaskId != task.id {
             Self.noteAttempted(task.id, at: now)
+            Self.noteForegroundAttempted(task.id, at: now)
             appState.pendingWatchedTaskTriggers.append(task.id)
         }
         appState.executor?.drainTriggers()
@@ -80,8 +81,11 @@ final class AutomationScheduler {
         in tasks: [TaskDefinition], now: Date, inForeground: Bool = false
     ) -> [TaskDefinition] {
         tasks.filter { task in
+            // A background run's own attempt doesn't hold this back — it is
+            // the reason the work is waiting. Only a foreground attempt that
+            // failed (the destination offline, say) waits out the retry.
             if inForeground, isScheduled(task), hasForegroundWork(task.id),
-               (lastAttempted(task.id).map { now.timeIntervalSince($0) >= retryInterval } ?? true) {
+               (lastForegroundAttempted(task.id).map { now.timeIntervalSince($0) >= retryInterval } ?? true) {
                 return true
             }
             guard let due = nextDueDate(for: task) else { return false }
@@ -118,6 +122,14 @@ final class AutomationScheduler {
 
     static func hasForegroundWork(_ taskID: UUID) -> Bool {
         UserDefaults.standard.bool(forKey: "com.sami.automation.foreground.\(taskID.uuidString)")
+    }
+
+    static func noteForegroundAttempted(_ taskID: UUID, at date: Date = Date()) {
+        UserDefaults.standard.set(date, forKey: "com.sami.automation.foreground-attempted.\(taskID.uuidString)")
+    }
+
+    static func lastForegroundAttempted(_ taskID: UUID) -> Date? {
+        UserDefaults.standard.object(forKey: "com.sami.automation.foreground-attempted.\(taskID.uuidString)") as? Date
     }
 
     static func noteAttempted(_ taskID: UUID, at date: Date = Date()) {
@@ -182,18 +194,33 @@ enum BackgroundRunner {
             Task { @MainActor in appState.cancelOptimization() }
         }
         Task { @MainActor in
-            var completed = true
-            if appState.settings.enableBackgroundOptimization, let executor = appState.executor {
-                let now = Date()
-                for due in AutomationScheduler.dueTasks(in: appState.taskDefinitions, now: now) {
-                    guard !appState.isOptimizing else { completed = false; break }
-                    AutomationScheduler.noteAttempted(due.id, at: now)
-                    await executor.runToCompletion(due, origin: .background)
-                }
-            }
+            let completed = await runDueTasks(appState: appState)
             task.setTaskCompleted(success: completed)
             schedule(tasks: appState.taskDefinitions, settings: appState.settings)
         }
+    }
+
+    /// The work of a background launch: every due scheduled task, as
+    /// ``TaskExecutor/Origin/background``.
+    ///
+    /// - Parameter includeNotDue: run every scheduled task whether due or not.
+    ///   For the QA hook, which has no other way to make one due now.
+    /// - Returns: false when it stopped early.
+    @discardableResult
+    static func runDueTasks(appState: AppState, includeNotDue: Bool = false) async -> Bool {
+        guard appState.settings.enableBackgroundOptimization, let executor = appState.executor else {
+            return true
+        }
+        let now = Date()
+        let tasks = includeNotDue
+            ? appState.taskDefinitions.filter(AutomationScheduler.isScheduled)
+            : AutomationScheduler.dueTasks(in: appState.taskDefinitions, now: now)
+        for due in tasks {
+            guard !appState.isOptimizing else { return false }
+            AutomationScheduler.noteAttempted(due.id, at: now)
+            await executor.runToCompletion(due, origin: .background)
+        }
+        return true
     }
 }
 #endif

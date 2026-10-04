@@ -51,6 +51,18 @@
   own backup. It is now **Keep Originals**, which takes the original out of the queue and
   deletes the compressed copy. Originals with a verified backup carry a badge, and one
   button deletes all of them.
+- **A Photos task's favourites and album filters were ignored.** The library scan used
+  hidden global defaults, which skipped every favourite and every photo in an album,
+  and anything under 5 MB (50 MB for videos), whatever the task said. A task set to
+  "All" found nothing in a library of favourites. The scan now uses the task's own
+  filters. Smart albums like "Videos" and "Live Photos" no longer count as albums.
+- **Deletion Queue thumbnails.** A photo added moments earlier, such as a compressed
+  copy or a restored original, stayed a grey placeholder because only cached thumbnails
+  were asked for.
+- **Task editor on iPhone.** The bottom bar broke "Cancel" and "Back" mid-word with four
+  buttons on screen. It now keeps every button on one line and shortens "Save with
+  Defaults" to "Save" where it doesn't fit. The Schedule and Live Photos menus had no
+  label, and Daily / Weekly / Monthly were shown in English in every language.
 - **Background optimization never ran.** It was never scheduled. When it did run, it
   ignored tasks and backups entirely. It has been replaced by the scheduled-task runner
   above.
@@ -58,6 +70,9 @@
 ### Under the hood
 - Task execution moved out of the task list view into `TaskExecutor`, so a run no longer
   needs a window open.
+- Soren gates the release on a new `photos-archive` suite, which provisions a simulator
+  with Photos access and fails if those tests are skipped. `photos-archive-nas` runs the
+  same tests with every backup written to a NAS over SMB.
 - New tests run the whole pipeline against a real simulator photo library: an
   unreachable destination changes nothing, checksums match, metadata and albums carry
   over, a Live Photo stays live, and a restore is byte-for-byte the original.

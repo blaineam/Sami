@@ -26,40 +26,7 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     // MARK: - Optimization Settings (per-task)
     var optimizationConfig: TaskOptimizationConfig
 
-    // MARK: - Live Photo Handling
-
-/// What a Photos Library task does with a Live Photo.
-enum LivePhotoHandling: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Leave Live Photos alone.
-    case skip
-    /// Compress both halves and keep it a Live Photo.
-    case keepLive
-    /// Keep only the still. The motion is kept in the backup, not the library.
-    case stillOnly
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .skip: return String(localized: "Leave Alone")
-        case .keepLive: return String(localized: "Compress, Keep Live")
-        case .stillOnly: return String(localized: "Keep Still Only")
-        }
-    }
-
-    var explanation: String {
-        switch self {
-        case .skip:
-            return String(localized: "Live Photos are not changed.")
-        case .keepLive:
-            return String(localized: "The photo and its video are both compressed and saved as one Live Photo again.")
-        case .stillOnly:
-            return String(localized: "Only the photo stays in your library. The motion is kept with the original in the backup, so a backup is required.")
-        }
-    }
-}
-
-// MARK: - Automation Rules
+    // MARK: - Automation Rules
     var automationRules: AutomationRules?
 
     // MARK: - Preview Behavior
@@ -585,6 +552,32 @@ struct TaskOptimizationConfig: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Library Scan
+
+extension TaskDefinition {
+    /// Settings for scanning the library for this task.
+    ///
+    /// The scan pre-filters by age, size, favourites and album membership.
+    /// Those used to come from global defaults (skip favourites, skip album
+    /// members, 5 MB / 50 MB minimums) that the task editor never showed, so a
+    /// task set to "All" still skipped every favourite and everything in an
+    /// album. They are the task's own filters now.
+    var photosScanSettings: OptimizationSettings {
+        var settings = optimizationConfig.toOptimizationSettings()
+        settings.timeWindow = mediaTypeFilter.olderThan
+        settings.excludeFavorites = mediaTypeFilter.favoriteFilter == .unfavoritedOnly
+        settings.excludeAlbumMembers = mediaTypeFilter.albumMembershipFilter == .notInAlbumOnly
+        settings.minImageSizeBytes = mediaTypeFilter.minFileSize
+        settings.minVideoSizeBytes = mediaTypeFilter.minFileSize
+        return settings
+    }
+
+    /// Whether the scan has to look up album membership for the filter.
+    var scanNeedsAlbumMembership: Bool {
+        mediaTypeFilter.albumMembershipFilter != .all
+    }
+}
+
 // MARK: - Live Photo Handling
 
 /// What a Photos Library task does with a Live Photo.
@@ -641,6 +634,16 @@ enum ScheduleInterval: String, Codable, CaseIterable, Identifiable, Sendable {
     case monthly = "Monthly"
 
     var id: String { rawValue }
+
+    /// The name shown on screen. The raw value is persisted, so it stays
+    /// English; drawn as-is it put "Daily" into every translation.
+    var localizedName: String {
+        switch self {
+        case .daily: return String(localized: "Daily")
+        case .weekly: return String(localized: "Weekly")
+        case .monthly: return String(localized: "Monthly")
+        }
+    }
 
     /// How long after one run the next is due.
     nonisolated var duration: TimeInterval {

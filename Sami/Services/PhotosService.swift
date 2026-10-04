@@ -31,12 +31,14 @@ actor PhotosService {
     func fetchOptimizableAssets(
         settings: OptimizationSettings,
         optimizedIdentifiers: Set<String>,
-        includeLivePhotos: Bool = false
+        includeLivePhotos: Bool = false,
+        needsAlbumMembership: Bool = false
     ) async throws -> [MediaAsset] {
         try await fetchOptimizableAssetsWithProgress(
             settings: settings,
             optimizedIdentifiers: optimizedIdentifiers,
             includeLivePhotos: includeLivePhotos,
+            needsAlbumMembership: needsAlbumMembership,
             progressCallback: nil
         )
     }
@@ -49,6 +51,7 @@ actor PhotosService {
         settings: OptimizationSettings,
         optimizedIdentifiers: Set<String>,
         includeLivePhotos: Bool = false,
+        needsAlbumMembership: Bool = false,
         progressCallback: ((Int, Int) -> Void)?
     ) async throws -> [MediaAsset] {
         let fetchOptions = PHFetchOptions()
@@ -117,7 +120,8 @@ actor PhotosService {
             let fileName = primaryResource.originalFilename
 
             // Check album membership if setting is enabled
-            let isInAlbum = settings.excludeAlbumMembers ? self.isAssetInAlbum(asset) : false
+            let isInAlbum = (settings.excludeAlbumMembers || needsAlbumMembership)
+                ? self.isAssetInAlbum(asset) : false
             if settings.excludeAlbumMembers && isInAlbum { return }
 
             let mediaAsset = MediaAsset(
@@ -572,7 +576,11 @@ actor PhotosService {
         await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = false  // Don't wait for network for thumbnails
-            options.deliveryMode = .fastFormat  // Single callback with fast delivery
+            // Opportunistic, waiting for the final image: `.fastFormat` hands
+            // back only what is already cached, which for a photo added
+            // moments ago (a compressed copy, a restored original) is nothing,
+            // and the grid drew a placeholder for good.
+            options.deliveryMode = .opportunistic
             options.resizeMode = .fast
             options.isSynchronous = false
 
@@ -585,11 +593,12 @@ actor PhotosService {
                 targetSize: size,
                 contentMode: .aspectFill,
                 options: options
-            ) { image, _ in
+            ) { image, info in
                 lock.lock()
                 defer { lock.unlock() }
 
-                guard !hasResumed else { return }
+                let isDegraded = (info?[PHImageResultIsDegradedKey] as? NSNumber)?.boolValue ?? false
+                guard !hasResumed, !isDegraded else { return }
                 hasResumed = true
                 continuation.resume(returning: image)
             }
@@ -665,37 +674,11 @@ actor PhotosService {
         return identifiers
     }
 
+    /// In one of the person's own albums. Smart albums are the library
+    /// sorting by kind ("Videos", "Live Photos", "Favorites", "Selfies"), so
+    /// counting them made every video and Live Photo an "album member".
     private nonisolated func isAssetInAlbum(_ asset: PHAsset) -> Bool {
-        let albumTypes: [PHAssetCollectionType] = [.album, .smartAlbum]
-
-        for type in albumTypes {
-            let collections = PHAssetCollection.fetchAssetCollectionsContaining(
-                asset,
-                with: type,
-                options: nil
-            )
-
-            if collections.count > 0 {
-                // Exclude system smart albums like "Recents", "All Photos"
-                var hasUserAlbum = false
-                collections.enumerateObjects { collection, _, stop in
-                    // User-created albums or meaningful smart albums
-                    if collection.assetCollectionType == .album ||
-                       (collection.assetCollectionType == .smartAlbum &&
-                        collection.assetCollectionSubtype != .smartAlbumUserLibrary &&
-                        collection.assetCollectionSubtype != .smartAlbumRecentlyAdded) {
-                        hasUserAlbum = true
-                        stop.pointee = true
-                    }
-                }
-
-                if hasUserAlbum {
-                    return true
-                }
-            }
-        }
-
-        return false
+        !AlbumSnapshot.collections(containing: asset).isEmpty
     }
 }
 
