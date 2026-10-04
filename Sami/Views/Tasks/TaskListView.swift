@@ -791,6 +791,21 @@ struct TaskListView: View {
             return
         }
 
+        // Resolve per-task backup folder (replaces the former global backupService).
+        // Service is nil when backup is off or the bookmark can't be resolved.
+        let backupContext = try? await resolveTaskBackup(task: task)
+        let backupService = backupContext?.service
+        defer {
+            if let context = backupContext, context.needsRelease {
+                context.folderURL.stopAccessingSecurityScopedResource()
+            }
+        }
+        // Replacing a Photos asset discards the original, so a task that asked for a
+        // backup must not run without one (e.g. the NAS share is unreachable).
+        if task.optimizationConfig.createBackup && backupService == nil {
+            throw BackupServiceError.accessDenied
+        }
+
         let totalBytes = filteredAssets.reduce(Int64(0)) { $0 + $1.fileSize }
         await MainActor.run {
             appState.startOptimization(
@@ -802,16 +817,6 @@ struct TaskListView: View {
 
         let imageOptimizer = ImageOptimizer()
         let videoOptimizer = VideoOptimizer()
-
-        // Resolve per-task backup folder (replaces the former global backupService).
-        // Service is nil when backup is off or the bookmark can't be resolved.
-        let backupContext = try? await resolveTaskBackup(task: task)
-        let backupService = backupContext?.service
-        defer {
-            if let context = backupContext, context.needsRelease {
-                context.folderURL.stopAccessingSecurityScopedResource()
-            }
-        }
 
         for asset in filteredAssets {
             guard appState.isOptimizing else { break }
@@ -1377,12 +1382,14 @@ struct TaskListView: View {
 
             let (data, _) = try await photosService.requestImageData(for: asset.phAsset)
 
+            // A failed backup leaves the original in Photos untouched.
             if let backupService {
-                if let backupURL = await backupService.backupImage(
+                guard let backupURL = await backupService.backupImage(
                     data: data, fileName: asset.fileName, creationDate: asset.creationDate
-                ) {
-                    backupPath = backupURL.path
+                ) else {
+                    throw BackupServiceError.writeFailed
                 }
+                backupPath = backupURL.path
             }
 
             await MainActor.run {
@@ -1456,11 +1463,12 @@ struct TaskListView: View {
             let videoURL = try await photosService.requestVideoURL(for: asset.phAsset)
 
             if let backupService {
-                if let backupURL = await backupService.backupVideo(
+                guard let backupURL = await backupService.backupVideo(
                     at: videoURL, creationDate: asset.creationDate
-                ) {
-                    backupPath = backupURL.path
+                ) else {
+                    throw BackupServiceError.writeFailed
                 }
+                backupPath = backupURL.path
             }
 
             await MainActor.run {

@@ -89,9 +89,8 @@ actor BackupService {
         return destinationURL
     }
 
-    /// Backup a video file before optimization. Never throws — failures return nil so
-    /// video optimization can continue without a backup (matches the prior behavior
-    /// contract for the Photos Library pipeline).
+    /// Backup a video file before optimization. Never throws — failures return nil, and
+    /// the Photos Library pipeline then skips the asset rather than replace it unbacked.
     func backupVideo(at url: URL, creationDate: Date?) async -> URL? {
         do {
             let dateFolder = try createDateFolder(in: backupFolder, for: creationDate)

@@ -24,6 +24,12 @@ final class BackgroundTaskService: Sendable {
             return
         }
 
+        // This pass has no backup folder, so it must not replace originals the
+        // user asked to have backed up first.
+        guard !settings.createBackup else {
+            return
+        }
+
         // Create services
         let photosService = PhotosService()
         let imageOptimizer = ImageOptimizer()
