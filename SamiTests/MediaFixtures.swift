@@ -129,16 +129,18 @@ enum MediaFixtures {
         _ input: AVAssetWriterInput, label: String, count: Int,
         append: @escaping @Sendable (Int) -> Void
     ) async {
+        // Only touched from the track's own serial queue.
+        nonisolated(unsafe) let track = input
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             let next = Position()
-            input.requestMediaDataWhenReady(on: DispatchQueue(label: label)) {
-                while input.isReadyForMoreMediaData, next.value < count {
+            track.requestMediaDataWhenReady(on: DispatchQueue(label: label)) {
+                while track.isReadyForMoreMediaData, next.value < count {
                     append(next.value)
                     next.value += 1
                 }
                 if next.value >= count, !next.finished {
                     next.finished = true
-                    input.markAsFinished()
+                    track.markAsFinished()
                     done.resume()
                 }
             }

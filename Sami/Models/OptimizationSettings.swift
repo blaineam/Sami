@@ -2,7 +2,11 @@ import Foundation
 import Lathe
 
 /// User-configurable optimization settings
-struct OptimizationSettings: Codable, Equatable, Sendable {
+///
+/// `nonisolated`: a plain value handed to optimizers that run off the main
+/// actor, which the target otherwise makes every type default to. Only
+/// `save()` and `load()` touch shared state, and they say `@MainActor`.
+nonisolated struct OptimizationSettings: Codable, Equatable, Sendable {
     // MARK: - Time Window
     var timeWindow: TimeWindow = .oneMonth
 

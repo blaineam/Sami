@@ -60,12 +60,12 @@ enum LivePhotoService {
     /// A string, and `"17"`, because the maker-note dictionary is a numbered
     /// vendor blob rather than a named one. It is not documented by Apple; it
     /// is simply what the format does.
-    private static let makerAppleIdentifierKey = "17"
+    private nonisolated static let makerAppleIdentifierKey = "17"
 
     /// The metadata key naming the frame that the still corresponds to.
     ///
     /// No SDK constant exists for this. See the note on the type.
-    private static let stillImageTimeKey = "com.apple.quicktime.still-image-time"
+    private nonisolated static let stillImageTimeKey = "com.apple.quicktime.still-image-time"
 
     // MARK: - Reading what a file claims
 

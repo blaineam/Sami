@@ -85,7 +85,7 @@ actor VideoOptimizer {
                 return try unchangedCopy(of: asset, at: outputURL)
             }
             targetBitrate = Self.bitrate(for: value, ceiling: ceiling)
-            encodeProgress = progressCallback.map { report in { fraction in report(0.3 + fraction * 0.7) } }
+            encodeProgress = progressCallback.map { report in { @Sendable fraction in report(0.3 + fraction * 0.7) } }
         }
 
         try await encode(

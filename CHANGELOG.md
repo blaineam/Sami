@@ -17,6 +17,9 @@
 - Lathe 1.2.0 (from 1.1.0), and the project now requires at least 1.2.0.
 - The TMDb key's keychain constants and cache are no longer tied to the main actor,
   which they were reached from outside of (eight concurrency warnings).
+- The rest of the build's concurrency warnings: Live Photo metadata keys, video
+  progress reporting, and optimization settings (a plain value, no longer tied to the
+  main actor), plus the test fixtures that write sample media.
 
 ## v2.0.3
 

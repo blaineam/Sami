@@ -198,8 +198,11 @@ extension MediaFixtures {
         // queue. Polling `isReadyForMoreMediaData` from a loop that feeds them
         // in turn stalls intermittently — the writer holds one track back
         // until the other catches up, on a schedule the loop cannot see.
-        let pool = try #require(adaptor.pixelBufferPool)
-        let tone = options.audio
+        // Each of these is only touched from its own track's serial queue.
+        nonisolated(unsafe) let pool = try #require(adaptor.pixelBufferPool)
+        nonisolated(unsafe) let frameAdaptor = adaptor
+        nonisolated(unsafe) let picture = input
+        nonisolated(unsafe) let tone = options.audio
             ? try toneSamples(seconds: Double(options.frames) / Double(options.fps))
             : []
         let frames = options.frames, fps = options.fps
@@ -209,35 +212,36 @@ extension MediaFixtures {
             group.addTask {
                 await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                     let next = Counter()
-                    input.requestMediaDataWhenReady(on: DispatchQueue(label: "fixture.video")) {
-                        while input.isReadyForMoreMediaData, next.value < frames {
+                    picture.requestMediaDataWhenReady(on: DispatchQueue(label: "fixture.video")) {
+                        while picture.isReadyForMoreMediaData, next.value < frames {
                             let frame = next.value
                             var buffer: CVPixelBuffer?
                             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
                             guard let pixels = buffer else { break }
                             fill(pixels, frame: frame, width: width, height: height)
-                            adaptor.append(pixels, withPresentationTime:
+                            frameAdaptor.append(pixels, withPresentationTime:
                                 CMTime(value: CMTimeValue(frame), timescale: fps))
                             next.value += 1
                         }
                         if next.value >= frames {
-                            input.markAsFinished()
+                            picture.markAsFinished()
                             done.resume()
                         }
                     }
                 }
             }
             if let audioInput {
+                nonisolated(unsafe) let soundInput = audioInput
                 group.addTask {
                     await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                         let next = Counter()
-                        audioInput.requestMediaDataWhenReady(on: DispatchQueue(label: "fixture.audio")) {
-                            while audioInput.isReadyForMoreMediaData, next.value < tone.count {
-                                audioInput.append(tone[next.value])
+                        soundInput.requestMediaDataWhenReady(on: DispatchQueue(label: "fixture.audio")) {
+                            while soundInput.isReadyForMoreMediaData, next.value < tone.count {
+                                soundInput.append(tone[next.value])
                                 next.value += 1
                             }
                             if next.value >= tone.count {
-                                audioInput.markAsFinished()
+                                soundInput.markAsFinished()
                                 done.resume()
                             }
                         }
