@@ -60,7 +60,10 @@ enum LatheMetadata {
     // `nonisolated` throughout this section: the target defaults to the main
     // actor, and `apiKey` is read from the pool by the `@concurrent` lookups
     // below. Constants and a lock-guarded cache need no actor.
-    private nonisolated static let keychainService = "com.blainemiller.Sami.tmdb"
+    // A unit-test host keeps its own item, so the key round-trip test never
+    // overwrites (or, on a Mac, prompts for) the person's real key.
+    private nonisolated static let keychainService =
+        SamiTestHost.isActive ? "com.blainemiller.Sami.tmdb.unit-tests" : "com.blainemiller.Sami.tmdb"
     private nonisolated static let keychainAccount = "api-key"
 
     /// The user's TMDb key, or nil if they have not given one.

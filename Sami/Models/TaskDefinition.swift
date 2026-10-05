@@ -114,8 +114,11 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     // MARK: - Persistence
     static let userDefaultsKey = "com.sami.taskDefinitions"
     private static let keychainKey = "com.sami.taskDefinitions.data"
-    /// The Keychain service task definitions are stored under.
-    static let keychainService = "com.sami.tasks"
+    /// The Keychain service task definitions are stored under. A unit-test
+    /// host gets a service of its own, so tests never read the person's real
+    /// tasks — on a Mac, reading those from a differently signed test build
+    /// raised a Keychain prompt that hung the test host at launch.
+    static let keychainService = SamiTestHost.isActive ? "com.sami.tasks.unit-tests" : "com.sami.tasks"
 
     /// `keychainService` and `defaults` exist so tests can persist into their
     /// own Keychain service and defaults suite; production takes the defaults.
@@ -800,4 +803,16 @@ enum GridSelectionMode: String, CaseIterable, Identifiable {
         case .selection: return "Tap to select for batch processing"
         }
     }
+}
+
+// MARK: - Unit-test host
+
+/// Whether this process is hosting unit tests. Never true in the app as
+/// people run it: XCTest sets these variables only for a test run.
+enum SamiTestHost {
+    nonisolated static let isActive: Bool = {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["XCTestConfigurationFilePath"] != nil
+            || environment["XCTestSessionIdentifier"] != nil
+    }()
 }

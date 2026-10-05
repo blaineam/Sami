@@ -198,8 +198,9 @@ actor FolderService {
 
     // MARK: - Keychain Helpers
 
-    /// The Keychain service every folder bookmark is stored under.
-    static let bookmarkKeychainService = "com.sami.bookmarks"
+    /// The Keychain service every folder bookmark is stored under; a unit-test
+    /// host uses its own (see `TaskDefinition.keychainService`).
+    static let bookmarkKeychainService = SamiTestHost.isActive ? "com.sami.bookmarks.unit-tests" : "com.sami.bookmarks"
 
     /// Save bookmark data securely in the Keychain
     static func saveBookmarkToKeychain(
