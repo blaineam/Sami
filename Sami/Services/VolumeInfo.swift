@@ -167,14 +167,19 @@ actor ConcurrencyGate {
         await withCheckedContinuation { cont in
             pending.append(cont)
         }
-        inFlight += 1
+        // `release()` handed its slot straight to this waiter, so `inFlight`
+        // already counts it. Counting it again here — after a fresh caller
+        // could have taken the slot the release appeared to free — let more
+        // than `limit` through.
     }
 
     func release() {
-        inFlight = max(0, inFlight - 1)
-        if !pending.isEmpty {
-            let next = pending.removeFirst()
-            next.resume()
+        if pending.isEmpty {
+            inFlight = max(0, inFlight - 1)
+        } else {
+            // Pass the slot to the longest waiter rather than freeing it.
+            pending.removeFirst().resume()
         }
     }
+
 }
