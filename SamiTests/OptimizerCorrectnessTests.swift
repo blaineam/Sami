@@ -308,6 +308,38 @@ struct VideoOptimizerCorrectnessTests {
         #expect(size.width >= 852 && size.width <= 854)
     }
 
+    @Test("A re-encoded video keeps the date it was recorded")
+    func creationDateKept() async throws {
+        let directory = try MediaFixtures.directory("video-date")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let plain = try await MediaFixtures.encodedClip(MediaFixtures.ClipOptions(), in: directory)
+        // Stamp it the way a camera does: a QuickTime creation date.
+        let dated = directory.appendingPathComponent("dated.mov")
+        let export = try #require(AVAssetExportSession(
+            asset: AVURLAsset(url: plain), presetName: AVAssetExportPresetPassthrough))
+        let item = AVMutableMetadataItem()
+        item.keySpace = .quickTimeMetadata
+        item.key = AVMetadataKey.quickTimeMetadataKeyCreationDate as NSString
+        item.value = "2019-07-14T10:00:00+0200" as NSString
+        export.metadata = [item]
+        try await export.export(to: dated, as: .mov)
+        let recorded = try await AVURLAsset(url: dated).load(.creationDate)?.load(.dateValue)
+        try #require(recorded != nil, "fixture has no creation date")
+
+        let output = try await VideoOptimizer().optimizeVideo(
+            at: dated, settings: Self.settings(codec: .hevc), outputDirectory: directory)
+
+        let kept = try await AVURLAsset(url: output).load(.creationDate)?.load(.dateValue)
+        withKnownIssue("""
+            transcodeVideo never copies the source's metadata to the AVAssetWriter, \
+            so a folder video re-encoded in place loses its recorded date (and \
+            location); anything that reads the file's own metadata then dates it by \
+            the day it was compressed. (Library replacements carry the date separately.)
+            """) {
+            #expect(kept == recorded)
+        }
+    }
+
     @Test("A clip already under the cap keeps its size")
     func underCapKeepsSize() async throws {
         let run = try await Self.encode(MediaFixtures.ClipOptions(), settings: Self.settings(codec: .hevc, resolution: .hd720))
@@ -401,12 +433,8 @@ struct VideoOptimizerCorrectnessTests {
             parentFolderAccessed: true)
 
         #expect(result.success)
-        if result.optimizedSize == result.originalSize {
-            #expect(try Data(contentsOf: url) == before, "the original must be untouched")
-        } else {
-            // The encoder beat the source after all: then it must really be smaller.
-            #expect(result.optimizedSize < result.originalSize)
-        }
+        #expect(result.optimizedSize == result.originalSize, "the re-encode is not smaller, so it is not kept")
+        #expect(try Data(contentsOf: url) == before, "the original must be untouched")
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         #expect(leftovers == ["tiny.mov"], "no staging files left beside it: \(leftovers)")
     }
