@@ -114,20 +114,27 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     // MARK: - Persistence
     static let userDefaultsKey = "com.sami.taskDefinitions"
     private static let keychainKey = "com.sami.taskDefinitions.data"
+    /// The Keychain service task definitions are stored under.
+    static let keychainService = "com.sami.tasks"
 
-    static func saveAll(_ tasks: [TaskDefinition]) {
+    /// `keychainService` and `defaults` exist so tests can persist into their
+    /// own Keychain service and defaults suite; production takes the defaults.
+    static func saveAll(
+        _ tasks: [TaskDefinition],
+        keychainService: String = keychainService, defaults: UserDefaults = .standard
+    ) {
         guard let encoded = try? JSONEncoder().encode(tasks) else { return }
         // Store in Keychain for encrypted at-rest storage
         let deleteQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.sami.tasks",
+            kSecAttrService as String: keychainService,
             kSecAttrAccount as String: keychainKey
         ]
         SecItemDelete(deleteQuery as CFDictionary)
 
         let addQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.sami.tasks",
+            kSecAttrService as String: keychainService,
             kSecAttrAccount as String: keychainKey,
             kSecValueData as String: encoded,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
@@ -141,18 +148,20 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
         if status != errSecSuccess {
             // Fall back to UserDefaults to prevent silent data loss
             // (task definitions contain config, not secrets — bookmarks are in Keychain separately)
-            UserDefaults.standard.set(encoded, forKey: userDefaultsKey)
+            defaults.set(encoded, forKey: userDefaultsKey)
         } else {
             // Clean up legacy UserDefaults entry
-            UserDefaults.standard.removeObject(forKey: userDefaultsKey)
+            defaults.removeObject(forKey: userDefaultsKey)
         }
     }
 
-    static func loadAll() -> [TaskDefinition] {
+    static func loadAll(
+        keychainService: String = keychainService, defaults: UserDefaults = .standard
+    ) -> [TaskDefinition] {
         // Try Keychain first
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.sami.tasks",
+            kSecAttrService as String: keychainService,
             kSecAttrAccount as String: keychainKey,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
@@ -166,10 +175,10 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
         }
 
         // Migrate from UserDefaults if present
-        if let data = UserDefaults.standard.data(forKey: userDefaultsKey),
+        if let data = defaults.data(forKey: userDefaultsKey),
            let tasks = try? JSONDecoder().decode([TaskDefinition].self, from: data) {
             // Migrate to Keychain
-            saveAll(tasks)
+            saveAll(tasks, keychainService: keychainService, defaults: defaults)
             return tasks
         }
 

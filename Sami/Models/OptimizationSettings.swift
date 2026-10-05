@@ -113,14 +113,16 @@ nonisolated struct OptimizationSettings: Codable, Equatable, Sendable {
     static let userDefaultsKey = "com.sami.optimizationSettings"
 
     // MARK: - Persistence
-    @MainActor func save() {
+    // `defaults` exists so tests can use their own suite; production takes
+    // `.standard`.
+    @MainActor func save(to defaults: UserDefaults = .standard) {
         if let encoded = try? JSONEncoder().encode(self) {
-            UserDefaults.standard.set(encoded, forKey: Self.userDefaultsKey)
+            defaults.set(encoded, forKey: Self.userDefaultsKey)
         }
     }
 
-    @MainActor static func load() -> OptimizationSettings {
-        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
+    @MainActor static func load(from defaults: UserDefaults = .standard) -> OptimizationSettings {
+        guard let data = defaults.data(forKey: userDefaultsKey),
               let settings = try? JSONDecoder().decode(OptimizationSettings.self, from: data) else {
             return OptimizationSettings()
         }
@@ -131,12 +133,12 @@ nonisolated struct OptimizationSettings: Codable, Equatable, Sendable {
     /// to install the `MenuBarExtra`. The scene is built before `@State` AppState
     /// initializes, so we read the persisted value directly from UserDefaults. Falls
     /// back to `true` (the default) if decoding fails.
-    nonisolated static func readShowMenuBarExtraAtLaunch() -> Bool {
+    nonisolated static func readShowMenuBarExtraAtLaunch(from defaults: UserDefaults = .standard) -> Bool {
         // Decode just the one flag with JSONSerialization: the Codable
         // conformance (and userDefaultsKey) are MainActor-isolated under the
         // project's default actor isolation, and this runs before the actor
         // context exists. The key string mirrors `userDefaultsKey`.
-        guard let data = UserDefaults.standard.data(forKey: "com.sami.optimizationSettings"),
+        guard let data = defaults.data(forKey: "com.sami.optimizationSettings"),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let flag = object["showMenuBarExtra"] as? Bool else {
             return true

@@ -65,7 +65,13 @@ actor FolderService {
     // MARK: - Bookmark Management
 
     /// Save a security-scoped bookmark for a folder URL
-    @MainActor static func saveBookmark(for url: URL, key: String) throws {
+    ///
+    /// `service` and `defaults` exist so tests can use their own Keychain
+    /// service and defaults suite; production always takes the defaults.
+    @MainActor static func saveBookmark(
+        for url: URL, key: String,
+        service: String = bookmarkKeychainService, defaults: UserDefaults = .standard
+    ) throws {
         #if DEBUG
         print("📁 FolderService: saveBookmark called with key: \(key)")
         print("   URL: \(url.path)")
@@ -120,12 +126,12 @@ actor FolderService {
         #if DEBUG
         print("   Saving bookmark to Keychain with key: \(key)")
         #endif
-        try Self.saveBookmarkToKeychain(bookmarkData, forKey: key)
+        try Self.saveBookmarkToKeychain(bookmarkData, forKey: key, service: service)
         // Remove any legacy UserDefaults entry
-        UserDefaults.standard.removeObject(forKey: key)
+        defaults.removeObject(forKey: key)
 
         #if DEBUG
-        if Self.loadBookmarkFromKeychain(forKey: key) != nil {
+        if Self.loadBookmarkFromKeychain(forKey: key, service: service) != nil {
             print("✅ FolderService: Bookmark saved and verified in Keychain")
         } else {
             print("❌ FolderService: Bookmark save FAILED - not in Keychain!")
@@ -134,15 +140,18 @@ actor FolderService {
     }
 
     /// Restore a security-scoped bookmark and return the URL
-    @MainActor static func restoreBookmark(for key: String) throws -> URL? {
+    @MainActor static func restoreBookmark(
+        for key: String,
+        service: String = bookmarkKeychainService, defaults: UserDefaults = .standard
+    ) throws -> URL? {
         // Try Keychain first, fall back to UserDefaults for migration
-        var bookmarkData = loadBookmarkFromKeychain(forKey: key)
+        var bookmarkData = loadBookmarkFromKeychain(forKey: key, service: service)
         if bookmarkData == nil {
             // Migrate from UserDefaults to Keychain
-            if let legacyData = UserDefaults.standard.data(forKey: key) {
+            if let legacyData = defaults.data(forKey: key) {
                 bookmarkData = legacyData
-                try? saveBookmarkToKeychain(legacyData, forKey: key)
-                UserDefaults.standard.removeObject(forKey: key)
+                try? saveBookmarkToKeychain(legacyData, forKey: key, service: service)
+                defaults.removeObject(forKey: key)
                 #if DEBUG
                 print("📦 FolderService: Migrated bookmark '\(key)' from UserDefaults to Keychain")
                 #endif
@@ -172,28 +181,36 @@ actor FolderService {
 
         if isStale {
             // Re-save the bookmark
-            try saveBookmark(for: url, key: key)
+            try saveBookmark(for: url, key: key, service: service, defaults: defaults)
         }
 
         return url
     }
 
     /// Delete a saved bookmark
-    @MainActor static func deleteBookmark(for key: String) {
-        deleteBookmarkFromKeychain(forKey: key)
-        UserDefaults.standard.removeObject(forKey: key)  // Clean up legacy entry
+    @MainActor static func deleteBookmark(
+        for key: String,
+        service: String = bookmarkKeychainService, defaults: UserDefaults = .standard
+    ) {
+        deleteBookmarkFromKeychain(forKey: key, service: service)
+        defaults.removeObject(forKey: key)  // Clean up legacy entry
     }
 
     // MARK: - Keychain Helpers
 
+    /// The Keychain service every folder bookmark is stored under.
+    static let bookmarkKeychainService = "com.sami.bookmarks"
+
     /// Save bookmark data securely in the Keychain
-    static func saveBookmarkToKeychain(_ data: Data, forKey key: String) throws {
+    static func saveBookmarkToKeychain(
+        _ data: Data, forKey key: String, service: String = bookmarkKeychainService
+    ) throws {
         // Delete existing entry first
-        deleteBookmarkFromKeychain(forKey: key)
+        deleteBookmarkFromKeychain(forKey: key, service: service)
 
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.sami.bookmarks",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
@@ -208,10 +225,12 @@ actor FolderService {
     }
 
     /// Load bookmark data from the Keychain
-    static func loadBookmarkFromKeychain(forKey key: String) -> Data? {
+    static func loadBookmarkFromKeychain(
+        forKey key: String, service: String = bookmarkKeychainService
+    ) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.sami.bookmarks",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
@@ -228,10 +247,12 @@ actor FolderService {
     }
 
     /// Delete bookmark data from the Keychain
-    static func deleteBookmarkFromKeychain(forKey key: String) {
+    static func deleteBookmarkFromKeychain(
+        forKey key: String, service: String = bookmarkKeychainService
+    ) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.sami.bookmarks",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: key
         ]
         SecItemDelete(query as CFDictionary)
