@@ -18,7 +18,13 @@ final class ShortcutTaskQueue {
     /// Maximum number of tasks that can be queued to prevent DoS via Shortcuts
     private let maxQueueSize = 50
 
-    private init() {}
+    private let defaults: UserDefaults
+
+    /// `defaults` exists so tests can use their own suite; `shared` uses
+    /// `.standard`.
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     // MARK: - Queue Management
 
@@ -69,7 +75,7 @@ final class ShortcutTaskQueue {
     }
 
     func getQueue() -> [QueuedTask] {
-        guard let data = UserDefaults.standard.data(forKey: queueKey),
+        guard let data = defaults.data(forKey: queueKey),
               let queue = try? JSONDecoder().decode([QueuedTask].self, from: data) else {
             return []
         }
@@ -77,7 +83,7 @@ final class ShortcutTaskQueue {
     }
 
     func clearQueue() {
-        UserDefaults.standard.removeObject(forKey: queueKey)
+        defaults.removeObject(forKey: queueKey)
     }
 
     func hasQueuedTasks() -> Bool {
@@ -88,7 +94,7 @@ final class ShortcutTaskQueue {
 
     private func saveQueue(_ queue: [QueuedTask]) {
         if let data = try? JSONEncoder().encode(queue) {
-            UserDefaults.standard.set(data, forKey: queueKey)
+            defaults.set(data, forKey: queueKey)
         }
     }
 }

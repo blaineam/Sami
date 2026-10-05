@@ -155,10 +155,33 @@ enum BackgroundRunner {
 
     /// Book (or cancel) the next background run. Safe to call often: a new
     /// request replaces the pending one.
-    static func schedule(tasks: [TaskDefinition], settings: OptimizationSettings) {
+    /// What `schedule` books: nothing, or one request with these terms.
+    struct Plan: Equatable {
+        var earliestBeginDate: Date
+        var requiresExternalPower: Bool
+        var requiresNetworkConnectivity: Bool
+    }
+
+    /// The request the schedule calls for, worked out without touching
+    /// `BGTaskScheduler`. Nil means no scheduled work: nothing is booked.
+    static func plan(
+        tasks: [TaskDefinition], settings: OptimizationSettings, now: Date = Date()
+    ) -> Plan? {
         let scheduled = tasks.filter(AutomationScheduler.isScheduled)
         guard settings.enableBackgroundOptimization, !scheduled.isEmpty,
               let next = AutomationScheduler.nextDueDate(in: scheduled) else {
+            return nil
+        }
+        return Plan(
+            earliestBeginDate: max(next, now.addingTimeInterval(60)),
+            // Ask for power only when every scheduled task wants it; a task that
+            // doesn't mind battery shouldn't wait for the charger.
+            requiresExternalPower: scheduled.allSatisfy { $0.automationRules?.runWhenCharging ?? true },
+            requiresNetworkConnectivity: scheduled.contains { $0.optimizationConfig.createBackup })
+    }
+
+    static func schedule(tasks: [TaskDefinition], settings: OptimizationSettings) {
+        guard let plan = plan(tasks: tasks, settings: settings) else {
             // A request the shortcut queue asked for stays booked.
             if ShortcutTaskQueue.shared.getQueue().isEmpty {
                 BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
@@ -166,11 +189,9 @@ enum BackgroundRunner {
             return
         }
         let request = BGProcessingTaskRequest(identifier: identifier)
-        request.earliestBeginDate = max(next, Date().addingTimeInterval(60))
-        // Ask for power only when every scheduled task wants it; a task that
-        // doesn't mind battery shouldn't wait for the charger.
-        request.requiresExternalPower = scheduled.allSatisfy { $0.automationRules?.runWhenCharging ?? true }
-        request.requiresNetworkConnectivity = scheduled.contains { $0.optimizationConfig.createBackup }
+        request.earliestBeginDate = plan.earliestBeginDate
+        request.requiresExternalPower = plan.requiresExternalPower
+        request.requiresNetworkConnectivity = plan.requiresNetworkConnectivity
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
