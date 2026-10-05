@@ -36,6 +36,10 @@ final class TaskExecutor {
         self.modelContainer = modelContainer
     }
 
+    /// A fixed read of the environment for tests, in place of the live
+    /// `RunConditions` monitors. Always nil in the app.
+    var conditionsOverride: RunConditions.Snapshot?
+
     /// True while a unit-test process is hosted in this app.
     var isHostingUnitTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -93,14 +97,16 @@ final class TaskExecutor {
     /// task's own automation rules too.
     private func evaluateConditions(for task: TaskDefinition, origin: Origin) -> RunConditions.Decision {
         let conditions = RunConditions.shared
-        let decision = conditions.evaluate(task: task, settings: appState.settings)
+        let snapshot = conditionsOverride ?? conditions.snapshot
+        let decision = RunConditions.evaluate(snapshot: snapshot, task: task, settings: appState.settings)
         guard case .allowed = decision, origin != .user, let rules = task.automationRules else {
             return decision
         }
-        if rules.runWhenCharging && !conditions.snapshot.isOnExternalPower {
+        if rules.runWhenCharging && !snapshot.isOnExternalPower {
             return .blocked(reason: String(localized: "Waiting for power"))
         }
-        if rules.runOnWiFi && conditions.isOnExpensiveNetworkNow {
+        let expensive = conditionsOverride?.isNetworkExpensive ?? conditions.isOnExpensiveNetworkNow
+        if rules.runOnWiFi && expensive {
             return .blocked(reason: String(localized: "Waiting for Wi-Fi"))
         }
         return .allowed

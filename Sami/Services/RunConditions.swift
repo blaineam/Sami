@@ -160,6 +160,14 @@ final class RunConditions {
     /// and global settings. The first failing gate wins; we surface one reason
     /// at a time to keep UI copy readable.
     func evaluate(task: TaskDefinition, settings: OptimizationSettings) -> Decision {
+        Self.evaluate(snapshot: snapshot, task: task, settings: settings)
+    }
+
+    /// The decision for a given read of the environment — pure, so every gate
+    /// can be checked without the live monitors.
+    static func evaluate(
+        snapshot: Snapshot, task: TaskDefinition, settings: OptimizationSettings
+    ) -> Decision {
         if settings.skipOnLowPowerMode && snapshot.isLowPowerMode {
             return .blocked(reason: "Low Power Mode is on")
         }
