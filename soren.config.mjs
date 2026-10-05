@@ -2,6 +2,8 @@
 //
 // Run locally:   node ../../_shared/soren/soren.mjs run Sami
 //                node ../../_shared/soren/soren.mjs run Sami unit
+//                node ../../_shared/soren/soren.mjs run Sami ipad
+//                node ../../_shared/soren/soren.mjs run Sami coverage
 //                node ../../_shared/soren/soren.mjs doctor Sami
 //
 // Soren (🦉, the QA counterpart to Rocket) lives in _shared/soren and is pluggable
@@ -29,14 +31,21 @@ export default {
   name: 'Sami',
   root: HERE,
   suites: {
-    // ── The real gate: SamiTests (Swift Testing, 79 tests / 19 suites) on the
-    //    iOS simulator. Covers the App Intents surface (AppIntentsTests,
-    //    RunTaskAndSpotlightTests), the continued-processing/checkpoint resume
-    //    path (ContinuedProcessingTests), output delivery + orphan maintenance
-    //    (OutputDeliveryAndMaintenanceTests), and core optimization logic
-    //    (CoreLogicTests). App Intents resolve their dependencies from
-    //    SamiIntentServices, which is injectable — so these run hermetically
-    //    without touching a real Photos library.
+    // ── The real gate: SamiTests (Swift Testing, 420 tests in 62 suites as of 2026-10-05) on the
+    //    iOS simulator. Beyond the App Intents surface, continued processing,
+    //    output delivery, the media converters and the tag editor, it covers
+    //    the data-safety core hermetically on temp folders and in-memory
+    //    stores: folder replace/backup ordering (FolderReplaceSafetyTests),
+    //    Keychain persistence + UserDefaults migration
+    //    (PersistenceMigrationTests), never re-compressing a copy and the
+    //    verified-backup deletion set, restore checksum refusal
+    //    (OptimizedStoreAndRestoreTests), optimizer metadata/caps/PDF pages
+    //    (OptimizerCorrectnessTests), run conditions, progress math and whole
+    //    folder-task runs through TaskExecutor (ExecutionEngineTests), and
+    //    background booking, folder watching and the Shortcuts queue
+    //    (AutomationAndWatchingTests). App Intents resolve their dependencies
+    //    from SamiIntentServices, which is injectable. Keychain tests use their
+    //    own service names and defaults suites, never the host app's.
     //
     //    This is the exact invocation README.md documents:
     //    -only-testing:SamiTests deliberately EXCLUDES SamiUITests (those launch
@@ -53,8 +62,55 @@ export default {
       // in `photos-archive` below, which provisions access and fails on skips.
       extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
                   '-parallel-testing-enabled', 'NO'],
-      description: 'SamiTests unit suite (Swift Testing, iOS simulator)',
+      // Signed (simulator signing: dev cert + entitlements, no provisioning
+      // round-trip): the Keychain persistence and folder-run tests need the
+      // app's keychain entitlement, which an unsigned build lacks
+      // (errSecMissingEntitlement, -34018).
+      signing: { team: '8ZVSPZYSVF' },
+      description: 'SamiTests unit suite (Swift Testing, iPhone simulator)',
       tags: ['regression'],
+    },
+
+    // ── iPadOS gets its own gate: the same bundle on an iPad simulator, so a
+    //    regression that only shows on iPad (size classes, the iPad test host)
+    //    can't ship on the iPhone suite's say-so. Run it after `unit`, not
+    //    beside it — one simulator at a time.
+    ipad: {
+      type: 'xcodebuild-test',
+      project: 'Sami.xcodeproj',
+      scheme: 'Sami',
+      destination: 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)',
+      extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
+                  '-parallel-testing-enabled', 'NO'],
+      signing: { team: '8ZVSPZYSVF' },
+      description: 'SamiTests unit suite on an iPad simulator',
+      tags: ['regression'],
+    },
+
+    // ── The persistence/migration slice on its own, for `soren migrate Sami`:
+    //    task definitions and folder bookmarks in the Keychain and their move
+    //    out of UserDefaults, and settings round-trips (incl. the known-issue
+    //    1.0 payload). Also part of `unit`.
+    migration: {
+      type: 'xcodebuild-test',
+      project: 'Sami.xcodeproj',
+      scheme: 'Sami',
+      destination: 'platform=iOS Simulator,name=iPhone 17 Pro',
+      extraArgs: ['-only-testing:SamiTests/PersistenceMigrationTests', '-parallel-testing-enabled', 'NO'],
+      signing: { team: '8ZVSPZYSVF' },
+      description: 'Keychain persistence and UserDefaults migration tests',
+      tags: ['migration'],
+    },
+
+    // ── App-logic line-coverage ratchet (scripts/coverage-check.sh): runs
+    //    SamiTests with coverage on and fails if app-logic coverage drops
+    //    below MIN_COVERAGE. Services with hermetic tests (FolderService,
+    //    BackupService, PDFOptimizer, RunConditions, VolumeInfo,
+    //    ShortcutTaskQueue, OptimizedAssetStore) count toward it.
+    coverage: {
+      type: 'cmd',
+      cmd: './scripts/coverage-check.sh',
+      description: 'App-logic line coverage ratchet (SamiTests with coverage)',
     },
 
     // ── The Photos archive pipeline against a REAL simulator photo library:
@@ -87,18 +143,21 @@ export default {
       description: 'Photos archive pipeline with backups on the NAS (SMB)',
     },
 
-    // ── macOS is BUILD-ONLY, and that is a deliberate, verified choice.
-    //    Running the same bundle with -destination 'platform=macOS' does not
-    //    work today: the build succeeds, but the test host never comes up —
-    //    xcodebuild ends with "Sami (<pid>) encountered an error (The test
-    //    runner hung before establishing connection.)" after ~5½ minutes. The
-    //    macOS app apparently blocks during launch under XCTest (a TCC/Photos
-    //    or iCloud stall is the likely cause). A suite that hangs for five
-    //    minutes and then fails is a worse gate than no suite, and one that
-    //    silently passed would be worse still — so assert only what is true:
-    //    the macOS variant still COMPILES. Same build-only pattern Haven uses
-    //    for its HavenMac scheme. If the launch hang is ever fixed, flip this
-    //    to a full test action and drop `action`.
+    // ── macOS: `macos` proves the app still compiles for the Mac;
+    //    `macos-unit` runs the whole SamiTests bundle on the Mac host.
+    //
+    //    The Mac test host used to hang at launch ("The test runner hung
+    //    before establishing connection"): AppState.init read the saved tasks
+    //    from the login Keychain, and an item the real (differently signed)
+    //    Sami created makes a test build's read wait on a Keychain prompt
+    //    nobody answers. A unit-test host now uses its own Keychain services
+    //    (SamiTestHost: com.sami.tasks.unit-tests, …bookmarks.unit-tests,
+    //    …tmdb.unit-tests), so it never touches the person's items.
+    //
+    //    Unsigned on purpose (Soren's default): an unsigned build is not
+    //    sandboxed, so its defaults and Application Support land outside the
+    //    real app's container (~/Library/Containers/com.blainemiller.Sami) and
+    //    a test run cannot overwrite the owner's Sami data.
     macos: {
       type: 'xcodebuild-test',
       action: 'build',
@@ -106,16 +165,25 @@ export default {
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
       destination: 'platform=macOS',
-      description: 'Sami builds for macOS (test host hangs at launch — see note)',
+      description: 'Sami builds for macOS',
+    },
+    'macos-unit': {
+      type: 'xcodebuild-test',
+      platform: 'macos',
+      project: 'Sami.xcodeproj',
+      scheme: 'Sami',
+      destination: 'platform=macOS',
+      extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
+                  '-parallel-testing-enabled', 'NO'],
+      description: 'SamiTests unit suite on the Mac test host (incl. MacPlatformTests)',
+      tags: ['regression'],
     },
   },
 
-  // No persistence-format migration harness exists; the regression-tagged unit
-  // suites are what `soren migrate Sami` can honestly assert. (Sami DOES migrate
-  // task definitions and security-scoped bookmarks out of UserDefaults into the
-  // Keychain on first access — if a dedicated test for that lands, tag it
-  // 'migration' and it will be picked up here automatically.)
-  migration: ['unit'],
+  // `soren migrate Sami`: the dedicated persistence/migration slice (Keychain
+  // task definitions and bookmarks moving out of UserDefaults, settings
+  // decoding) plus the full unit suite.
+  migration: ['migration', 'unit'],
 
-  release: { requireGreen: ['unit', 'photos-archive', 'macos'] },
+  release: { requireGreen: ['unit', 'ipad', 'photos-archive', 'macos', 'macos-unit', 'coverage'] },
 };

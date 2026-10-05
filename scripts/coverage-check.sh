@@ -22,20 +22,21 @@
 #     list — no branching logic; Siri-exercised, not unit-testable
 #   - Sami/Helpers/AppStoreRatingManager.swift: StoreKit prompt +
 #     UserDefaults.standard singleton — not hermetically testable
-#   - Sami/Models/OptimizedAssetStore.swift: SwiftData @Model store
-#     exercised only through ModelContext in the running app
-#   - Sami/Services/: Photos/AVFoundation/encoder-bound optimizer
-#     internals and system-framework monitors, untestable hermetically:
-#     PhotosService (PHPhotoLibrary), ImageOptimizer/VideoOptimizer/
-#     VideoSampleOptimizer/SVTAV1Encoder (CoreImage/AVAssetWriter/encoder
-#     binaries), PDFOptimizer (PDFKit render), BackupService/FolderService/
-#     FolderWatcher/RemoteFileCoordinator/WatchedFoldersManager (security-
-#     scoped bookmarks + File Provider), CloudStatsService (CloudKit),
-#     NotificationService (UNUserNotificationCenter), BackgroundTaskService
-#     (BGTaskScheduler), RunConditions (NWPathMonitor/UIDevice singleton),
-#     VolumeInfo (statfs), ShortcutTaskQueue (UserDefaults.standard
-#     singleton). The protocol seams above them (SamiIntentServices
-#     mocks) ARE gated via the intent suites.
+#   - Sami/Services/, EXCEPT the files listed in INCLUDE below:
+#     Photos/AVFoundation/encoder-bound optimizer internals and
+#     system-framework monitors — PhotosService (PHPhotoLibrary),
+#     ImageOptimizer/VideoOptimizer/VideoSampleOptimizer (CoreImage/
+#     AVAssetWriter/encoder binaries), FolderWatcher/RemoteFileCoordinator/
+#     WatchedFoldersManager (File Provider, macOS-only sync),
+#     CloudStatsService (CloudKit), NotificationService
+#     (UNUserNotificationCenter), AutomationScheduler (BGTaskScheduler).
+#     The protocol seams above them (SamiIntentServices mocks) ARE gated
+#     via the intent suites.
+#   - INCLUDED back from Services/ because they now have hermetic tests on
+#     temp folders, isolated Keychain services/defaults suites and
+#     in-memory stores: FolderService, BackupService, PDFOptimizer,
+#     RunConditions, VolumeInfo, ShortcutTaskQueue. (OptimizedAssetStore,
+#     in Models/, is no longer excluded either.)
 #   - generated code (*/DerivedSources/*, *GeneratedAssetSymbols*)
 #
 # Skips cleanly (exit 0) when no iOS simulator runtime is available, so an
@@ -49,9 +50,13 @@ set -euo pipefail
 # ── The ratchet. Only raise, never lower. ──
 # Measured 52.71% app-logic on 2026-06-11 (after CoreLogicTests added filter
 # matching, UTI mapping, config mapping, legacy decoding, and result math).
-# MIN sits ~2% under the measurement to absorb host-app-launch coverage
-# noise in the intent files.
-MIN_COVERAGE="${MIN_COVERAGE:-50}"
+# Measured 72.98% (2758/3779 lines, 19 files) on 2026-10-05, after the
+# folder-safety, persistence, store, optimizer, execution-engine and
+# automation suites landed and FolderService, BackupService, PDFOptimizer,
+# RunConditions, VolumeInfo, ShortcutTaskQueue and OptimizedAssetStore were
+# brought into the measured set. MIN sits ~3% under the measurement to
+# absorb host-app-launch coverage noise in the intent files.
+MIN_COVERAGE="${MIN_COVERAGE:-70}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCHEME="Sami"
@@ -71,6 +76,9 @@ echo "  simulator: $SIM_NAME"
 
 rm -rf "$XCRESULT"
 cd "$ROOT"
+# Signed with the project's own (simulator) signing, not unsigned: the
+# Keychain persistence and folder-run tests need the app's keychain
+# entitlement, which an unsigned build lacks (errSecMissingEntitlement).
 LOG="/tmp/sami-coverage-$$.log"
 if ! xcodebuild test \
         -project "Sami.xcodeproj" \
@@ -81,7 +89,6 @@ if ! xcodebuild test \
         -parallel-testing-enabled NO \
         -derivedDataPath "$DD" \
         -resultBundlePath "$XCRESULT" \
-        CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
         > "$LOG" 2>&1; then
     echo "  UNIT TESTS FAILED — log: $LOG"
     tail -30 "$LOG"
@@ -101,17 +108,28 @@ EXCLUDE = [
     "*/Sami/App/*",
     "*/Sami/Intents/SamiShortcuts.swift",
     "*/Sami/Helpers/AppStoreRatingManager.swift",
-    "*/Sami/Models/OptimizedAssetStore.swift",
     "*/Sami/Services/*",
     "*/DerivedSources/*", "*GeneratedAssetSymbols*",
 ]
+INCLUDE = [
+    "*/Sami/Services/FolderService.swift",
+    "*/Sami/Services/BackupService.swift",
+    "*/Sami/Services/PDFOptimizer.swift",
+    "*/Sami/Services/RunConditions.swift",
+    "*/Sami/Services/VolumeInfo.swift",
+    "*/Sami/Services/ShortcutTaskQueue.swift",
+]
+def excluded(p):
+    if any(fnmatch.fnmatch(p, pat) for pat in INCLUDE):
+        return False
+    return any(fnmatch.fnmatch(p, pat) for pat in EXCLUDE)
 files = {}
 for t in d["targets"]:
     if t["name"].endswith("Tests.xctest"):
         continue
     for f in t["files"]:
         p = f["path"]
-        if any(fnmatch.fnmatch(p, pat) for pat in EXCLUDE):
+        if excluded(p):
             continue
         prev = files.get(p)
         if prev is None or f["coveredLines"] > prev["coveredLines"]:
