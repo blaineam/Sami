@@ -239,7 +239,9 @@ struct FolderTaskRunTests {
 
         @MainActor
         init(prefix: String) throws {
-            folder = try MediaFixtures.directory(prefix)
+            // Resolved: the run records files by the path it walks, which on
+            // a Mac is under /private/var rather than the /var symlink.
+            folder = MediaFixtures.realPath(try MediaFixtures.directory(prefix))
             bookmarkKey = "com.sami.tests.folder.\(UUID().uuidString)"
             try FolderService.saveBookmark(for: folder, key: bookmarkKey)
             task = TaskDefinition(name: "Test folder", sourceType: .localFolder(bookmark: Data(bookmarkKey.utf8)))
@@ -500,7 +502,9 @@ struct FolderTaskRunTests {
         #expect(backups.count == 1)
         #expect(try backups.map(Self.digest) == [before])
         let record = try #require(await fixture.store.getRecord(for: a.path))
-        #expect(record.backupPath.map { URL(fileURLWithPath: $0).lastPathComponent } == "a.jpg")
+        // The store points at that backup.
+        let recorded = try #require(record.backupPath)
+        #expect(try Self.digest(URL(fileURLWithPath: recorded)) == before)
     }
 
     @Test("A folder task's own size filter decides what is too small")

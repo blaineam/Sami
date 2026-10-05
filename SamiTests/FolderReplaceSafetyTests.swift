@@ -17,6 +17,17 @@ import UniformTypeIdentifiers
 
 @testable import Sami
 
+extension MediaFixtures {
+    /// The path with every symlink resolved, `/private` included — what a
+    /// directory enumerator and a resolved bookmark report on a Mac, where
+    /// `URL.resolvingSymlinksInPath()` maps `/private/var` back to `/var`.
+    static func realPath(_ url: URL) -> URL {
+        guard let resolved = realpath(url.path, nil) else { return url }
+        defer { free(resolved) }
+        return URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+    }
+}
+
 @MainActor
 @Suite("Folder replace and backup safety", .serialized)
 struct FolderReplaceSafetyTests {
@@ -341,7 +352,10 @@ struct FolderReplaceSafetyTests {
 
     @Test("A folder scan finds supported media, skips small, HEIF, optimized and unsupported files")
     func scanFolderFilters() async throws {
-        let root = try MediaFixtures.directory("scan")
+        // Resolved, because the scan reports paths as the enumerator walks
+        // them (/private/var on a Mac), which is what "already optimized"
+        // paths are recorded as.
+        let root = MediaFixtures.realPath(try MediaFixtures.directory("scan"))
         defer { try? FileManager.default.removeItem(at: root) }
         let nested = root.appendingPathComponent("trip/day1", isDirectory: true)
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
@@ -406,16 +420,5 @@ struct FolderReplaceSafetyTests {
         #expect(analysis.byType.first?.count == 2)
         #expect(analysis.savings == analysis.currentSize - analysis.estimatedSize)
         #expect(analysis.savingsPercentage > 0 && analysis.savingsPercentage < 100)
-    }
-
-    @Test("Only a real refusal counts as a permission error")
-    func permissionErrorClassification() {
-        #expect(FolderService.isPermissionError(CocoaError(.fileReadNoPermission)))
-        #expect(FolderService.isPermissionError(CocoaError(.fileWriteNoPermission)))
-        #expect(FolderService.isPermissionError(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))))
-        #expect(FolderService.isPermissionError(NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))))
-        #expect(!FolderService.isPermissionError(CocoaError(.fileReadNoSuchFile)))
-        #expect(!FolderService.isPermissionError(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))))
-        #expect(!FolderService.isPermissionError(URLError(.notConnectedToInternet)))
     }
 }

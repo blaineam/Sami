@@ -200,7 +200,12 @@ struct PersistenceMigrationTests {
         let folder = try MediaFixtures.directory("bookmark-legacy")
         defer { try? FileManager.default.removeItem(at: folder) }
         let key = "com.sami.tests.legacy.\(UUID().uuidString)"
+        // Made the way the app made them on each platform.
+        #if os(macOS)
+        let legacy = try folder.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        #else
         let legacy = try folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        #endif
         box.defaults.set(legacy, forKey: key)
 
         let restored = try #require(try FolderService.restoreBookmark(for: key, service: box.service, defaults: box.defaults))
