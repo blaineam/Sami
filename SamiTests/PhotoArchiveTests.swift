@@ -368,7 +368,9 @@ struct PhotoArchiveLibraryTests {
     private static let takenWhere = CLLocation(latitude: 46.2044, longitude: 6.1432)
 
     /// A large JPEG in the library: favourite, placed, dated, in an album.
-    private static func addJPEG(in album: PHAssetCollection) async throws -> PHAsset {
+    private static func addJPEG(
+        in album: PHAssetCollection?, favorite: Bool = true
+    ) async throws -> PHAsset {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("QA_\(UUID().uuidString.prefix(6)).JPG")
@@ -380,8 +382,8 @@ struct PhotoArchiveLibraryTests {
 
         let id = try await PhotosService().createAsset(
             resources: [.init(type: .photo, url: url, originalFilename: url.lastPathComponent)],
-            metadata: .init(creationDate: takenAt, location: takenWhere, isFavorite: true, isHidden: false),
-            albums: [album], moveFiles: false)
+            metadata: .init(creationDate: takenAt, location: takenWhere, isFavorite: favorite, isHidden: false),
+            albums: album.map { [$0] } ?? [], moveFiles: false)
         return try #require(PhotosService.assets(withIdentifiers: [id]).first)
     }
 
@@ -626,5 +628,121 @@ struct PhotoArchiveLibraryTests {
         let out = try Self.temporaryDirectory().appendingPathComponent("restored.jpg")
         try await PHAssetResourceManager.default().writeData(for: resource, toFile: out, options: nil)
         #expect(try VerifiedCopy.sha256(of: out).0 == item.manifest?.file(.photo)?.sha256)
+    }
+
+    // MARK: Deletion Queue, layout, loose restore, scan filters
+
+    @Test("Keep Originals takes an original back out of the Deletion Queue, still in the library")
+    func keepOriginalLeavesTheQueue() async throws {
+        let album = try await Self.album(titled: "Sami QA")
+        let original = try await Self.addJPEG(in: album)
+        let root = try Self.archiveRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outcome = try await Self.pipeline(archive: PhotoArchive(root: root), store: try Self.store())
+            .process(Self.mediaAsset(original, type: .jpeg)) { _, _ in }
+        #expect(outcome.queuedOriginal == original.localIdentifier)
+        #expect((await Self.queuedIDs()).contains(original.localIdentifier))
+
+        try await PhotosService().removeAssetsFromDeletionQueue([original])
+
+        #expect(!(await Self.queuedIDs()).contains(original.localIdentifier))
+        #expect(PhotosService.assets(withIdentifiers: [original.localIdentifier]).count == 1)
+        #expect(Self.albumIDs(of: original).contains(album.localIdentifier), "its own albums are untouched")
+    }
+
+    @Test("A backup is filed under the photo's date, with a browsable preview beside the manifest")
+    func backupLayoutAndPreview() async throws {
+        let album = try await Self.album(titled: "Sami QA")
+        let original = try await Self.addJPEG(in: album)
+        let root = try Self.archiveRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let outcome = try await Self.pipeline(archive: PhotoArchive(root: root), store: try Self.store())
+            .process(Self.mediaAsset(original, type: .jpeg)) { _, _ in }
+
+        let manifestURL = URL(fileURLWithPath: try #require(outcome.result.backupPath))
+        let manifest = try ArchiveManifest.decoder.decode(ArchiveManifest.self, from: Data(contentsOf: manifestURL))
+        let folder = manifestURL.deletingLastPathComponent()
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: Self.takenAt)
+        #expect(folder.path.hasSuffix(String(format: "%04d/%02d/%02d", parts.year!, parts.month!, parts.day!)))
+        #expect(manifestURL.lastPathComponent.hasSuffix(ArchiveManifest.fileSuffix))
+
+        let thumbnail = try #require(manifest.thumbnail, "a photo's backup carries a preview")
+        #expect(thumbnail.hasSuffix(ArchiveManifest.thumbnailSuffix))
+        let preview = folder.appendingPathComponent(thumbnail)
+        let source = try #require(CGImageSourceCreateWithURL(preview as CFURL, nil))
+        let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        let width = try #require(properties[kCGImagePropertyPixelWidth] as? Int)
+        let height = try #require(properties[kCGImagePropertyPixelHeight] as? Int)
+        #expect(max(width, height) <= 512, "a preview, not a second copy")
+
+        // The browser lists it once, with the preview as its thumbnail.
+        let items = try ArchiveCatalog.scan(root: root)
+        #expect(items.count == 1)
+        #expect(items.first?.thumbnailURL == preview)
+    }
+
+    @Test("A photo with no manifest, from an older backup, goes back into the library")
+    func restoreLooseFile() async throws {
+        let root = try Self.archiveRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let day = root.appendingPathComponent("2019/05/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        let url = day.appendingPathComponent("OLD_\(UUID().uuidString.prefix(6)).JPG")
+        let image = try #require(Self.noisyImage(width: 800, height: 600, seed: 31))
+        let destination = try #require(CGImageDestinationCreateWithURL(
+            url as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        let item = try #require(try ArchiveCatalog.scan(root: root).first)
+        #expect(item.manifest == nil)
+
+        let result = try await ArchiveRestorer.restore(item, includeEdits: true)
+
+        let restored = try #require(PhotosService.assets(withIdentifiers: [result.localIdentifier]).first)
+        #expect(!result.editsDropped)
+        let resource = try #require(PHAssetResource.assetResources(for: restored).first { $0.type == .photo })
+        #expect(resource.originalFilename == url.lastPathComponent)
+        let out = try Self.temporaryDirectory().appendingPathComponent("loose.jpg")
+        try await PHAssetResourceManager.default().writeData(for: resource, toFile: out, options: nil)
+        #expect(try VerifiedCopy.sha256(of: out).0 == (try VerifiedCopy.sha256(of: url).0), "byte for byte")
+    }
+
+    @Test("A library scan honours the task's favourite and album filters; smart albums don't count")
+    func scanHonoursTaskFilters() async throws {
+        let album = try await Self.album(titled: "Sami QA")
+        let favouriteInAlbum = try await Self.addJPEG(in: album, favorite: true)
+        let favouriteLoose = try await Self.addJPEG(in: nil, favorite: true)
+        let plainLoose = try await Self.addJPEG(in: nil, favorite: false)
+        let plainInAlbum = try await Self.addJPEG(in: album, favorite: false)
+        let seeded = Set([favouriteInAlbum, favouriteLoose, plainLoose, plainInAlbum].map(\.localIdentifier))
+
+        func found(
+            _ favorites: FavoriteFilter, _ albums: AlbumMembershipFilter, optimized: Set<String> = []
+        ) async throws -> Set<String> {
+            var task = TaskDefinition(name: "Scan")
+            task.mediaTypeFilter.favoriteFilter = favorites
+            task.mediaTypeFilter.albumMembershipFilter = albums
+            task.mediaTypeFilter.olderThan = .oneMonth
+            task.mediaTypeFilter.minFileSize = 0
+            let assets = try await PhotosService().fetchOptimizableAssets(
+                settings: task.photosScanSettings, optimizedIdentifiers: optimized,
+                needsAlbumMembership: task.scanNeedsAlbumMembership)
+            return Set(assets.filter { task.mediaTypeFilter.matches($0) }.map(\.id)).intersection(seeded)
+        }
+
+        #expect(try await found(.all, .all) == seeded, "an 'All' task finds favourites and album members")
+        #expect(try await found(.unfavoritedOnly, .all)
+                == [plainLoose.localIdentifier, plainInAlbum.localIdentifier])
+        #expect(try await found(.favoritedOnly, .all)
+                == [favouriteInAlbum.localIdentifier, favouriteLoose.localIdentifier])
+        // A loose favourite sits in the Favorites smart album; that is not an album.
+        #expect(try await found(.all, .notInAlbumOnly)
+                == [favouriteLoose.localIdentifier, plainLoose.localIdentifier])
+        #expect(try await found(.all, .inAlbumOnly)
+                == [favouriteInAlbum.localIdentifier, plainInAlbum.localIdentifier])
+        // Already-optimized identifiers (and the copies that replaced them) are skipped.
+        #expect(try await found(.all, .all, optimized: [plainLoose.localIdentifier])
+                == seeded.subtracting([plainLoose.localIdentifier]))
     }
 }
