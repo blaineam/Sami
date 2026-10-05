@@ -92,7 +92,11 @@ actor PDFOptimizer {
             )
 
         #if os(iOS)
-        let renderer = UIGraphicsImageRenderer(size: imageSize)
+        // Scale 1: `imageSize` is already the 2x pixel size wanted. The
+        // default format renders at the screen's scale on top of that.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: imageSize, format: format)
         let image = renderer.image { context in
             UIColor.white.setFill()
             context.fill(CGRect(origin: .zero, size: imageSize))
@@ -110,7 +114,11 @@ actor PDFOptimizer {
             return nil
         }
 
-        return PDFPage(image: compressedImage)
+        // The page keeps the original's size; without a media box it takes
+        // the image's pixel size and comes back several times larger.
+        return PDFPage(
+            image: compressedImage,
+            options: [.mediaBox: CGRect(origin: .zero, size: bounds.size)])
         #else
         // macOS implementation
         let colorSpace = CGColorSpaceCreateDeviceRGB()
