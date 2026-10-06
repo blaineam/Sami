@@ -29,6 +29,10 @@
   retried hourly at most.
 
 ### Fixed
+- **Watched folders no longer close files that aren't theirs.** Stopping a folder watch
+  closed each of its file handles twice; the second close could land on whatever file Sami
+  had just opened, so a save or optimization started right after a watch stopped could
+  fail. Each handle is now closed exactly once.
 - **A Photos task that backs up no longer replaces anything without a backup.** Before,
   if the backup failed, or the backup folder couldn't be found, the photo was replaced
   anyway. Now an unreachable or full destination stops the run before anything changes,

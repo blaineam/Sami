@@ -22,7 +22,6 @@ actor FolderWatcher {
     private let onChange: @Sendable (ChangeBatch) async -> Void
 
     private var sources: [String: DispatchSourceFileSystemObject] = [:]
-    private var fileDescriptors: [String: Int32] = [:]
     private var debounceTask: Task<Void, Never>?
     private var isRunning = false
     private var lastFiredAt: Date?
@@ -51,14 +50,18 @@ actor FolderWatcher {
         isRunning = false
         debounceTask?.cancel()
         debounceTask = nil
-        for (path, source) in sources {
+        // Cancelling a source runs its cancel handler, which is what closes the
+        // descriptor — the one place it is closed. stop() used to close every
+        // descriptor itself as well, so each was closed TWICE: once here and
+        // again, asynchronously, by the cancel handler. By the second close the
+        // number had often been handed out again — to whatever file the app
+        // opened next — and the stale close pulled that file out from under it
+        // (FolderWatcherTests.stopSilences: the write right after stop() lost
+        // its descriptor).
+        for source in sources.values {
             source.cancel()
-            sources[path] = nil
         }
-        for (path, fd) in fileDescriptors {
-            close(fd)
-            fileDescriptors[path] = nil
-        }
+        sources.removeAll()
     }
 
     // MARK: - Private
@@ -112,7 +115,6 @@ actor FolderWatcher {
         }
 
         sources[path] = source
-        fileDescriptors[path] = fd
         source.resume()
     }
 
@@ -132,6 +134,9 @@ actor FolderWatcher {
     }
 
     private func fireBatch(url: URL) async {
+        // A debounce already past its cancellation check when stop() ran must
+        // not re-install watchers on a stopped watcher, or report.
+        guard isRunning else { return }
         let now = Date()
         lastFiredAt = now
         // Rescan topology: a subdirectory may have been created. This is cheap relative to
@@ -143,11 +148,9 @@ actor FolderWatcher {
     deinit {
         // Explicitly tear down sources — actor isolation makes a clean stop() call safer,
         // but this guards against leaks if the owner forgets.
-        for (_, source) in sources {
+        // The cancel handlers close the descriptors (see stop()).
+        for source in sources.values {
             source.cancel()
-        }
-        for (_, fd) in fileDescriptors {
-            close(fd)
         }
     }
 }
