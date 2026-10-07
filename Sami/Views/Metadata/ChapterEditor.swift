@@ -225,6 +225,7 @@ private struct ChapterPasteSheet: View {
 
                 TextEditor(text: $text)
                     .font(.callout.monospaced())
+                    .accessibilityIdentifier("chapters.paste.text")
                     .frame(minHeight: 180)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
 
@@ -233,6 +234,7 @@ private struct ChapterPasteSheet: View {
                      + (preview.errors.isEmpty ? "." : ", with \(preview.errors.count) line\(preview.errors.count == 1 ? "" : "s") it can't read."))
                     .font(.caption)
                     .foregroundStyle(preview.errors.isEmpty ? Color.secondary : Color.orange)
+                    .accessibilityIdentifier("chapters.paste.count")
 
                 if !errors.isEmpty {
                     ScrollView {

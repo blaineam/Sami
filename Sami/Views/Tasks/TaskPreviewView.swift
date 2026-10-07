@@ -143,6 +143,7 @@ struct TaskPreviewView: View {
                     } label: {
                         Label(selectionMode ? "Cancel" : "Select", systemImage: selectionMode ? "xmark.circle" : "checkmark.circle")
                     }
+                    .accessibilityIdentifier("preview.select")
 
                     if selectionMode {
                         Menu {
@@ -151,6 +152,8 @@ struct TaskPreviewView: View {
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
+                        .accessibilityLabel(Text("Selection"))
+                        .accessibilityIdentifier("preview.selectionMenu")
                     }
                 }
 
@@ -159,6 +162,7 @@ struct TaskPreviewView: View {
                 } label: {
                     Label("Settings", systemImage: "slider.horizontal.3")
                 }
+                .accessibilityIdentifier("preview.settings")
             }
         }
         #if os(macOS)
@@ -232,6 +236,7 @@ struct TaskPreviewView: View {
                       systemImage: "photo.stack")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("preview.count")
 
                 Spacer()
 
@@ -371,6 +376,7 @@ struct TaskPreviewView: View {
                 Label(runButtonTitle, systemImage: "play.fill")
             }
             .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("preview.run")
             .disabled(isScanning || totalCount == 0 || (selectionMode && selectedIDs.isEmpty))
         }
         .padding(.horizontal, 20)
@@ -782,6 +788,12 @@ private struct FilePreviewCell: View {
             )
         }
         .aspectRatio(1, contentMode: .fit)
+        // One element per file, named and tappable, rather than a picture
+        // and a size label nobody can tell belong together.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(asset.fileName), \(asset.formattedFileSize)"))
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("preview.cell.\(asset.fileName)")
     }
 }
 

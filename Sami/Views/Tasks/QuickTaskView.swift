@@ -208,6 +208,7 @@ struct QuickTaskView: View {
                 Text(appState.temporaryTask?.name ?? String(localized: "Quick Optimization"))
                     .font(.headline)
                     .lineLimit(1)
+                    .accessibilityIdentifier("quick.title")
 
                 Spacer()
 
@@ -221,6 +222,9 @@ struct QuickTaskView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                // An icon alone: without a label it was read out as "xmark".
+                .accessibilityLabel(Text("Close"))
+                .accessibilityIdentifier("quick.close")
             }
 
             // Offered only when there is something to use it on. See
@@ -230,6 +234,7 @@ struct QuickTaskView: View {
                     ForEach(availableModes) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .accessibilityIdentifier("quick.mode")
                 // A mode can stop being available when the file list changes
                 // underneath it — drop a video, then remove it — and a
                 // selection pointing at a missing tag draws an empty picker.
@@ -273,6 +278,7 @@ struct QuickTaskView: View {
                         Text("\(Int(frameCount))")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
+                            .accessibilityIdentifier("quick.frameCount")
                     }
                     Slider(value: $frameCount, in: 1...60, step: 1)
                     Text("Spread evenly across each video, avoiding the very "
@@ -304,6 +310,7 @@ struct QuickTaskView: View {
                             }
                         }
                         .labelsHidden()
+                        .accessibilityIdentifier("quick.audioFormat")
                         .frame(maxWidth: 200)
                     }
 
@@ -319,6 +326,7 @@ struct QuickTaskView: View {
                                 }
                             }
                             .labelsHidden()
+                            .accessibilityIdentifier("quick.audioFidelity")
                             .frame(maxWidth: 200)
                         }
                     }
@@ -371,6 +379,7 @@ struct QuickTaskView: View {
                             }
                         }
                         .labelsHidden()
+                        .accessibilityIdentifier("quick.animatedFormat")
                         .frame(maxWidth: 200)
                     }
 
@@ -383,6 +392,7 @@ struct QuickTaskView: View {
                         Text("\(Int(animatedLongestEdge)) px")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
+                            .accessibilityIdentifier("quick.longestEdge")
                     }
                     Slider(value: $animatedLongestEdge, in: 120...1080, step: 40)
 
@@ -417,8 +427,10 @@ struct QuickTaskView: View {
                                     Spacer()
                                     Text("\(Int(imageQuality * 100))%")
                                         .foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("quick.imageQuality.value")
                                 }
                                 Slider(value: $imageQuality, in: 0.3...1.0)
+                                    .accessibilityIdentifier("quick.imageQuality")
                             }
                             .disabled(visuallyLosslessImages)
                             .opacity(visuallyLosslessImages ? 0.4 : 1)
@@ -437,6 +449,7 @@ struct QuickTaskView: View {
                                 }
                                 .pickerStyle(.segmented)
                                 .frame(maxWidth: 220)
+                                .accessibilityIdentifier("quick.codec")
                             }
 
                             // AV1 is the CPU alone; say so where it is chosen.
@@ -457,6 +470,7 @@ struct QuickTaskView: View {
                                 }
                                 .pickerStyle(.segmented)
                                 .frame(maxWidth: 200)
+                                .accessibilityIdentifier("quick.resolution")
                             }
 
                             VisuallyLosslessToggle(isOn: $visuallyLosslessVideo, kind: .video)
@@ -565,6 +579,7 @@ struct QuickTaskView: View {
                     appState.temporaryFiles.removeAll()
                 }
                 .buttonStyle(.bordered)
+                .accessibilityIdentifier("quick.cancel")
 
                 Spacer()
 
@@ -581,6 +596,7 @@ struct QuickTaskView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("quick.run")
                 .disabled(appState.temporaryFiles.isEmpty || isProcessing
                           || (mode == .frames && videoFiles.isEmpty)
                           || (mode == .audio && videoFiles.isEmpty)
@@ -1167,6 +1183,7 @@ struct ExportCompletionView: View {
                 VStack(spacing: 8) {
                     Text(title)
                         .font(.title2.bold())
+                        .accessibilityIdentifier("export.title")
 
                     if !completedFiles.isEmpty {
                         Text("Optimized \(completedFiles.count) file\(completedFiles.count == 1 ? "" : "s")")
@@ -1176,6 +1193,7 @@ struct ExportCompletionView: View {
                         Text("Saved \(ByteCountFormatter.string(fromByteCount: totalSavings, countStyle: .file))")
                             .font(.headline)
                             .foregroundStyle(.green)
+                            .accessibilityIdentifier("export.saved")
                     }
 
                     if !skippedFiles.isEmpty {
@@ -1255,12 +1273,14 @@ struct ExportCompletionView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("export.save")
                     }
 
                     Button("Done") {
                         onDismiss()
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier("export.done")
                 }
             }
             .padding()
@@ -1305,6 +1325,7 @@ struct FileExportView: View {
         VStack(spacing: 16) {
             Text("Export \(files.count) file\(files.count == 1 ? "" : "s")")
                 .font(.headline)
+                .accessibilityIdentifier("export.fileCount")
 
             Button("Choose Destination Folder") {
                 let panel = NSOpenPanel()

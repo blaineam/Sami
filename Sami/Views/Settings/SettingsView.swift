@@ -423,6 +423,7 @@ struct SettingsView: View {
                                 }
                             }
                             .pickerStyle(.segmented)
+                            .accessibilityIdentifier("settings.cpuUsage")
 
                             Text(appState.settings.resourceUsageLevel.description)
                                 .font(.caption)
@@ -771,6 +772,7 @@ struct SettingsView: View {
                             } label: {
                                 Label("Acknowledgements", systemImage: "doc.text")
                             }
+                            .accessibilityIdentifier("settings.ack")
                         }
                     }
 
@@ -978,6 +980,7 @@ struct CollapsibleSection<Content: View>: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .accessibilityIdentifier("settings.summary.\(icon)")
                         }
                     }
 
@@ -992,6 +995,7 @@ struct CollapsibleSection<Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.section.\(icon)")
 
             // Content
             if isExpanded {
@@ -1047,6 +1051,7 @@ struct StatRow: View {
             Text(value)
                 .fontWeight(.medium)
                 .foregroundStyle(valueColor)
+                .accessibilityIdentifier("stat.\(label)")
         }
     }
 }

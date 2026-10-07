@@ -236,6 +236,7 @@ struct SWFPlayerView: View {
                 }
             }
             .pickerStyle(.menu)
+            .accessibilityIdentifier("swf.resolution")
             .fixedSize()
             .help("How large the movie is drawn for the recording. Flash is vector art, so larger sizes stay sharp.")
 
@@ -244,6 +245,7 @@ struct SWFPlayerView: View {
                 Text("60 fps").tag(60)
             }
             .pickerStyle(.menu)
+            .accessibilityIdentifier("swf.fps")
             .fixedSize()
 
             Toggle(isOn: $session.speakersOn) {

@@ -74,6 +74,7 @@ struct TaskListView: View {
                             Label("Settings", systemImage: "gearshape")
                         }
                         .keyboardShortcut(",", modifiers: .command)
+                        .accessibilityIdentifier("menu.settings")
 
                         Divider()
 
@@ -82,18 +83,21 @@ struct TaskListView: View {
                         } label: {
                             Label("Statistics", systemImage: "chart.bar")
                         }
+                        .accessibilityIdentifier("menu.statistics")
 
                         Button {
                             showingDeletionQueue = true
                         } label: {
                             Label("Review Queue", systemImage: "tray.full")
                         }
+                        .accessibilityIdentifier("menu.reviewQueue")
 
                         Button {
                             showingBackupBrowser = true
                         } label: {
                             Label("Browse Backups", systemImage: "externaldrive")
                         }
+                        .accessibilityIdentifier("menu.browseBackups")
 
                         Divider()
 
@@ -102,15 +106,18 @@ struct TaskListView: View {
                         } label: {
                             Label("Clear History", systemImage: "trash")
                         }
+                        .accessibilityIdentifier("menu.clearHistory")
                     } label: {
                         Label("Menu", systemImage: "ellipsis.circle")
                     }
+                    .accessibilityIdentifier("toolbar.menu")
 
                     Button {
                         showingNewTask = true
                     } label: {
                         Label("New Task", systemImage: "plus")
                     }
+                    .accessibilityIdentifier("toolbar.newTask")
                 }
             }
             .navigationDestination(item: $previewingTask) { task in
@@ -501,6 +508,7 @@ struct TaskListView: View {
                 Label("Create Your First Task", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("taskList.createFirst")
         }
         .background(.clear)
     }
@@ -595,6 +603,7 @@ struct TaskListView: View {
                                 clearShortcutHistory(historyJobs)
                             }
                             .font(.subheadline)
+                            .accessibilityIdentifier("shortcutHistory.clear")
                         }
                         .padding(.top, 8)
 
@@ -696,6 +705,7 @@ struct ShortcutHistoryRowView: View {
                 Text(job.name)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
+                    .accessibilityIdentifier("shortcutHistory.row.\(job.name)")
                 Spacer()
                 if let when = activity?.updatedAt ?? job.lastRunDate {
                     Text(when, style: .relative)
@@ -770,7 +780,9 @@ struct TaskRowView: View {
                     HStack(spacing: 8) {
                         Text(task.name)
                             .font(.headline)
+                            .accessibilityIdentifier("taskRow.\(task.name)")
                         statusBadge
+                            .accessibilityIdentifier("taskRow.\(task.name).status")
                     }
 
                     if let description = task.description, !description.isEmpty {
@@ -866,6 +878,7 @@ struct TaskRowView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("taskRow.\(task.name).history")
             }
 
             // Actions
@@ -1046,6 +1059,7 @@ struct TaskRowView: View {
             Text("\(summary.formattedSavings) saved")
                 .font(.caption.bold())
                 .foregroundStyle(.green)
+                .accessibilityIdentifier("taskRow.\(task.name).saved")
         }
         .padding(10)
         .background(.green.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
@@ -1058,6 +1072,7 @@ struct TaskRowView: View {
                 Button { onRun() } label: {
                     Label("Run", systemImage: "play.fill")
                 }
+                .accessibilityIdentifier("taskRow.\(task.name).run")
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .foregroundStyle(.white)
@@ -1066,12 +1081,14 @@ struct TaskRowView: View {
                 Button { onPause() } label: {
                     Label("Pause", systemImage: "pause.fill")
                 }
+                .accessibilityIdentifier("taskRow.\(task.name).pause")
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
                 Button(role: .destructive) { onCancel() } label: {
                     Label("Cancel", systemImage: "xmark")
                 }
+                .accessibilityIdentifier("taskRow.\(task.name).cancel")
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
@@ -1079,6 +1096,7 @@ struct TaskRowView: View {
                 Button { onRun() } label: {
                     Label("Resume", systemImage: "play.fill")
                 }
+                .accessibilityIdentifier("taskRow.\(task.name).resume")
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .foregroundStyle(.white)
@@ -1086,6 +1104,7 @@ struct TaskRowView: View {
                 Button(role: .destructive) { onCancel() } label: {
                     Label("Cancel", systemImage: "xmark")
                 }
+                .accessibilityIdentifier("taskRow.\(task.name).cancel")
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
@@ -1093,6 +1112,7 @@ struct TaskRowView: View {
                 Button(role: .destructive) { onCancel() } label: {
                     Label("Cancel", systemImage: "xmark")
                 }
+                .accessibilityIdentifier("taskRow.\(task.name).cancel")
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
@@ -1100,6 +1120,7 @@ struct TaskRowView: View {
             Button { onEdit() } label: {
                 Label("Edit", systemImage: "pencil")
             }
+            .accessibilityIdentifier("taskRow.\(task.name).edit")
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!isTaskIdle)

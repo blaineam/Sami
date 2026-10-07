@@ -282,6 +282,8 @@ struct TaskEditorView: View {
                         .frame(height: 6)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("Step \(step + 1)"))
+                .accessibilityIdentifier("editor.step.\(step)")
             }
         }
         .padding(.horizontal, 24)
@@ -306,6 +308,7 @@ struct TaskEditorView: View {
                     TextField("e.g. Monthly Photo Cleanup", text: $name)
                         .textFieldStyle(.roundedBorder)
                         .font(.title3)
+                        .accessibilityIdentifier("editor.name")
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -318,6 +321,7 @@ struct TaskEditorView: View {
                         Text("Local Folder").tag(1)
                     }
                     .pickerStyle(.segmented)
+                    .accessibilityIdentifier("editor.source")
 
                     if case .localFolder = sourceType {
                         Button {
@@ -573,6 +577,7 @@ struct TaskEditorView: View {
                             } label: {
                                 Label("Add Album Rule", systemImage: "plus")
                             }
+                            .accessibilityIdentifier("editor.addAlbumRule")
                         }
                     }
                     .padding(.vertical, 6)
@@ -609,8 +614,10 @@ struct TaskEditorView: View {
                                 Text("\(Int(imageQuality * 100))%")
                                     .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("editor.imageQuality.value")
                             }
                             Slider(value: $imageQuality, in: 0.5...1.0, step: 0.05)
+                                .accessibilityIdentifier("editor.imageQuality")
                             HStack {
                                 Text("Smaller").font(.caption2).foregroundStyle(.secondary)
                                 Spacer()
@@ -678,6 +685,7 @@ struct TaskEditorView: View {
                                 }
                             }
                             .labelsHidden()
+                            .accessibilityIdentifier("editor.codec")
                             Spacer()
                         }
 
@@ -771,6 +779,7 @@ struct TaskEditorView: View {
                         systemImage: "exclamationmark.triangle",
                         description: Text("Go back to Step 2 and enable at least one media type.")
                     )
+                    .accessibilityIdentifier("editor.noMediaTypes")
                 }
             }
             .padding(24)
@@ -799,6 +808,7 @@ struct TaskEditorView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .accessibilityIdentifier("editor.backup")
 
                     if createBackup {
                         Text("Every original is copied to the backup location and read back to check it before anything changes. If the location can't be reached, or a copy doesn't match, the original is left as it is. Browse Backups, in the menu, puts any original back.")
@@ -860,6 +870,7 @@ struct TaskEditorView: View {
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
                         Toggle("Enable Automation", isOn: $isAutomated)
+                            .accessibilityIdentifier("editor.automation")
 
                         if isAutomated {
                             // Labelled by hand, like Live Photos: in this layout
@@ -876,10 +887,13 @@ struct TaskEditorView: View {
                                 }
                                 .labelsHidden()
                                 .fixedSize()
+                                .accessibilityIdentifier("editor.schedule")
                             }
 
                             Toggle("Only When Charging", isOn: $runWhenCharging)
+                                .accessibilityIdentifier("editor.charging")
                             Toggle("Only on Wi-Fi", isOn: $runOnWiFi)
+                                .accessibilityIdentifier("editor.wifi")
 
                             #if os(iOS)
                             Text("Scheduled tasks run whenever Sami is open, and — with Run Scheduled Tasks in the Background on in Settings — while it's closed, when your iPhone is idle. Photos are done in the background; videos and Live Photos wait until Sami is next open.")
@@ -930,6 +944,7 @@ struct TaskEditorView: View {
                 .buttonStyle(.bordered)
                 .lineLimit(1)
                 .fixedSize()
+                .accessibilityIdentifier("editor.cancel")
 
             // Back button
             if currentStep > 0 {
@@ -946,6 +961,7 @@ struct TaskEditorView: View {
                 .buttonStyle(.bordered)
                 .lineLimit(1)
                 .fixedSize()
+                .accessibilityIdentifier("editor.back")
             }
 
             Spacer()
@@ -958,8 +974,10 @@ struct TaskEditorView: View {
                 ViewThatFits(in: .horizontal) {
                     Button("Save with Defaults") { attemptSave() }
                         .lineLimit(1)
+                        .accessibilityIdentifier("editor.saveDefaults")
                     Button("Save") { attemptSave() }
                         .lineLimit(1)
+                        .accessibilityIdentifier("editor.saveDefaults")
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -977,12 +995,14 @@ struct TaskEditorView: View {
                 .buttonStyle(.borderedProminent)
                 .lineLimit(1)
                 .fixedSize()
+                .accessibilityIdentifier("editor.next")
             } else {
                 Button("Save") {
                     attemptSave()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(name.isEmpty)
+                .accessibilityIdentifier("editor.save")
             }
         }
         #if os(iOS)
@@ -1004,6 +1024,7 @@ struct TaskEditorView: View {
                     .foregroundStyle(Color.accentColor)
                 Text(title)
                     .font(.title2.bold())
+                    .accessibilityIdentifier("editor.heading")
             }
             Text(subtitle)
                 .font(.subheadline)
@@ -1038,6 +1059,7 @@ struct TaskEditorView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("editor.expand.\(title)")
 
             if isExpanded.wrappedValue {
                 content()
@@ -1069,6 +1091,10 @@ struct TaskEditorView: View {
 
             Toggle("", isOn: isOn)
                 .labelsHidden()
+                // The switch has no visible label of its own; without this it
+                // was read out as an unnamed switch.
+                .accessibilityLabel(Text(title))
+                .accessibilityIdentifier("editor.toggle.\(title)")
         }
         .padding()
         .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
@@ -1088,6 +1114,7 @@ struct TaskEditorView: View {
     private func advancedToggle(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(title, isOn: isOn)
             .font(.subheadline)
+            .accessibilityIdentifier("editor.toggle.\(title)")
     }
 
     // MARK: - Folder Options UI
@@ -1116,6 +1143,7 @@ struct TaskEditorView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .accessibilityIdentifier("editor.watch")
 
             if watchForChanges {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1127,6 +1155,7 @@ struct TaskEditorView: View {
                         Text("\(Int(watchDebounceSeconds))s")
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("editor.debounce")
                     }
                     Slider(
                         value: Binding(get: { watchDebounceSeconds }, set: {
@@ -1159,9 +1188,11 @@ struct TaskEditorView: View {
                         in: 1...6
                     )
                     .labelsHidden()
+                    .accessibilityIdentifier("editor.networkConcurrency")
                     Text("\(networkVolumeMaxConcurrency)")
                         .font(.subheadline.monospacedDigit())
                         .frame(minWidth: 16, alignment: .trailing)
+                        .accessibilityIdentifier("editor.networkConcurrency.value")
                 }
                 Text("When the folder is on a network or cloud volume, cap parallel reads so the link isn't saturated. 1 is safest; raise only if the link can handle it.")
                     .font(.caption2)
@@ -1180,6 +1211,7 @@ struct TaskEditorView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .accessibilityIdentifier("editor.evict")
         }
         .padding()
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))

@@ -144,12 +144,14 @@ struct TagEditorView: View {
             } label: {
                 Label("Add Files", systemImage: "plus")
             }
+            .accessibilityIdentifier("tags.add")
 
             Button {
                 Task { await batch.findTags() }
             } label: {
                 Label("Find Tags", systemImage: "sparkle.magnifyingglass")
             }
+            .accessibilityIdentifier("tags.find")
             .disabled(batch.items.isEmpty || batch.isWorking || !batch.hasAPIKey)
 
             // `square.and.arrow.down` and `square.and.arrow.down.on.square`
@@ -170,6 +172,7 @@ struct TagEditorView: View {
             } label: {
                 Label("Write Tags…", systemImage: "tray.and.arrow.down.fill")
             }
+            .accessibilityIdentifier("tags.write")
             .disabled(batch.items.isEmpty || batch.isWorking)
             .help("Writes the edited tags into the files.")
 
@@ -220,6 +223,9 @@ struct TagEditorView: View {
                                             isSelected: batch.selection.contains(item.id)
                                         )
                                         .onTapGesture { select(item) }
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityAddTraits(.isButton)
+                                        .accessibilityIdentifier("tags.item.\(item.displayName)")
                                         .contextMenu {
                                             Button("Write Tags to This File") {
                                                 Task { await item.save() }

@@ -100,6 +100,7 @@ struct BackupBrowserView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.top, 8)
+            .accessibilityIdentifier("backups.filter")
 
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 96, maximum: 160), spacing: 3)],
@@ -115,6 +116,8 @@ struct BackupBrowserView: View {
                                 BackupThumbnailCell(item: item, model: model)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Text(verbatim: item.displayName))
+                            .accessibilityIdentifier("backups.item.\(item.displayName)")
                         }
                     } header: {
                         Text(section.title)
@@ -131,6 +134,7 @@ struct BackupBrowserView: View {
             Text("\(model.filteredCount) of \(model.items.count) items")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .accessibilityIdentifier("backups.count")
                 .padding()
         }
     }
@@ -164,6 +168,7 @@ struct BackupBrowserView: View {
         } label: {
             Label("Backup", systemImage: "externaldrive")
         }
+        .accessibilityIdentifier("backups.destinations")
     }
 
     private func chooseFolder() {
@@ -536,22 +541,22 @@ struct BackupItemDetailView: View {
     @ViewBuilder
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
-            detailRow("Size", ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
+            detailRow("Size", ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file), id: "Size")
             if let manifest = item.manifest {
                 if manifest.pixelWidth > 0 {
-                    detailRow("Dimensions", "\(manifest.pixelWidth) × \(manifest.pixelHeight)")
+                    detailRow("Dimensions", "\(manifest.pixelWidth) × \(manifest.pixelHeight)", id: "Dimensions")
                 }
                 if let location = manifest.location {
-                    detailRow("Location", String(format: "%.5f, %.5f", location.latitude, location.longitude))
+                    detailRow("Location", String(format: "%.5f, %.5f", location.latitude, location.longitude), id: "Location")
                 }
                 if manifest.isFavorite {
-                    detailRow("Favorite", String(localized: "Yes"))
+                    detailRow("Favorite", String(localized: "Yes"), id: "Favorite")
                 }
                 if !manifest.albums.isEmpty {
-                    detailRow("Albums", manifest.albums.compactMap(\.title).joined(separator: ", "))
+                    detailRow("Albums", manifest.albums.compactMap(\.title).joined(separator: ", "), id: "Albums")
                 }
-                detailRow("Backed Up", manifest.archivedAt.formatted(date: .abbreviated, time: .shortened))
-                detailRow("In Library", libraryStateText)
+                detailRow("Backed Up", manifest.archivedAt.formatted(date: .abbreviated, time: .shortened), id: "Backed Up")
+                detailRow("In Library", libraryStateText, id: "In Library")
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Files")
@@ -593,13 +598,14 @@ struct BackupItemDetailView: View {
         return String(localized: "Not in your library")
     }
 
-    private func detailRow(_ label: LocalizedStringKey, _ value: String) -> some View {
+    private func detailRow(_ label: LocalizedStringKey, _ value: String, id: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
                 .foregroundStyle(.secondary)
             Spacer()
             Text(value)
                 .multilineTextAlignment(.trailing)
+                .accessibilityIdentifier("backups.detail.\(id)")
         }
         .font(.callout)
     }

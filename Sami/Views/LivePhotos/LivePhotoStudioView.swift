@@ -53,6 +53,7 @@ struct LivePhotoStudioView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .accessibilityIdentifier("live.action")
                 // Short titles, and a control no wider than they need: the
                 // longer ones ran past both edges of the sheet.
                 .fixedSize()
@@ -125,6 +126,7 @@ struct LivePhotoStudioView: View {
                 ForEach(LivePhotoStudio.Output.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
+            .accessibilityIdentifier("live.exportAs")
 
             Text(studio.output.summary)
                 .font(.caption)
@@ -215,6 +217,7 @@ struct LivePhotoStudioView: View {
             Picker("Format", selection: $studio.animatedFormat) {
                 ForEach(AnimatedImage.Format.allCases) { Text($0.label).tag($0) }
             }
+            .accessibilityIdentifier("live.format")
             HStack {
                 Text("Longest edge")
                 Slider(value: $studio.longestEdge, in: 120...1080, step: 40)

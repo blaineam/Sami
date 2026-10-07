@@ -57,6 +57,7 @@ struct ToolCardsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(tool.detail)
+                    .accessibilityIdentifier("tool.\(tool.id)")
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

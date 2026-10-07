@@ -66,6 +66,7 @@ struct FileComparisonView: View {
     private var header: some View {
         HStack {
             Button(String(localized: "Done")) { dismiss() }
+                .accessibilityIdentifier("comparison.done")
             Spacer()
             Text(asset.fileName)
                 .font(.headline)
@@ -148,21 +149,24 @@ struct FileComparisonView: View {
     private var figures: some View {
         HStack(spacing: 0) {
             figure(String(localized: "Original"),
-                   ByteCountFormatter.string(fromByteCount: asset.fileSize, countStyle: .file))
+                   ByteCountFormatter.string(fromByteCount: asset.fileSize, countStyle: .file),
+                   id: "comparison.original")
             Spacer()
             figure(String(localized: "Savings"),
                    savedFraction > 0
                        ? "−\(Int((savedFraction * 100).rounded()))%"
                        : String(localized: "No change"),
-                   tint: savedFraction > 0 ? .green : .secondary)
+                   tint: savedFraction > 0 ? .green : .secondary,
+                   id: "comparison.savings")
             Spacer()
             figure(String(localized: "Optimized"),
-                   ByteCountFormatter.string(fromByteCount: optimizedSize, countStyle: .file))
+                   ByteCountFormatter.string(fromByteCount: optimizedSize, countStyle: .file),
+                   id: "comparison.optimized")
         }
         .padding(.horizontal, 24)
     }
 
-    private func figure(_ title: String, _ value: String, tint: Color = .primary) -> some View {
+    private func figure(_ title: String, _ value: String, tint: Color = .primary, id: String) -> some View {
         VStack(spacing: 3) {
             Text(title)
                 .font(.caption2)
@@ -170,6 +174,7 @@ struct FileComparisonView: View {
             Text(value)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(tint)
+                .accessibilityIdentifier(id)
         }
     }
 

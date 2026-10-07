@@ -54,6 +54,7 @@ struct RunHistoryView: View {
                 Text("\(runs.count) past runs")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("history.count")
             }
 
             Section("Runs") {
@@ -64,6 +65,7 @@ struct RunHistoryView: View {
                         RunHistoryRow(run: run)
                     }
                     .foregroundStyle(.primary)
+                    .accessibilityIdentifier("history.row")
                 }
             }
         }

@@ -300,6 +300,7 @@ struct TagFields: View {
         Section("Tags") {
             LabeledContent("Title") {
                 TextField("Title", text: $item.title).labelsHidden()
+                    .accessibilityIdentifier("tags.field.title")
             }
 
             Picker("Kind", selection: $item.kind) {
@@ -414,6 +415,7 @@ struct MultipleSelectionInspector: View {
             Section {
                 Text("\(items.count) files selected")
                     .font(.headline)
+                    .accessibilityIdentifier("tags.multiple.count")
                 Text("Set a field for all of them. Titles, season and episode numbers stay per-file — they are what tells these files apart.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

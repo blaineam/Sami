@@ -98,6 +98,7 @@ struct WelcomeView: View {
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.25), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("welcome.getStarted")
                     .padding(.horizontal, 40)
                     .padding(.bottom, 60)
                     .opacity(contentAppeared ? 1 : 0)

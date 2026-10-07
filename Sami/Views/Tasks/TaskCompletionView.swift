@@ -25,6 +25,7 @@ struct TaskCompletionView: View {
                             Text("\(summary.formattedSavings) saved")
                                 .font(.title.bold())
                                 .foregroundStyle(.green)
+                                .accessibilityIdentifier("completion.saved")
                         }
                     }
                     .padding(.top, 20)
@@ -168,6 +169,7 @@ struct TaskCompletionView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { onDismiss() }
+                        .accessibilityIdentifier("completion.done")
                 }
             }
         }
@@ -199,6 +201,7 @@ private struct StatCard: View {
 
             Text(value)
                 .font(.headline.monospacedDigit())
+                .accessibilityIdentifier("completion.\(label)")
 
             Text(label)
                 .font(.caption2)
