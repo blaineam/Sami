@@ -235,7 +235,7 @@ final class LivePhotoStudio {
         activity = String(localized: "Asking for access to your library")
         defer { activity = nil }
 
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        let status = await PhotosService.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             report("Sami needs permission to add to your photo library. "
                    + "Allow it in Settings › Privacy › Photos.", failed: true)

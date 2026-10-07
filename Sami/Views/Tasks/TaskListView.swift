@@ -229,7 +229,7 @@ struct TaskListView: View {
                 pruneFinishedShortcutJobs()
                 checkForQueuedTasks()
                 checkForWatchedFolderTriggers()
-                routeScreenshotScene()
+                routeLaunchScreen()
             }
             .onChange(of: appState.pendingWatchedTaskTriggers.count) { _, _ in
                 checkForWatchedFolderTriggers()
@@ -277,7 +277,7 @@ struct TaskListView: View {
                     // continued-processing submission is legal — resume it
                     // (Pano-Owl pattern) so it finishes instead of dying.
                     #if os(iOS)
-                    if !isHostingUnitTests {
+                    if !isHostingUnitTests && !SamiUITestMode.isActive {
                         ContinuedOptimizationRunner.resumePausedJobs()
                     }
                     #endif
@@ -370,43 +370,78 @@ struct TaskListView: View {
 
     // MARK: - Empty State
 
-    /// App Store screenshots: open the screen the capture asked for.
+    /// Open the screen this launch asked for: the App Store screenshot
+    /// capture's scene, or a UI test's.
     ///
-    /// The scenes are the app's own screens over the simulator's own photo
-    /// library, which the capture seeds before launching — the savings and the
-    /// before/after in a shot are what Sami actually did to those pictures,
-    /// not a mock-up of it.
-    private func routeScreenshotScene() {
-        guard SamiScreenshotMode.isActive else { return }
+    /// The capture's scenes are the app's own screens over the simulator's own
+    /// photo library, which the capture seeds before launching — the savings
+    /// and the before/after in a shot are what Sami actually did to those
+    /// pictures, not a mock-up of it.
+    private func routeLaunchScreen() {
+        guard let route = LaunchRoute.requested else { return }
         // A moment for the list to settle, so the sheet animates over a drawn
         // screen rather than an empty one.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            switch SamiScreenshotMode.scene {
-            case "preview":
-                previewingTask = appState.taskDefinitions.first
-            case "compare":
-                previewingTask = appState.taskDefinitions.first
-            case "tags":
-                showingMetadata = true
-            case "convert":
-                let files = SamiScreenshotMode.demoFiles
-                if !files.isEmpty {
-                    _ = appState.beginQuickTask(copying: files, named: String(localized: "Holiday photos"))
-                }
-            case "live-photos":
-                showingLivePhotos = true
-            case "automation":
-                // The schedule lives on the last step of a task's own editor,
-                // which is where someone actually sets it.
-                editingTask = appState.taskDefinitions.first
-            case "history":
-                showingRunHistory = true
-            case "statistics":
-                showingStatistics = true
-            default:
-                break // welcome and tasks are the screen itself
-            }
+            open(route)
         }
+    }
+
+    private func open(_ route: LaunchRoute) {
+        switch route {
+        case .preview:
+            previewingTask = appState.taskDefinitions.first
+        case .tags:
+            showingMetadata = true
+        case .quickTask:
+            openQuickTaskForLaunch()
+        case .livePhotos:
+            showingLivePhotos = true
+        case .editFirstTask:
+            // The schedule lives on the last step of a task's own editor,
+            // which is where someone actually sets it.
+            editingTask = appState.taskDefinitions.first
+        case .history:
+            #if DEBUG
+            if SamiUITestMode.isActive { runHistoryTaskId = appState.taskDefinitions.first?.id }
+            #endif
+            showingRunHistory = true
+        case .statistics:
+            showingStatistics = true
+        case .flashPlayer:
+            #if os(macOS)
+            openWindow(id: "swf-player")
+            #else
+            showingSWF = true
+            #endif
+        case .backups:
+            showingBackupBrowser = true
+        case .settings:
+            showingSettings = true
+        case .deletionQueue:
+            showingDeletionQueue = true
+        case .newTask:
+            showingNewTask = true
+        case .error:
+            // Only a UI test asks for this route.
+            appState.showError("The folder could not be read.")
+        }
+    }
+
+    private func openQuickTaskForLaunch() {
+        if SamiScreenshotMode.isActive {
+            let files = SamiScreenshotMode.demoFiles
+            if !files.isEmpty {
+                _ = appState.beginQuickTask(copying: files, named: String(localized: "Holiday photos"))
+            }
+            return
+        }
+        #if DEBUG
+        Task { @MainActor in
+            await SamiUITestMode.timedFixtures?.value
+            _ = appState.beginQuickTask(
+                copying: SamiUITestMode.Fixtures.quickTaskFiles, named: String(localized: "Quick Task"))
+        }
+        #endif
     }
 
     private var tools: [ToolCardsView.Tool] {

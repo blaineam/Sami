@@ -63,7 +63,8 @@ enum LatheMetadata {
     // A unit-test host keeps its own item, so the key round-trip test never
     // overwrites (or, on a Mac, prompts for) the person's real key.
     private nonisolated static let keychainService =
-        SamiTestHost.isActive ? "com.blainemiller.Sami.tmdb.unit-tests" : "com.blainemiller.Sami.tmdb"
+        SamiTestHost.isActive ? "com.blainemiller.Sami.tmdb.unit-tests"
+            : SamiUITestMode.isActive ? "com.blainemiller.Sami.tmdb.ui-tests" : "com.blainemiller.Sami.tmdb"
     private nonisolated static let keychainAccount = "api-key"
 
     /// The user's TMDb key, or nil if they have not given one.

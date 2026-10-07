@@ -29,7 +29,12 @@ import Foundation
 /// device whose totals predate it zeroes them before it next reads or writes.
 @MainActor
 final class CloudStatsService {
-    static let shared = CloudStatsService()
+    static let shared: CloudStatsService = {
+        #if DEBUG
+        if SamiUITestMode.isActive { return SamiUITestMode.makeCloudStats() }
+        #endif
+        return CloudStatsService()
+    }()
 
     struct Totals: Codable, Equatable, Sendable {
         var items = 0

@@ -76,7 +76,7 @@ struct TagEditorView: View {
         .sheet(isPresented: $showingWrite) {
             WriteOptionsSheet(batch: batch, settings: appState.settings)
         }
-        .task { await seedScreenshotFiles() }
+        .task { await seedLaunchFiles() }
         #else
         grid
             .toolbar { toolbarContent }
@@ -114,15 +114,24 @@ struct TagEditorView: View {
                         }
                 }
             }
-            .task { await seedScreenshotFiles() }
+            .task { await seedLaunchFiles() }
         #endif
     }
 
     /// App Store screenshots: the editor with files in it, from the media the
-    /// capture leaves in the container before launching.
-    private func seedScreenshotFiles() async {
-        guard SamiScreenshotMode.isActive, batch.items.isEmpty else { return }
-        await batch.add(SamiScreenshotMode.demoTagFiles)
+    /// capture leaves in the container before launching. A UI-test launch
+    /// gets its own fixture clip and song.
+    private func seedLaunchFiles() async {
+        guard batch.items.isEmpty else { return }
+        if SamiScreenshotMode.isActive {
+            await batch.add(SamiScreenshotMode.demoTagFiles)
+        }
+        #if DEBUG
+        if SamiUITestMode.isActive {
+            await SamiUITestMode.timedFixtures?.value
+            await batch.add(SamiUITestMode.Fixtures.tagFiles)
+        }
+        #endif
     }
 
     // MARK: - Toolbar

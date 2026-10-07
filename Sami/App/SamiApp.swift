@@ -9,7 +9,16 @@ import AppKit
 
 @main
 struct SamiApp: App {
-    @State private var appState = AppState()
+    @State private var appState = SamiApp.makeAppState()
+
+    /// The app's state. A UI-test launch first clears the last launch's state
+    /// and saves its scenario's tasks, so AppState loads those.
+    private static func makeAppState() -> AppState {
+        #if DEBUG
+        if SamiUITestMode.isActive { SamiUITestMode.prepareLaunch() }
+        #endif
+        return AppState()
+    }
 
     #if os(macOS)
     // App delegate is only needed on macOS — we use it for
@@ -24,7 +33,8 @@ struct SamiApp: App {
             OptimizedAssetRecord.self,
             TaskRunRecord.self,
         ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        // A UI-test launch keeps its run history in memory.
+        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: SamiUITestMode.isActive)
 
         do {
             return try ModelContainer(for: schema, configurations: [modelConfiguration])
@@ -61,6 +71,11 @@ struct SamiApp: App {
                         // Mirror shortcut-initiated job activity (continued-
                         // processing encodes, staged one-offs) into the task list.
                         appState.startObservingShortcutJobActivity()
+                        #if DEBUG
+                        if SamiUITestMode.isActive {
+                            SamiUITestMode.seedRecords(in: sharedModelContainer, tasks: appState.taskDefinitions)
+                        }
+                        #endif
                         // Launch audit (QA round 2, bug 3c): remove staging
                         // folders whose job no longer exists and intent temp
                         // dirs stranded by a killed Shortcuts run.
@@ -72,7 +87,9 @@ struct SamiApp: App {
                         // the security scope is per-process, and the
                         // announcement lives in a container that can be reset
                         // out from under a perfectly good bookmark.
-                        SharedDownloadFolder.shared.restore()
+                        if !SamiUITestMode.isActive {
+                            SharedDownloadFolder.shared.restore()
+                        }
                         #endif
                     }
                     #if DEBUG
@@ -158,7 +175,11 @@ struct SamiApp: App {
     #if os(macOS)
     /// Cached at launch so the scene graph doesn't depend on a mutable binding.
     nonisolated(unsafe) static var menuBarEnabledAtLaunch: Bool = {
-        OptimizationSettings.readShowMenuBarExtraAtLaunch()
+        #if DEBUG
+        // Off in a UI-test launch unless a test asks for it.
+        if SamiUITestMode.isActive { return SamiUITestMode.showsMenuBar }
+        #endif
+        return OptimizationSettings.readShowMenuBarExtraAtLaunch()
     }()
     #endif
 
@@ -278,7 +299,7 @@ final class SamiAppDelegate: NSObject, NSApplicationDelegate {
     /// wherever it happened to be left. Nothing else about the app changes;
     /// this only runs under the gated screenshot flag.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard SamiScreenshotMode.isActive else { return }
+        guard SamiScreenshotMode.isActive || SamiUITestMode.isActive else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             guard let window = NSApplication.shared.windows.first(where: \.isVisible) else { return }
             window.setContentSize(NSSize(width: 1040, height: 700))

@@ -4,7 +4,7 @@ import os
 /// Manages tasks queued from Shortcuts to be processed by the app
 @MainActor
 final class ShortcutTaskQueue {
-    static let shared = ShortcutTaskQueue()
+    static let shared = ShortcutTaskQueue(defaults: SamiAppDefaults.store)
 
     private let queueKey = "com.sami.shortcutTaskQueue"
 

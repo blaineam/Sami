@@ -37,7 +37,7 @@ struct MainTabView: View {
             .ignoresSafeArea()
 
             // Shark animation behind content (only when welcome isn't showing to avoid double animation)
-            if !appState.showingWelcome {
+            if !appState.showingWelcome && !SamiUITestMode.isActive {
                 SharkAnimationView(
                     externalCursorPosition: $cursorPosition,
                     externalCursorInWindow: $isCursorInWindow
@@ -83,6 +83,7 @@ struct MainTabView: View {
         .animation(.easeInOut, value: appState.showingWelcome)
         .animation(.easeInOut, value: appState.showingQuickTask)
         .animation(.easeInOut(duration: 0.2), value: isDropTargeted)
+        .samiUITestAdjustments()
         #if os(macOS)
         .onContinuousHover { phase in
             switch phase {
@@ -121,7 +122,7 @@ struct MainTabView: View {
         .onAppear {
             // Screenshot automation: skip the Photos / notifications permission
             // prompts and the cloud migration — they'd pollute clean captures.
-            guard !SamiScreenshotMode.isActive else { return }
+            guard !SamiDeterministic.isActive else { return }
             Task {
                 await appState.requestPhotoLibraryAccess()
                 // Request notification permissions
@@ -347,4 +348,23 @@ struct OptimizationStatusBar: View {
 #Preview {
     MainTabView()
         .environment(AppState())
+}
+
+// MARK: - UI-test launch
+
+extension View {
+    /// No animations in a UI-test launch, so a test never waits on one.
+    /// Nothing at all in any other launch.
+    @ViewBuilder
+    func samiUITestAdjustments() -> some View {
+        #if DEBUG
+        if SamiUITestMode.isActive {
+            transaction { $0.disablesAnimations = true }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
 }

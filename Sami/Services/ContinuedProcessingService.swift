@@ -204,7 +204,7 @@ extension Notification.Name {
 /// injected so tests use a private suite.
 @MainActor
 final class ShortcutJobActivityBoard {
-    static let shared = ShortcutJobActivityBoard()
+    static let shared = ShortcutJobActivityBoard(defaults: SamiAppDefaults.store)
 
     private let defaults: UserDefaults
     private let key = "com.sami.shortcutJobActivity"

@@ -122,6 +122,8 @@ enum SamiIndexer {
     @MainActor
     @discardableResult
     static func reindex(into override: (any AppEntityIndexing)? = nil) -> Task<Void, Never> {
+        // A UI-test launch's tasks are fixtures; they never reach Spotlight.
+        if override == nil, SamiUITestMode.isActive { return Task {} }
         let jobs = SamiIntentServices.jobStore.loadAll()
         let taskEntities = jobs.map { TaskEntity(id: $0.id.uuidString, name: $0.name, taskDefinition: $0) }
         let profiles = PreferenceProfileEntity.all()

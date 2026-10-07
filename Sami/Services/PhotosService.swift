@@ -17,9 +17,15 @@ actor PhotosService {
 
     // MARK: - Authorization
 
-    static func requestAuthorization() async -> PHAuthorizationStatus {
-        await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+    static func requestAuthorization(for level: PHAccessLevel = .readWrite) async -> PHAuthorizationStatus {
+        // A UI-test launch never touches the library: the simulator would
+        // put a permission alert over the screen under test.
+        guard !isOffLimits else { return .denied }
+        return await PHPhotoLibrary.requestAuthorization(for: level)
     }
+
+    /// True in a UI-test launch, where every library read finds nothing.
+    nonisolated static var isOffLimits: Bool { SamiUITestMode.isActive }
 
     static var authorizationStatus: PHAuthorizationStatus {
         PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -54,6 +60,7 @@ actor PhotosService {
         needsAlbumMembership: Bool = false,
         progressCallback: ((Int, Int) -> Void)?
     ) async throws -> [MediaAsset] {
+        guard !Self.isOffLimits else { return [] }
         let fetchOptions = PHFetchOptions()
 
         // Filter by creation date (older than time window)
@@ -374,7 +381,7 @@ actor PhotosService {
 
     /// Assets by local identifier, skipping any that no longer exist.
     nonisolated static func assets(withIdentifiers identifiers: [String]) -> [PHAsset] {
-        guard !identifiers.isEmpty else { return [] }
+        guard !identifiers.isEmpty, !isOffLimits else { return [] }
         let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
         var result: [PHAsset] = []
         fetched.enumerateObjects { asset, _, _ in result.append(asset) }
@@ -483,6 +490,7 @@ actor PhotosService {
 
     /// Fetch all assets currently in the deletion queue album
     func fetchDeletionQueueAssets() async -> [MediaAsset] {
+        guard !Self.isOffLimits else { return [] }
         let fetchOptions = PHFetchOptions()
         fetchOptions.predicate = NSPredicate(format: "title == %@", Self.deletionQueueAlbumTitle)
         let albums = PHAssetCollection.fetchAssetCollections(

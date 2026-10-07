@@ -1,6 +1,6 @@
 //
 //  SWFFixtures.swift
-//  SamiTests
+//  Sami (DEBUG only — the unit tests and the UI-test fixtures share it)
 //
 //  Flash movies assembled from the file format at test time.
 //
@@ -12,12 +12,14 @@
 //  from here.
 //
 
+#if DEBUG
+
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-enum SWFFixtures {
+nonisolated enum SWFFixtures {
 
     // MARK: - Movies
 
@@ -239,3 +241,5 @@ enum SWFFixtures {
         }
     }
 }
+
+#endif

@@ -118,13 +118,14 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// host gets a service of its own, so tests never read the person's real
     /// tasks — on a Mac, reading those from a differently signed test build
     /// raised a Keychain prompt that hung the test host at launch.
-    static let keychainService = SamiTestHost.isActive ? "com.sami.tasks.unit-tests" : "com.sami.tasks"
+    static let keychainService = SamiTestHost.isActive ? "com.sami.tasks.unit-tests"
+        : SamiUITestMode.isActive ? "com.sami.tasks.ui-tests" : "com.sami.tasks"
 
     /// `keychainService` and `defaults` exist so tests can persist into their
     /// own Keychain service and defaults suite; production takes the defaults.
     static func saveAll(
         _ tasks: [TaskDefinition],
-        keychainService: String = keychainService, defaults: UserDefaults = .standard
+        keychainService: String = keychainService, defaults: UserDefaults = SamiAppDefaults.store
     ) {
         guard let encoded = try? JSONEncoder().encode(tasks) else { return }
         // Store in Keychain for encrypted at-rest storage
@@ -159,7 +160,7 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 
     static func loadAll(
-        keychainService: String = keychainService, defaults: UserDefaults = .standard
+        keychainService: String = keychainService, defaults: UserDefaults = SamiAppDefaults.store
     ) -> [TaskDefinition] {
         // Try Keychain first
         let query: [String: Any] = [

@@ -1587,6 +1587,7 @@ struct AlbumPickerView: View {
     }
 
     private func loadAlbums() async {
+        guard !PhotosService.isOffLimits else { return }
         let fetchOptions = PHFetchOptions()
         fetchOptions.sortDescriptors = [NSSortDescriptor(key: "localizedTitle", ascending: true)]
 

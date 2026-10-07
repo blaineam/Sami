@@ -70,7 +70,7 @@ actor FolderService {
     /// service and defaults suite; production always takes the defaults.
     @MainActor static func saveBookmark(
         for url: URL, key: String,
-        service: String = bookmarkKeychainService, defaults: UserDefaults = .standard
+        service: String = bookmarkKeychainService, defaults: UserDefaults = SamiAppDefaults.store
     ) throws {
         #if DEBUG
         print("📁 FolderService: saveBookmark called with key: \(key)")
@@ -142,7 +142,7 @@ actor FolderService {
     /// Restore a security-scoped bookmark and return the URL
     @MainActor static func restoreBookmark(
         for key: String,
-        service: String = bookmarkKeychainService, defaults: UserDefaults = .standard
+        service: String = bookmarkKeychainService, defaults: UserDefaults = SamiAppDefaults.store
     ) throws -> URL? {
         // Try Keychain first, fall back to UserDefaults for migration
         var bookmarkData = loadBookmarkFromKeychain(forKey: key, service: service)
@@ -190,7 +190,7 @@ actor FolderService {
     /// Delete a saved bookmark
     @MainActor static func deleteBookmark(
         for key: String,
-        service: String = bookmarkKeychainService, defaults: UserDefaults = .standard
+        service: String = bookmarkKeychainService, defaults: UserDefaults = SamiAppDefaults.store
     ) {
         deleteBookmarkFromKeychain(forKey: key, service: service)
         defaults.removeObject(forKey: key)  // Clean up legacy entry
@@ -200,7 +200,8 @@ actor FolderService {
 
     /// The Keychain service every folder bookmark is stored under; a unit-test
     /// host uses its own (see `TaskDefinition.keychainService`).
-    static let bookmarkKeychainService = SamiTestHost.isActive ? "com.sami.bookmarks.unit-tests" : "com.sami.bookmarks"
+    static let bookmarkKeychainService = SamiTestHost.isActive ? "com.sami.bookmarks.unit-tests"
+        : SamiUITestMode.isActive ? "com.sami.bookmarks.ui-tests" : "com.sami.bookmarks"
 
     /// Save bookmark data securely in the Keychain
     static func saveBookmarkToKeychain(

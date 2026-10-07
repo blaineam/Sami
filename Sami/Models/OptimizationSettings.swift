@@ -115,13 +115,13 @@ nonisolated struct OptimizationSettings: Codable, Equatable, Sendable {
     // MARK: - Persistence
     // `defaults` exists so tests can use their own suite; production takes
     // `.standard`.
-    @MainActor func save(to defaults: UserDefaults = .standard) {
+    @MainActor func save(to defaults: UserDefaults = SamiAppDefaults.store) {
         if let encoded = try? JSONEncoder().encode(self) {
             defaults.set(encoded, forKey: Self.userDefaultsKey)
         }
     }
 
-    @MainActor static func load(from defaults: UserDefaults = .standard) -> OptimizationSettings {
+    @MainActor static func load(from defaults: UserDefaults = SamiAppDefaults.store) -> OptimizationSettings {
         guard let data = defaults.data(forKey: userDefaultsKey),
               let settings = try? JSONDecoder().decode(OptimizationSettings.self, from: data) else {
             return OptimizationSettings()
@@ -133,7 +133,7 @@ nonisolated struct OptimizationSettings: Codable, Equatable, Sendable {
     /// to install the `MenuBarExtra`. The scene is built before `@State` AppState
     /// initializes, so we read the persisted value directly from UserDefaults. Falls
     /// back to `true` (the default) if decoding fails.
-    nonisolated static func readShowMenuBarExtraAtLaunch(from defaults: UserDefaults = .standard) -> Bool {
+    nonisolated static func readShowMenuBarExtraAtLaunch(from defaults: UserDefaults = SamiAppDefaults.store) -> Bool {
         // Decode just the one flag with JSONSerialization: the Codable
         // conformance (and userDefaultsKey) are MainActor-isolated under the
         // project's default actor isolation, and this runs before the actor

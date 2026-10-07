@@ -39,7 +39,7 @@ final class AutomationScheduler {
     /// Queue every due task and start the first. Also called when Sami comes
     /// to the foreground.
     func checkNow() {
-        guard let appState, !SamiScreenshotMode.isActive,
+        guard let appState, !SamiDeterministic.isActive,
               appState.executor?.isHostingUnitTests != true else { return }
         #if os(iOS)
         // A background launch keeps this loop alive too, but runs there belong
@@ -181,6 +181,7 @@ enum BackgroundRunner {
     }
 
     static func schedule(tasks: [TaskDefinition], settings: OptimizationSettings) {
+        guard !SamiUITestMode.isActive else { return }
         guard let plan = plan(tasks: tasks, settings: settings) else {
             // A request the shortcut queue asked for stays booked.
             if ShortcutTaskQueue.shared.getQueue().isEmpty {

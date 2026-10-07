@@ -14,7 +14,7 @@ final class NotificationService {
     func requestPermission() async -> Bool {
         // App Store screenshots: never ask. A consent dialog lands on top of
         // whatever is being captured, and the capture cannot dismiss it.
-        guard !SamiScreenshotMode.isActive else { return false }
+        guard !SamiDeterministic.isActive else { return false }
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             #if DEBUG
@@ -34,7 +34,7 @@ final class NotificationService {
     /// Posting is what asks for permission the first time, so a capture that
     /// never asks has to go through one place — see `requestPermission()`.
     private static func deliver(_ request: UNNotificationRequest) async throws {
-        guard !SamiScreenshotMode.isActive else { return }
+        guard !SamiDeterministic.isActive else { return }
         try await UNUserNotificationCenter.current().add(request)
     }
 

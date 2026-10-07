@@ -82,7 +82,7 @@ public class AppStoreRatingManager {
     /// Request a review if conditions are met
     /// Call this after a positive user experience (e.g., successful optimization)
     public func requestReviewIfAppropriate() {
-        guard shouldRequestReview() else {
+        guard !SamiUITestMode.isActive, shouldRequestReview() else {
             return
         }
 

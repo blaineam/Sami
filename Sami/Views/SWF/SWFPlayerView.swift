@@ -73,6 +73,17 @@ struct SWFPlayerView: View {
                 session.discard()
                 studio.discard()
             }
+            #if DEBUG
+            .task {
+                // A UI test asks for the fixture movie to be open already:
+                // the system file picker is not something a test can drive.
+                if SamiUITestMode.isActive,
+                   ProcessInfo.processInfo.arguments.contains("-UITestLoadSWF"),
+                   session.phase == .empty {
+                    await session.open(SamiUITestMode.Fixtures.swfMovie)
+                }
+            }
+            #endif
         }
         #if os(macOS)
         .frame(minWidth: 640, minHeight: 520)

@@ -152,7 +152,7 @@ struct PHPhotoLibraryAdder: PhotoLibraryAdding {
     nonisolated init() {}
 
     func addToPhotoLibrary(fileURL: URL, isVideo: Bool) async throws {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        let status = await PhotosService.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             throw OutputDeliveryError.photosAccessDenied
         }

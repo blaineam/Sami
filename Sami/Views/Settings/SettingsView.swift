@@ -923,8 +923,10 @@ struct SettingsView: View {
     /// section. Kept outside the legacy block because stats are still shown.
     private func loadStatistics() {
         Task {
-            _ = await MainActor.run {
-                NSUbiquitousKeyValueStore.default.synchronize()
+            if !SamiUITestMode.isActive {
+                _ = await MainActor.run {
+                    NSUbiquitousKeyValueStore.default.synchronize()
+                }
             }
 
             let store = OptimizedAssetStore(modelContainer: modelContext.container)

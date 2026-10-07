@@ -43,7 +43,8 @@ final class AppState {
         self.settings = OptimizationSettings.load()
         self.taskDefinitions = TaskDefinition.loadAll()
         #if DEBUG
-        self.showingWelcome = true
+        // A UI-test launch shows the onboarding only when a test asks for it.
+        self.showingWelcome = SamiUITestMode.isActive ? SamiUITestMode.showsWelcome : true
         #else
         self.showingWelcome = !UserDefaults.standard.bool(forKey: "com.sami.hasCompletedWelcome")
         #endif
@@ -72,7 +73,7 @@ final class AppState {
 
         // Donate jobs + preference profiles to Spotlight (App Intents
         // IndexedEntity). Skipped in screenshot mode (fictional demo data).
-        if !SamiScreenshotMode.isActive {
+        if !SamiDeterministic.isActive {
             Task { @MainActor in SamiIndexer.reindex() }
         }
     }
@@ -186,7 +187,7 @@ final class AppState {
 
     // MARK: - Methods
     func requestPhotoLibraryAccess() async {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        let status = await PhotosService.requestAuthorization()
         await MainActor.run {
             self.photoLibraryAuthorizationStatus = status
         }
@@ -194,7 +195,7 @@ final class AppState {
 
     func completeWelcome() {
         showingWelcome = false
-        UserDefaults.standard.set(true, forKey: "com.sami.hasCompletedWelcome")
+        SamiAppDefaults.store.set(true, forKey: "com.sami.hasCompletedWelcome")
     }
 
     func showError(_ message: String) {
@@ -252,6 +253,8 @@ final class AppState {
     /// saveTask/deleteTask so the watcher set stays in sync.
     @MainActor
     func syncWatchedFolders() {
+        // A UI-test launch's folders are fixtures in the temporary directory.
+        guard !SamiUITestMode.isActive else { return }
         if watchedFoldersManager == nil {
             watchedFoldersManager = WatchedFoldersManager { [weak self] taskID in
                 // Enqueue the triggered run. TaskListView picks this up and decides
