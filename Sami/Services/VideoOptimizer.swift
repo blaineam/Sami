@@ -342,6 +342,10 @@ actor VideoOptimizer {
         // Set up writer
         let fileType: AVFileType = codec == .h264 ? .mp4 : .mov
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
+        // The recording's own metadata goes with it: when and where it was
+        // shot. Without it, a folder video re-encoded in place was dated by
+        // the day it was compressed.
+        writer.metadata = (try? await asset.load(.metadata)) ?? []
 
         // Video writer input settings
         let codecType: AVVideoCodecType = codec == .h264 ? .h264 : .hevc

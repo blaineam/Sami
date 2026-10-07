@@ -308,8 +308,8 @@ struct VideoOptimizerCorrectnessTests {
         #expect(size.width >= 852 && size.width <= 854)
     }
 
-    @Test("A re-encoded video keeps the date it was recorded")
-    func creationDateKept() async throws {
+    @Test("A re-encoded video keeps the date it was recorded", arguments: [VideoCodec.hevc, .h264])
+    func creationDateKept(codec: VideoCodec) async throws {
         let directory = try MediaFixtures.directory("video-date")
         defer { try? FileManager.default.removeItem(at: directory) }
         let plain = try await MediaFixtures.encodedClip(MediaFixtures.ClipOptions(), in: directory)
@@ -327,17 +327,12 @@ struct VideoOptimizerCorrectnessTests {
         try #require(recorded != nil, "fixture has no creation date")
 
         let output = try await VideoOptimizer().optimizeVideo(
-            at: dated, settings: Self.settings(codec: .hevc), outputDirectory: directory)
+            at: dated, settings: Self.settings(codec: codec), outputDirectory: directory)
 
         let kept = try await AVURLAsset(url: output).load(.creationDate)?.load(.dateValue)
-        withKnownIssue("""
-            transcodeVideo never copies the source's metadata to the AVAssetWriter, \
-            so a folder video re-encoded in place loses its recorded date (and \
-            location); anything that reads the file's own metadata then dates it by \
-            the day it was compressed. (Library replacements carry the date separately.)
-            """) {
-            #expect(kept == recorded)
-        }
+        // transcodeVideo used to drop the source's metadata, so a folder video
+        // re-encoded in place was dated by the day it was compressed.
+        #expect(kept == recorded)
     }
 
     @Test("A clip already under the cap keeps its size")
