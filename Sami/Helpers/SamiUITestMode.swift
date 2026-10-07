@@ -398,11 +398,12 @@ extension SamiUITestMode {
 // MARK: - Launch
 
 extension SamiUITestMode {
-    /// Everything a UI-test launch does before AppState exists: clear the
-    /// last launch's state, write the fixtures, save the scenario's tasks.
-    /// Encoding the clip and the song, started at launch.
+    /// Encoding the clip and the song, started at launch; whatever uses
+    /// them awaits it.
     @MainActor static var timedFixtures: Task<Void, Never>?
 
+    /// Everything a UI-test launch does before AppState exists: clear the
+    /// last launch's state, write the fixtures, save the scenario's tasks.
     @MainActor
     static func prepareLaunch() {
         resetStorage()

@@ -34,9 +34,17 @@ final class NotificationService {
     /// Posting is what asks for permission the first time, so a capture that
     /// never asks has to go through one place — see `requestPermission()`.
     private static func deliver(_ request: UNNotificationRequest) async throws {
+        if let recorder {
+            recorder(request)
+            return
+        }
         guard !SamiDeterministic.isActive else { return }
         try await UNUserNotificationCenter.current().add(request)
     }
+
+    /// Where requests go instead of the notification center, for tests that
+    /// read what would have been posted. Nil in the app.
+    static var recorder: ((UNNotificationRequest) -> Void)?
 
     /// Check current notification authorization status
     func checkAuthorizationStatus() async -> UNAuthorizationStatus {
