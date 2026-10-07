@@ -59,6 +59,17 @@ struct LatheExtractionTests {
         ] as CFDictionary, &pool)
         let pixelPool = try #require(pool)
 
+        // Silence is still an audio track, and a track existing to be
+        // extracted is the whole point.
+        // The whole soundtrack goes in first, as one sample, and is finished
+        // before any picture: the writer interleaves its tracks, and fed video
+        // first it could hold the picture back waiting for sound that this
+        // loop had not yet given it — a spin that never ended, now and then.
+        let sample = try #require(Self.silence(seconds: 2))
+        while !audioInput.isReadyForMoreMediaData { await Task.yield() }
+        audioInput.append(sample)
+        audioInput.markAsFinished()
+
         for frame in 0..<60 {
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pixelPool, &buffer)
@@ -76,13 +87,6 @@ struct LatheExtractionTests {
                 CMTime(value: CMTimeValue(frame), timescale: 30))
         }
         videoInput.markAsFinished()
-
-        // Silence is still an audio track, and a track existing to be
-        // extracted is the whole point.
-        let sample = try #require(Self.silence(seconds: 2))
-        while !audioInput.isReadyForMoreMediaData { await Task.yield() }
-        audioInput.append(sample)
-        audioInput.markAsFinished()
 
         await writer.finishWriting()
         return url
