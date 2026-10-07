@@ -56,7 +56,7 @@ export default {
       type: 'xcodebuild-test',
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
-      destination: 'platform=iOS Simulator,name=iPhone 17 Pro',
+      destination: 'platform=iOS Simulator,name=iPhone 17 Pro,OS=27.0',
       // The Photos-library half of PhotoArchiveTests needs a simulator with
       // Photos access and would only SKIP here — reported as a pass. It runs
       // in `photos-archive` below, which provisions access and fails on skips.
@@ -79,7 +79,7 @@ export default {
       type: 'xcodebuild-test',
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
-      destination: 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)',
+      destination: 'platform=iOS Simulator,name=iPad Pro 13-inch (M5),OS=27.0',
       extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
                   '-parallel-testing-enabled', 'NO'],
       signing: { team: '8ZVSPZYSVF' },
@@ -95,7 +95,7 @@ export default {
       type: 'xcodebuild-test',
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
-      destination: 'platform=iOS Simulator,name=iPhone 17 Pro',
+      destination: 'platform=iOS Simulator,name=iPhone 17 Pro,OS=27.0',
       extraArgs: ['-only-testing:SamiTests/PersistenceMigrationTests', '-parallel-testing-enabled', 'NO'],
       signing: { team: '8ZVSPZYSVF' },
       description: 'Keychain persistence and UserDefaults migration tests',
