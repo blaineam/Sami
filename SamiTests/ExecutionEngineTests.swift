@@ -268,8 +268,7 @@ struct FolderTaskRunTests {
         }
     }
 
-    /// A JPEG over the 5 MB a folder scan requires (see the known issue
-    /// below), full of detail so a re-encode is clearly smaller.
+    /// A JPEG over 5 MB, full of detail so a re-encode is clearly smaller.
     @discardableResult
     private static func bigJPEG(_ name: String, in folder: URL, seed: UInt64) throws -> URL {
         try MediaFixtures.writeImage(
@@ -518,14 +517,32 @@ struct FolderTaskRunTests {
 
         await fixture.executor.runToCompletion(fixture.task, origin: .user)
 
-        withKnownIssue("""
-            executeFolderTask scans with task.optimizationConfig.toOptimizationSettings(), \
-            which carries OptimizationSettings' 5 MB image / 50 MB video floors that the \
-            task editor never shows — the bug 2.1.0 fixed for Photos tasks \
-            (photosScanSettings). A folder task (or a queued Shortcuts job, which sets \
-            minFileSize 0) silently skips every smaller file.
-            """) {
-            #expect(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("small.heic").path))
-        }
+        // The scan used to take OptimizationSettings' 5 MB image / 50 MB video
+        // floors, which the task editor never shows, and skip the file.
+        #expect(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("small.heic").path))
+    }
+
+    @Test("A folder task's minimum still leaves out what is under it")
+    func folderTaskMinimumStillApplies() async throws {
+        var fixture = try Fixture(prefix: "run-floor")
+        defer { fixture.cleanUp() }
+        let small = try Self.smallJPEG("small.jpg", in: fixture.folder, seed: 13)
+        let floor = Self.size(small) + 1
+        fixture.task.mediaTypeFilter.minFileSize = floor
+
+        await fixture.executor.runToCompletion(fixture.task, origin: .user)
+
+        #expect(FileManager.default.fileExists(atPath: small.path), "under the task's minimum, so untouched")
+        #expect(!FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("small.heic").path))
+    }
+
+    @Test("A folder scan takes the task's minimum for images and videos alike")
+    func folderScanSettingsUseTheTaskMinimum() {
+        var task = TaskDefinition(name: "Folder", sourceType: .localFolder(bookmark: nil))
+        task.mediaTypeFilter.minFileSize = 1024 * 1024
+        let settings = task.folderScanSettings
+        #expect(settings.minImageSizeBytes == 1024 * 1024)
+        #expect(settings.minVideoSizeBytes == 1024 * 1024)
+        #expect(settings.imageQuality == task.optimizationConfig.imageQuality)
     }
 }

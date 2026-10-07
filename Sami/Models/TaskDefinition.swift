@@ -584,6 +584,20 @@ extension TaskDefinition {
         return settings
     }
 
+    /// Settings for scanning a folder for this task.
+    ///
+    /// The size floors are the task's own minimum. Taken from
+    /// `OptimizationSettings`' defaults instead — 5 MB for an image, 50 MB for
+    /// a video, which the task editor never shows — a folder task set to a
+    /// 1 MB minimum, or a Shortcuts job with none, silently skipped every
+    /// smaller file: the same bug `photosScanSettings` fixed for Photos tasks.
+    var folderScanSettings: OptimizationSettings {
+        var settings = optimizationConfig.toOptimizationSettings()
+        settings.minImageSizeBytes = mediaTypeFilter.minFileSize
+        settings.minVideoSizeBytes = mediaTypeFilter.minFileSize
+        return settings
+    }
+
     /// Whether the scan has to look up album membership for the filter.
     var scanNeedsAlbumMembership: Bool {
         mediaTypeFilter.albumMembershipFilter != .all

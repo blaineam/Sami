@@ -489,7 +489,7 @@ struct TaskPreviewView: View {
 
         do {
             let folderService = FolderService()
-            let settings = task.optimizationConfig.toOptimizationSettings()
+            let settings = task.folderScanSettings
             let optimizedIdentifiers = try await store.getOptimizedIdentifiers()
             let files = try await folderService.scanFolder(
                 at: url,

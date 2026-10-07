@@ -536,7 +536,7 @@ final class TaskExecutor {
         }
 
         let folderService = FolderService()
-        let settings = task.optimizationConfig.toOptimizationSettings()
+        let settings = task.folderScanSettings
 
         // Backup is per-task: we no longer auto-enable it just because a global backup
         // folder is configured. Forcing it on caused the "file too large for backup"
