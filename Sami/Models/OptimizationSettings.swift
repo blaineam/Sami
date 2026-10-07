@@ -147,6 +147,90 @@ nonisolated struct OptimizationSettings: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Decoding
+
+extension OptimizationSettings {
+    enum CodingKeys: String, CodingKey {
+        case timeWindow
+        case minImageSizeBytes
+        case minVideoSizeBytes
+        case excludeFavorites
+        case excludeAlbumMembers
+        case skipLivePhotos
+        case rawOutputFormat
+        case imageQuality
+        case preserveImageHDR
+        case visuallyLosslessImagesStored
+        case videoCodec
+        case maxVideoResolution
+        case maxFrameRate
+        case autoVideoQuality
+        case videoQuality
+        case preserveVideoHDR
+        case visuallyLosslessVideoStored
+        case pdfImageQuality
+        case createBackup
+        case backupFolderBookmark
+        case enableCloudStatsSync
+        case enableBackgroundOptimization
+        case requireExternalPower
+        case keepRunningInBackground
+        case hideDockIconWhenBackgrounded
+        case showMenuBarExtra
+        case skipOnLowPowerMode
+        case requireExternalPowerToRun
+        case skipOnExpensiveNetwork
+        case skipOnConstrainedNetwork
+        case resourceUsageLevel
+        case maxConcurrencyCap
+    }
+
+    /// Every key is optional, with the default for anything missing or
+    /// unreadable.
+    ///
+    /// Synthesized decoding required every non-optional key, so settings
+    /// saved by an earlier version — before cloud sync, the run conditions,
+    /// resource usage and the menu bar settings existed — failed to decode,
+    /// and `load()` silently reset every choice the person had made.
+    nonisolated init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = OptimizationSettings()
+        self.init()
+        timeWindow = (try? container.decodeIfPresent(TimeWindow.self, forKey: .timeWindow)) ?? defaults.timeWindow
+        minImageSizeBytes = (try? container.decodeIfPresent(Int64.self, forKey: .minImageSizeBytes)) ?? defaults.minImageSizeBytes
+        minVideoSizeBytes = (try? container.decodeIfPresent(Int64.self, forKey: .minVideoSizeBytes)) ?? defaults.minVideoSizeBytes
+        excludeFavorites = (try? container.decodeIfPresent(Bool.self, forKey: .excludeFavorites)) ?? defaults.excludeFavorites
+        excludeAlbumMembers = (try? container.decodeIfPresent(Bool.self, forKey: .excludeAlbumMembers)) ?? defaults.excludeAlbumMembers
+        skipLivePhotos = (try? container.decodeIfPresent(Bool.self, forKey: .skipLivePhotos)) ?? defaults.skipLivePhotos
+        rawOutputFormat = (try? container.decodeIfPresent(OutputFormat.self, forKey: .rawOutputFormat)) ?? defaults.rawOutputFormat
+        imageQuality = (try? container.decodeIfPresent(Double.self, forKey: .imageQuality)) ?? defaults.imageQuality
+        preserveImageHDR = (try? container.decodeIfPresent(Bool.self, forKey: .preserveImageHDR)) ?? defaults.preserveImageHDR
+        visuallyLosslessImagesStored = (try? container.decodeIfPresent(Bool.self, forKey: .visuallyLosslessImagesStored)) ?? defaults.visuallyLosslessImagesStored
+        videoCodec = (try? container.decodeIfPresent(VideoCodec.self, forKey: .videoCodec)) ?? defaults.videoCodec
+        maxVideoResolution = (try? container.decodeIfPresent(VideoResolution.self, forKey: .maxVideoResolution)) ?? defaults.maxVideoResolution
+        maxFrameRate = (try? container.decodeIfPresent(MaxFrameRate.self, forKey: .maxFrameRate)) ?? defaults.maxFrameRate
+        autoVideoQuality = (try? container.decodeIfPresent(Bool.self, forKey: .autoVideoQuality)) ?? defaults.autoVideoQuality
+        videoQuality = (try? container.decodeIfPresent(Double.self, forKey: .videoQuality)) ?? defaults.videoQuality
+        preserveVideoHDR = (try? container.decodeIfPresent(Bool.self, forKey: .preserveVideoHDR)) ?? defaults.preserveVideoHDR
+        visuallyLosslessVideoStored = (try? container.decodeIfPresent(Bool.self, forKey: .visuallyLosslessVideoStored)) ?? defaults.visuallyLosslessVideoStored
+        pdfImageQuality = (try? container.decodeIfPresent(Double.self, forKey: .pdfImageQuality)) ?? defaults.pdfImageQuality
+        createBackup = (try? container.decodeIfPresent(Bool.self, forKey: .createBackup)) ?? defaults.createBackup
+        backupFolderBookmark = (try? container.decodeIfPresent(Data.self, forKey: .backupFolderBookmark)) ?? defaults.backupFolderBookmark
+        enableCloudStatsSync = (try? container.decodeIfPresent(Bool.self, forKey: .enableCloudStatsSync)) ?? defaults.enableCloudStatsSync
+        enableBackgroundOptimization = (try? container.decodeIfPresent(Bool.self, forKey: .enableBackgroundOptimization)) ?? defaults.enableBackgroundOptimization
+        requireExternalPower = (try? container.decodeIfPresent(Bool.self, forKey: .requireExternalPower)) ?? defaults.requireExternalPower
+        keepRunningInBackground = (try? container.decodeIfPresent(Bool.self, forKey: .keepRunningInBackground)) ?? defaults.keepRunningInBackground
+        hideDockIconWhenBackgrounded = (try? container.decodeIfPresent(Bool.self, forKey: .hideDockIconWhenBackgrounded)) ?? defaults.hideDockIconWhenBackgrounded
+        showMenuBarExtra = (try? container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra)) ?? defaults.showMenuBarExtra
+        skipOnLowPowerMode = (try? container.decodeIfPresent(Bool.self, forKey: .skipOnLowPowerMode)) ?? defaults.skipOnLowPowerMode
+        requireExternalPowerToRun = (try? container.decodeIfPresent(Bool.self, forKey: .requireExternalPowerToRun)) ?? defaults.requireExternalPowerToRun
+        skipOnExpensiveNetwork = (try? container.decodeIfPresent(Bool.self, forKey: .skipOnExpensiveNetwork)) ?? defaults.skipOnExpensiveNetwork
+        skipOnConstrainedNetwork = (try? container.decodeIfPresent(Bool.self, forKey: .skipOnConstrainedNetwork)) ?? defaults.skipOnConstrainedNetwork
+        resourceUsageLevel = (try? container.decodeIfPresent(ResourceUsageLevel.self, forKey: .resourceUsageLevel)) ?? defaults.resourceUsageLevel
+        maxConcurrencyCap = (try? container.decodeIfPresent(Int.self, forKey: .maxConcurrencyCap)) ?? defaults.maxConcurrencyCap
+    }
+}
+
 // MARK: - Resource Usage Level
 
 /// User-facing knob for how aggressively Sami should use the CPU. Maps to

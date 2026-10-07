@@ -299,18 +299,47 @@ struct PersistenceMigrationTests {
         let box = Sandbox()
         box.defaults.set(Data(legacy.utf8), forKey: OptimizationSettings.userDefaultsKey)
 
-        withKnownIssue("""
-            OptimizationSettings uses synthesized Decodable, so every non-optional key \
-            added since 1.0 (enableCloudStatsSync, skipOnLowPowerMode, maxConcurrencyCap…) \
-            is required: a 1.0 payload fails to decode and load() silently resets every \
-            setting to its default. Needs a decodeIfPresent-based init(from:).
-            """) {
-            let loaded = OptimizationSettings.load(from: box.defaults)
-            #expect(loaded.imageQuality == 0.66)
-            #expect(loaded.maxVideoResolution == .hd720)
-            #expect(loaded.maxFrameRate == .fps30)
-            #expect(!loaded.excludeFavorites)
-            #expect(loaded.enableBackgroundOptimization)
-        }
+        // Synthesized Decodable required every key added since 1.0, so this
+        // payload failed to decode and load() reset every setting.
+        let loaded = OptimizationSettings.load(from: box.defaults)
+        #expect(loaded.imageQuality == 0.66)
+        #expect(loaded.maxVideoResolution == .hd720)
+        #expect(loaded.maxFrameRate == .fps30)
+        #expect(!loaded.excludeFavorites)
+        #expect(loaded.enableBackgroundOptimization)
+        // Keys 1.0 never wrote take their defaults.
+        #expect(loaded.skipOnLowPowerMode == OptimizationSettings().skipOnLowPowerMode)
+        #expect(loaded.maxConcurrencyCap == 0)
+        #expect(loaded.showMenuBarExtra)
+    }
+
+    @Test("A value Sami no longer knows falls back to its default, not every setting")
+    func settingsWithAnUnknownValue() throws {
+        var json = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(OptimizationSettings())) as? [String: Any])
+        json["videoCodec"] = "Some Codec From The Future"
+        json["imageQuality"] = 0.6
+        let box = Sandbox()
+        box.defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: OptimizationSettings.userDefaultsKey)
+
+        let loaded = OptimizationSettings.load(from: box.defaults)
+        #expect(loaded.videoCodec == OptimizationSettings().videoCodec)
+        #expect(loaded.imageQuality == 0.6)
+    }
+
+    @Test("Every setting survives a save and load")
+    func settingsRoundTripEveryKey() throws {
+        var settings = OptimizationSettings()
+        settings.minImageSizeBytes = 1
+        settings.visuallyLosslessImages = true
+        settings.backupFolderBookmark = Data([7])
+        settings.hideDockIconWhenBackgrounded = true
+        settings.requireExternalPowerToRun = true
+        settings.resourceUsageLevel = .low
+        settings.maxConcurrencyCap = 3
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(OptimizationSettings.self, from: data) == settings)
+        let keys = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
+        #expect(keys.contains("maxConcurrencyCap") && keys.contains("backupFolderBookmark"))
     }
 }
