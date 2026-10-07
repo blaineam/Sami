@@ -84,10 +84,6 @@ final class AppState {
     var currentOptimizationAsset: String?
     private var lastProgressUpdate: Date = .distantPast  // Throttle progress updates
 
-    // MARK: - Analysis State
-    var isAnalyzing = false
-    var analysisResults: AnalysisResults?
-
     // MARK: - Watched Folders
     /// Task IDs that a folder watcher has flagged for a triggered run. TaskListView
     /// consumes this queue and invokes a normal run for each item. This indirection

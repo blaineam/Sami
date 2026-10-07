@@ -27,8 +27,8 @@ actor FolderService {
     /// Declining a prompt used to be indistinguishable from an empty folder: the subtree was
     /// dropped, the scan reported fewer files, and nothing said why or offered a way back. macOS
     /// remembers a denial, so without this the folder stays invisible forever unless the person
-    /// knows to go digging in System Settings. The UI reads this after a scan and offers to add the
-    /// folder explicitly — see `FolderScanView`.
+    /// knows to go digging in System Settings. Kept after each scan so a caller can say which
+    /// folders were refused and offer to add them explicitly.
     private(set) var lastScanPermissionDenied: [URL] = []
 
     /// Escaping-closure-safe accumulator for the enumerator's `errorHandler`.
