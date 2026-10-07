@@ -759,6 +759,58 @@
         }
       }
     },
+    "No albums found. Albums appear here once Sami can read your photo library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Alben gefunden. Alben erscheinen hier, sobald Sami deine Fotomediathek lesen darf."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se han encontrado álbumes. Aparecerán aquí cuando Sami pueda leer tu fototeca."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun album trouvé. Les albums apparaîtront ici dès que Sami pourra lire votre photothèque."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun album trovato. Gli album appariranno qui quando Sami potrà leggere la tua libreria foto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アルバムが見つかりません。Sami が写真ライブラリを読み取れるようになると、ここにアルバムが表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앨범을 찾을 수 없습니다. Sami가 사진 보관함을 읽을 수 있게 되면 여기에 앨범이 표시됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum álbum encontrado. Os álbuns aparecerão aqui quando o Sami puder ler sua fototeca."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到相簿。Sami 能读取你的照片图库后，相簿会显示在这里。"
+          }
+        }
+      }
+    },
     "%@ optimized — %@.": {
       "localizations": {
         "en": {

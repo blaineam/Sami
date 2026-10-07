@@ -1514,6 +1514,7 @@ struct AlbumPickerView: View {
     @Binding var albumRules: [AlbumRule]
 
     @State private var albums: [(id: String, title: String)] = []
+    @State private var isLoadingAlbums = true
     @State private var selectedRuleType: AlbumRuleType = .exclude
 
     var body: some View {
@@ -1532,9 +1533,15 @@ struct AlbumPickerView: View {
                 }
 
                 Section("Albums") {
-                    if albums.isEmpty {
+                    if isLoadingAlbums {
                         Text("Loading albums...")
                             .foregroundStyle(.secondary)
+                    } else if albums.isEmpty {
+                        // A library with no albums, or one Sami may not read,
+                        // used to say "Loading albums..." for ever.
+                        Text("No albums found. Albums appear here once Sami can read your photo library.")
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("albums.empty")
                     } else {
                         ForEach(albums, id: \.id) { album in
                             let isAdded = albumRules.contains { $0.albumIdentifier == album.id }
@@ -1587,6 +1594,7 @@ struct AlbumPickerView: View {
     }
 
     private func loadAlbums() async {
+        defer { isLoadingAlbums = false }
         guard !PhotosService.isOffLimits else { return }
         let fetchOptions = PHFetchOptions()
         fetchOptions.sortDescriptors = [NSSortDescriptor(key: "localizedTitle", ascending: true)]
