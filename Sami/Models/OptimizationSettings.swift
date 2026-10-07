@@ -243,19 +243,21 @@ enum ResourceUsageLevel: String, Codable, CaseIterable, Identifiable, Sendable {
 
     nonisolated var id: String { rawValue }
 
+    /// Localized: shown as-is in Settings, where a plain literal stayed
+    /// English in every language.
     nonisolated var displayName: String {
         switch self {
-        case .low: return "Low"
-        case .normal: return "Normal"
-        case .unlimited: return "Maximum"
+        case .low: return String(localized: "Low")
+        case .normal: return String(localized: "Normal")
+        case .unlimited: return String(localized: "Maximum")
         }
     }
 
     nonisolated var description: String {
         switch self {
-        case .low: return "Yield aggressively — Sami runs in the background without slowing foreground apps."
-        case .normal: return "Balanced. Uses CPU like any ordinary app."
-        case .unlimited: return "Run as fast as possible — best for overnight batches."
+        case .low: return String(localized: "Yield aggressively — Sami runs in the background without slowing foreground apps.")
+        case .normal: return String(localized: "Balanced. Uses CPU like any ordinary app.")
+        case .unlimited: return String(localized: "Run as fast as possible — best for overnight batches.")
         }
     }
 

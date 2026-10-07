@@ -841,10 +841,10 @@ struct SettingsView: View {
     /// One-line summary of the active run-condition gates.
     private var runConditionsSummary: String {
         var gates: [String] = []
-        if appState.settings.skipOnLowPowerMode { gates.append("LPM") }
-        if appState.settings.requireExternalPowerToRun { gates.append("power") }
-        if appState.settings.skipOnExpensiveNetwork { gates.append("metered") }
-        if appState.settings.skipOnConstrainedNetwork { gates.append("low data") }
+        if appState.settings.skipOnLowPowerMode { gates.append(String(localized: "LPM", comment: "Run Conditions summary: Low Power Mode pauses runs")) }
+        if appState.settings.requireExternalPowerToRun { gates.append(String(localized: "power", comment: "Run Conditions summary: runs need external power")) }
+        if appState.settings.skipOnExpensiveNetwork { gates.append(String(localized: "metered", comment: "Run Conditions summary: metered networks pause runs")) }
+        if appState.settings.skipOnConstrainedNetwork { gates.append(String(localized: "low data", comment: "Run Conditions summary: Low Data Mode pauses runs")) }
         return gates.isEmpty ? String(localized: "No gates") : gates.joined(separator: ", ")
     }
 
@@ -852,7 +852,9 @@ struct SettingsView: View {
     private var resourceUsageSummary: String {
         let level = appState.settings.resourceUsageLevel.displayName
         let cap = appState.settings.maxConcurrencyCap
-        return cap == 0 ? "\(level), auto concurrency" : "\(level), max \(cap) in parallel"
+        return cap == 0
+            ? String(localized: "\(level), auto concurrency")
+            : String(localized: "\(level), max \(cap) in parallel")
     }
 
     #if os(macOS)
