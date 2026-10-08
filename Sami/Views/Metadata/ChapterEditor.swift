@@ -34,19 +34,6 @@ struct ChapterSection: View {
                 }
             }
         }
-        .sheet(isPresented: $showingPaste) {
-            ChapterPasteSheet(item: item)
-        }
-        .confirmationDialog(
-            "Replace \(item.chapters.count) chapter\(item.chapters.count == 1 ? "" : "s")?",
-            isPresented: $confirmingFill
-        ) {
-            Button("Replace with a chapter every \(intervalMinutes) min") {
-                item.fillChapters(everyMinutes: Double(intervalMinutes))
-            }
-        } message: {
-            Text("The current list is replaced. Nothing is written until you write the tags.")
-        }
     }
 
     @ViewBuilder
@@ -98,6 +85,12 @@ struct ChapterSection: View {
             .fixedSize()
         }
         .buttonStyle(.borderless)
+        // On this row, not on the Section: a Section hands its modifiers to
+        // every row in it, so each row tried to present the same sheet and
+        // on iPhone the whole tag editor closed instead.
+        .sheet(isPresented: $showingPaste) {
+            ChapterPasteSheet(item: item)
+        }
 
         HStack {
             Stepper("Every \(intervalMinutes) min", value: $intervalMinutes, in: 1...120)
@@ -109,6 +102,16 @@ struct ChapterSection: View {
                 }
             }
             .disabled(item.duration == nil)
+        }
+        .confirmationDialog(
+            "Replace \(item.chapters.count) chapter\(item.chapters.count == 1 ? "" : "s")?",
+            isPresented: $confirmingFill
+        ) {
+            Button("Replace with a chapter every \(intervalMinutes) min") {
+                item.fillChapters(everyMinutes: Double(intervalMinutes))
+            }
+        } message: {
+            Text("The current list is replaced. Nothing is written until you write the tags.")
         }
 
         VStack(alignment: .leading, spacing: 2) {
