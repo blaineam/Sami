@@ -299,13 +299,70 @@ final class SamiAppDelegate: NSObject, NSApplicationDelegate {
     /// wherever it happened to be left. Nothing else about the app changes;
     /// this only runs under the gated screenshot flag.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard SamiScreenshotMode.isActive || SamiUITestMode.isActive else { return }
+        #if DEBUG
+        if SamiUITestMode.isActive {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.openUITestMainWindowIfMissing()
+            }
+        }
+        #endif
+        guard SamiScreenshotMode.isActive else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             guard let window = NSApplication.shared.windows.first(where: \.isVisible) else { return }
             window.setContentSize(NSSize(width: 1040, height: 700))
             window.center()
         }
     }
+
+    #if DEBUG
+    /// A UI-test launch: the runner ends each launch abruptly, so nothing of
+    /// the last one's windows is restored, and the app is never ended for
+    /// being momentarily without a window.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard SamiUITestMode.isActive else { return }
+        ProcessInfo.processInfo.disableAutomaticTermination("UI tests")
+        ProcessInfo.processInfo.disableSuddenTermination()
+        // The main window, once it appears, at one roomy size: every sheet
+        // and overlay the tests open fits without scrolling the window.
+        uiTestWindowObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated {
+                window.setContentSize(NSSize(width: 1280, height: 960))
+                window.center()
+                if let observer = self?.uiTestWindowObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                    self?.uiTestWindowObserver = nil
+                }
+            }
+        }
+    }
+
+    private var uiTestWindowObserver: NSObjectProtocol?
+
+    /// A UI-test launch on macOS 27 can come up with no main window at all:
+    /// AppKit restores nothing and SwiftUI opens nothing. Open it the way
+    /// File ▸ New Window does, a few times over if the menu is not built yet.
+    func openUITestMainWindowIfMissing(attempt: Int = 0) {
+        guard SamiUITestMode.isActive, attempt < 20 else { return }
+        let hasWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
+        if hasWindow { return }
+        if let item = NSApp.mainMenu?.items
+            .compactMap(\.submenu).first(where: { $0.items.contains { $0.title == "New Window" } })?
+            .items.first(where: { $0.title == "New Window" }),
+           let menu = item.menu {
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.openUITestMainWindowIfMissing(attempt: attempt + 1)
+        }
+    }
+
+    func application(_ app: NSApplication, shouldRestoreSecureApplicationState coder: NSCoder) -> Bool {
+        !SamiUITestMode.isActive
+    }
+    #endif
 
     func application(_ application: NSApplication, open urls: [URL]) {
         // Handed over one at a time because that is what the receiver batches;

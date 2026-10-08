@@ -88,6 +88,19 @@ nonisolated enum SamiUITestMode {
             ] as CFDictionary)
         }
         try? FileManager.default.removeItem(at: Fixtures.root)
+        #if os(macOS)
+        // The windows the last launch had open. The runner ends every launch
+        // abruptly, so AppKit would otherwise reopen them — a Tag Editor or
+        // Flash Player window, say — in place of the main window. Only this
+        // unsandboxed DEBUG build's copies: the shipping app keeps its state
+        // in its own container.
+        let bundle = Bundle.main.bundleIdentifier ?? "com.blainemiller.Sami"
+        let library = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")
+        for folder in [URL(fileURLWithPath: NSTemporaryDirectory()),
+                       library.appendingPathComponent("Saved Application State")] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(bundle).savedState"))
+        }
+        #endif
     }
 
     // MARK: - Names the tests look for
@@ -167,7 +180,13 @@ extension SamiUITestMode {
             let clip = media.appendingPathComponent("Clip.mp4")
             let sound = media.appendingPathComponent("Song.m4a")
             if !FileManager.default.fileExists(atPath: clip.path) {
-                try? await writeClip(to: clip)
+                // Written beside it and moved into place, so a launch that
+                // was stopped mid-encode never leaves half a clip behind.
+                let partial = media.appendingPathComponent("Clip.partial.mp4")
+                try? FileManager.default.removeItem(at: partial)
+                if (try? await writeClip(to: partial)) != nil {
+                    try? FileManager.default.moveItem(at: partial, to: clip)
+                }
             }
             if !FileManager.default.fileExists(atPath: sound.path) {
                 try? writeSound(to: sound)
@@ -356,16 +375,21 @@ extension SamiUITestMode {
             writer.startSession(atSourceTime: .zero)
 
             let frameCount = 10
+            nonisolated(unsafe) let output = writer
+            let writerStatus = { output.status }
             nonisolated(unsafe) let track = input
             nonisolated(unsafe) let pixels = adaptor
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                 let position = FramePosition()
                 track.requestMediaDataWhenReady(on: DispatchQueue(label: "sami.uitest.clip")) {
-                    while track.isReadyForMoreMediaData, position.next < frameCount {
+                    // A writer that has failed tears its pool down under
+                    // the adaptor; stop instead of asking it for buffers.
+                    while track.isReadyForMoreMediaData, position.next < frameCount,
+                          writerStatus() == .writing {
                         if let pool = pixels.pixelBufferPool {
                             var buffer: CVPixelBuffer?
-                            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
-                            if let frame = buffer {
+                            let made = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
+                            if made == kCVReturnSuccess, let frame = buffer {
                                 CVPixelBufferLockBaseAddress(frame, [])
                                 memset(CVPixelBufferGetBaseAddress(frame), Int32(40 + position.next * 18),
                                        CVPixelBufferGetDataSize(frame))
@@ -376,9 +400,10 @@ extension SamiUITestMode {
                         }
                         position.next += 1
                     }
-                    if position.next >= frameCount, !position.finished {
+                    let failed = writerStatus() != .writing
+                    if position.next >= frameCount || failed, !position.finished {
                         position.finished = true
-                        track.markAsFinished()
+                        if !failed { track.markAsFinished() }
                         done.resume()
                     }
                 }
@@ -401,11 +426,17 @@ extension SamiUITestMode {
     /// Encoding the clip and the song, started at launch; whatever uses
     /// them awaits it.
     @MainActor static var timedFixtures: Task<Void, Never>?
+    @MainActor private static var launchPrepared = false
 
     /// Everything a UI-test launch does before AppState exists: clear the
     /// last launch's state, write the fixtures, save the scenario's tasks.
     @MainActor
     static func prepareLaunch() {
+        // Once per process: SwiftUI may build the App value more than once,
+        // and a second pass would wipe and rewrite the fixtures while the
+        // first is still encoding them.
+        guard !launchPrepared else { return }
+        launchPrepared = true
         resetStorage()
         try? Fixtures.writeStillFixtures()
         timedFixtures = Task.detached(priority: .userInitiated) { await Fixtures.writeTimedFixtures() }
