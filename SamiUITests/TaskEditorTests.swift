@@ -24,7 +24,7 @@ final class TaskEditorTests: SamiUITestCase {
         typeName("Holiday Clean-up")
 
         for step in steps.dropFirst() {
-            tap(element("editor.next"))
+            tapWhenReady(element("editor.next"))
             waitForLabel(element("editor.heading")) { $0 == step }
         }
         XCTAssertFalse(element("editor.next").exists, "the last step saves instead")
@@ -59,7 +59,7 @@ final class TaskEditorTests: SamiUITestCase {
 
         typeName("Quick Defaults")
         XCTAssertTrue(saveDefaults.isEnabled)
-        saveDefaults.tap()
+        tapWhenReady(saveDefaults)
         wait(element("taskRow.Quick Defaults"))
         XCTAssertFalse(text("No Tasks").exists)
     }
@@ -160,7 +160,7 @@ final class TaskEditorTests: SamiUITestCase {
         waitForTaskList()
         tap(element("toolbar.newTask"))
         typeName("Needs a backup")
-        tap(element("editor.step.4"))
+        tapWhenReady(element("editor.step.4"))
         let backup = wait(element("editor.backup"))
         toggleSwitch(backup)
         wait(text("Backup Location"))
@@ -218,7 +218,7 @@ final class TaskEditorTests: SamiUITestCase {
         waitForTaskList()
         tap(element("toolbar.newTask"))
         typeName("Never Saved")
-        tap(element("editor.cancel"))
+        tapWhenReady(element("editor.cancel"))
         waitForDisappearance(element("editor.heading"))
         XCTAssertFalse(element("taskRow.Never Saved").exists)
         XCTAssertTrue(element("taskRow.\(Fixture.folderTask)").exists)

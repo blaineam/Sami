@@ -96,7 +96,10 @@ final class SettingsTests: SamiUITestCase {
         tap(field)
         // A made-up key, kept in the UI-test launch's own Keychain service.
         field.typeText("ui-test-not-a-real-key")
-        tap(button("Save Key"))
+        // On an iPad's shorter form sheet the keyboard can leave Save below
+        // the visible part of the list.
+        scrollIntoView(button("Save Key"))
+        tapWhenReady(button("Save Key"))
         wait(text("A key is saved in the keychain, on this device only."))
         XCTAssertFalse(field.exists, "a saved key is never shown again")
 

@@ -126,6 +126,21 @@ class SamiUITestCase: XCTestCase {
         element.tap()
     }
 
+    /// Taps `element` once it can be hit and is enabled. For a control
+    /// right after typing: the keyboard coming up moves an iPad's form sheet,
+    /// and a tap aimed before it settles lands where the control was.
+    func tapWhenReady(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = expectation(for: NSPredicate(format: "isHittable == true AND isEnabled == true"),
+                                evaluatedWith: element)
+        guard XCTWaiter().wait(for: [ready], timeout: timeout) == .completed else {
+            let state = element.exists ? "hittable \(element.isHittable), enabled \(element.isEnabled), frame \(element.frame)" : "missing"
+            print("UI-TEST SCREEN when \(element) was not ready (\(state)):\n\(app.debugDescription)")
+            XCTFail("never ready to tap: \(element) (\(state))", file: file, line: line)
+            return
+        }
+        element.tap()
+    }
+
     /// One segment of a segmented picker: a button on iOS, a radio button
     /// on the Mac.
     func segment(_ label: String, of picker: XCUIElement) -> XCUIElement {
