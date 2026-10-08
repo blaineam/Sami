@@ -7,23 +7,23 @@
 
 import XCTest
 
-final class SamiUITestsLaunchTests: XCTestCase {
+final class SamiUITestsLaunchTests: SamiUITestCase {
 
     override class var runsForEachTargetApplicationUIConfiguration: Bool {
         true
     }
 
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-    }
-
+    /// The main screen comes up drawn — in every language, appearance and
+    /// orientation the runner tries — with its tools and tasks, and a
+    /// screenshot of it is kept with the results. Identifiers only: the
+    /// runner launches each localization in turn, so no English text.
     @MainActor
     func testLaunch() throws {
-        let app = XCUIApplication()
-        app.launch()
-
-        // Insert steps here to perform after app launch but before taking a screenshot,
-        // such as logging into a test account or navigating somewhere in the app
+        launch()
+        wait(element("tool.convert"))
+        wait(element("taskRow.\(Fixture.folderTask)"))
+        XCTAssertTrue(element("tool.tags").exists)
+        XCTAssertTrue(element("toolbar.newTask").exists)
 
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Launch Screen"
