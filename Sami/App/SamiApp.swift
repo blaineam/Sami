@@ -324,13 +324,21 @@ final class SamiAppDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.disableSuddenTermination()
         // The main window, once it appears, at one roomy size: every sheet
         // and overlay the tests open fits without scrolling the window.
+        // Top-left of the screen rather than centred: the middle of the
+        // screen is where macOS puts its own alerts (a UserNotificationCenter
+        // dialog left there sits over a centred window, and every click the
+        // tests aim under it is refused as "not hittable").
         uiTestWindowObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main
         ) { [weak self] note in
             guard let window = note.object as? NSWindow else { return }
             MainActor.assumeIsolated {
                 window.setContentSize(NSSize(width: 1280, height: 960))
-                window.center()
+                if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+                    window.setFrameTopLeftPoint(NSPoint(x: visible.minX, y: visible.maxY))
+                } else {
+                    window.center()
+                }
                 if let observer = self?.uiTestWindowObserver {
                     NotificationCenter.default.removeObserver(observer)
                     self?.uiTestWindowObserver = nil
