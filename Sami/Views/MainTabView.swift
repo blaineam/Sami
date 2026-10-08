@@ -319,32 +319,6 @@ struct MainTabView: View {
     }
 }
 
-/// Status bar shown during optimization (used as overlay in task list)
-struct OptimizationStatusBar: View {
-    @Environment(AppState.self) private var appState
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ProgressView(value: appState.optimizationProgress.overall.progress)
-                .progressViewStyle(.linear)
-                .frame(maxWidth: 200)
-
-            if let current = appState.currentOptimizationAsset {
-                Text(current)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Text("\(appState.optimizationProgress.overall.completedItems)/\(appState.optimizationProgress.overall.totalItems)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-    }
-}
-
 #Preview {
     MainTabView()
         .environment(AppState())

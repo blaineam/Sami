@@ -526,29 +526,6 @@ enum VideoResolution: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Compression Quality
-enum CompressionQuality: String, Codable, CaseIterable, Identifiable, Sendable {
-    case auto = "Auto"
-    case high = "High"
-    case medium = "Medium"
-    case low = "Low"
-
-    var id: String { rawValue }
-
-    func bitrate(for resolution: VideoResolution) -> Int {
-        switch self {
-        case .auto:
-            return resolution.autoBitrate
-        case .high:
-            return Int(Double(resolution.autoBitrate) * 1.2)
-        case .medium:
-            return Int(Double(resolution.autoBitrate) * 0.8)
-        case .low:
-            return Int(Double(resolution.autoBitrate) * 0.5)
-        }
-    }
-}
-
 // MARK: - Video Codec
 enum VideoCodec: String, Codable, CaseIterable, Identifiable, Sendable {
     case h264 = "H.264"

@@ -857,9 +857,3 @@ enum FolderServiceError: LocalizedError {
         }
     }
 }
-
-// MARK: - Bookmark Keys
-
-enum BookmarkKeys {
-    static let compressionFolder = "com.sami.compressionFolderBookmark"
-}
