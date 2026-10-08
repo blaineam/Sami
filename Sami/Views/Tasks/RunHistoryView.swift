@@ -39,6 +39,9 @@ struct RunHistoryView: View {
             }
             .sheet(item: $selectedRun) { run in
                 RunDetailView(run: run)
+                    #if os(macOS)
+                    .frame(minWidth: 500, minHeight: 400)
+                    #endif
             }
             .task {
                 await loadHistory()

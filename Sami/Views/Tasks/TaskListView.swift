@@ -197,6 +197,11 @@ struct TaskListView: View {
             }
             .sheet(item: $runHistoryTask) { task in
                 RunHistoryView(taskId: task.id, taskName: task.name)
+                    // A Mac sheet sizes to its content's ideal size, and a
+                    // List's is next to nothing: the runs were not drawn.
+                    #if os(macOS)
+                    .frame(minWidth: 500, minHeight: 400)
+                    #endif
             }
             .sheet(isPresented: $showingCompletion) {
                 if let taskId = completedTaskId,
