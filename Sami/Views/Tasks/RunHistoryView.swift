@@ -71,19 +71,18 @@ struct RunHistoryView: View {
         }
     }
 
+    /// Fetched in this view's own (main) context, so the records stay valid
+    /// while the list shows them. They used to come from a store actor's
+    /// context, which went away when the fetch returned, and reading a row's
+    /// date then crashed the app.
     private func loadHistory() async {
-        let store = OptimizedAssetStore(modelContainer: modelContext.container)
-        do {
-            let history = try await store.getRunHistory(for: taskId)
-            await MainActor.run {
-                runs = history
-                isLoading = false
-            }
-        } catch {
-            await MainActor.run {
-                isLoading = false
-            }
-        }
+        let taskId = taskId
+        let descriptor = FetchDescriptor<TaskRunRecord>(
+            predicate: #Predicate { $0.taskId == taskId },
+            sortBy: [SortDescriptor(\.runDate, order: .reverse)]
+        )
+        runs = (try? modelContext.fetch(descriptor)) ?? []
+        isLoading = false
     }
 }
 

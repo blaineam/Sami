@@ -31,8 +31,10 @@ struct TaskListView: View {
     #endif
     @State private var completedTaskId: UUID?
 
-    @State private var showingRunHistory = false
-    @State private var runHistoryTaskId: UUID?
+    /// The task whose run history is open. One value rather than a flag and
+    /// an id: set together, the sheet read the id before it was there and
+    /// opened with nothing in it, so the history could not be reached.
+    @State private var runHistoryTask: TaskDefinition?
 
     // Preview navigation
     @State private var previewingTask: TaskDefinition?
@@ -193,11 +195,8 @@ struct TaskListView: View {
                 guard case .success(let urls) = result else { return }
                 appState.beginQuickTask(copying: urls, named: String(localized: "Quick Task"))
             }
-            .sheet(isPresented: $showingRunHistory) {
-                if let taskId = runHistoryTaskId,
-                   let task = appState.taskDefinitions.first(where: { $0.id == taskId }) {
-                    RunHistoryView(taskId: taskId, taskName: task.name)
-                }
+            .sheet(item: $runHistoryTask) { task in
+                RunHistoryView(taskId: task.id, taskName: task.name)
             }
             .sheet(isPresented: $showingCompletion) {
                 if let taskId = completedTaskId,
@@ -408,10 +407,7 @@ struct TaskListView: View {
             // which is where someone actually sets it.
             editingTask = appState.taskDefinitions.first
         case .history:
-            #if DEBUG
-            if SamiUITestMode.isActive { runHistoryTaskId = appState.taskDefinitions.first?.id }
-            #endif
-            showingRunHistory = true
+            runHistoryTask = appState.taskDefinitions.first
         case .statistics:
             showingStatistics = true
         case .flashPlayer:
@@ -567,8 +563,7 @@ struct TaskListView: View {
                         onCancel: { cancelTask(task) },
                         onEdit: { editingTask = task },
                         onShowHistory: {
-                            runHistoryTaskId = task.id
-                            showingRunHistory = true
+                            runHistoryTask = task
                         }
                     )
                     .contentShape(Rectangle())
