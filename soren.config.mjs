@@ -178,6 +178,91 @@ export default {
       description: 'SamiTests unit suite on the Mac test host (incl. MacPlatformTests)',
       tags: ['regression'],
     },
+
+    // ── UI tests (SamiUITests, XCUITest) — every screen and key flow, on each
+    //    platform Sami ships. The app launches in its DEBUG-only UI-test mode
+    //    (-UITestMode, Sami/Helpers/SamiUITestMode.swift): tasks and folder
+    //    bookmarks in Keychain services of their own (*.ui-tests), settings in
+    //    a defaults suite of its own, run history in memory, statistics in an
+    //    in-memory stand-in for iCloud — all wiped at each launch — small
+    //    fixture files under the temporary directory, no Photos or
+    //    notification prompts, no Spotlight, schedule, folder watching or
+    //    background booking, and no animations. Release builds compile that
+    //    mode out.
+    //
+    //    Dedicated simulators, so another agent's UI suite on the shared
+    //    default devices can't rotate or relaunch under these. Create once:
+    //      xcrun simctl create "Sami UI iPhone 17 Pro" "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-27-0
+    //      xcrun simctl create "Sami UI iPad Pro 13-inch (M5)" "iPad Pro 13-inch (M5)" com.apple.CoreSimulator.SimRuntime.iOS-27-0
+    //    Signed for the Keychain entitlement the test-mode tasks and bookmarks
+    //    need. Two template tests are left to an Xcode run and skipped here:
+    //    testLaunchPerformance (five launches under `measure`) and
+    //    SamiUITestsLaunchTests (one launch per language, appearance and
+    //    orientation — dozens of launches, minutes on their own).
+    ui: {
+      type: 'xcodebuild-test',
+      project: 'Sami.xcodeproj',
+      scheme: 'Sami',
+      destination: 'platform=iOS Simulator,name=Sami UI iPhone 17 Pro,OS=27.0',
+      shutdownSimulator: true,
+      derivedDataPath: '/tmp/sami-ui-dd-ios',
+      extraArgs: ['-only-testing:SamiUITests', '-skip-testing:SamiUITests/SamiUITests/testLaunchPerformance',
+                  '-skip-testing:SamiUITests/SamiUITestsLaunchTests',
+                  '-parallel-testing-enabled', 'NO'],
+      signing: { team: '8ZVSPZYSVF' },
+      description: 'SamiUITests on an iPhone simulator (UI-test mode, fixtures, no prompts)',
+      tags: ['ui'],
+    },
+    'ui-ipad': {
+      type: 'xcodebuild-test',
+      project: 'Sami.xcodeproj',
+      scheme: 'Sami',
+      destination: 'platform=iOS Simulator,name=Sami UI iPad Pro 13-inch (M5),OS=27.0',
+      shutdownSimulator: true,
+      derivedDataPath: '/tmp/sami-ui-dd-ipad',
+      extraArgs: ['-only-testing:SamiUITests', '-skip-testing:SamiUITests/SamiUITests/testLaunchPerformance',
+                  '-skip-testing:SamiUITests/SamiUITestsLaunchTests',
+                  '-parallel-testing-enabled', 'NO'],
+      signing: { team: '8ZVSPZYSVF' },
+      description: 'SamiUITests on an iPad simulator',
+      tags: ['ui'],
+    },
+    //    The Mac: unsigned like macos-unit, so not sandboxed — and the UI-test
+    //    mode's own Keychain services, defaults suite and in-memory stores
+    //    mean a run never reads or writes the owner's real Sami data.
+    'ui-mac': {
+      type: 'xcodebuild-test',
+      platform: 'macos',
+      project: 'Sami.xcodeproj',
+      scheme: 'Sami',
+      destination: 'platform=macOS',
+      derivedDataPath: '/tmp/sami-ui-dd-mac',
+      extraArgs: ['-only-testing:SamiUITests', '-skip-testing:SamiUITests/SamiUITests/testLaunchPerformance',
+                  '-skip-testing:SamiUITests/SamiUITestsLaunchTests',
+                  '-parallel-testing-enabled', 'NO'],
+      description: 'SamiUITests on the Mac (incl. MacWindowTests)',
+      tags: ['ui'],
+    },
+    //    One coverage figure for the app: the unit and UI suites in a single
+    //    invocation (Soren records coverage per suite and does not merge
+    //    suites). The Photos-library half of PhotoArchiveTests runs in
+    //    photos-archive.
+    'all-iphone': {
+      type: 'xcodebuild-test',
+      project: 'Sami.xcodeproj',
+      scheme: 'Sami',
+      destination: 'platform=iOS Simulator,name=Sami UI iPhone 17 Pro,OS=27.0',
+      shutdownSimulator: true,
+      derivedDataPath: '/tmp/sami-ui-dd-ios',
+      extraArgs: ['-only-testing:SamiTests', '-only-testing:SamiUITests',
+                  '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
+                  '-skip-testing:SamiUITests/SamiUITests/testLaunchPerformance',
+                  '-skip-testing:SamiUITests/SamiUITestsLaunchTests',
+                  '-parallel-testing-enabled', 'NO'],
+      signing: { team: '8ZVSPZYSVF' },
+      description: 'SamiTests + SamiUITests together on iPhone — the app-wide line coverage figure',
+      tags: ['ui', 'coverage'],
+    },
   },
 
   // `soren migrate Sami`: the dedicated persistence/migration slice (Keychain
@@ -185,5 +270,5 @@ export default {
   // decoding) plus the full unit suite.
   migration: ['migration', 'unit'],
 
-  release: { requireGreen: ['unit', 'ipad', 'photos-archive', 'macos', 'macos-unit', 'coverage'] },
+  release: { requireGreen: ['unit', 'ipad', 'photos-archive', 'macos', 'macos-unit', 'coverage', 'ui', 'ui-ipad', 'ui-mac'] },
 };
