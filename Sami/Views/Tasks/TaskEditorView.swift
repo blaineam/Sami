@@ -1467,9 +1467,14 @@ struct TaskEditorView: View {
         var task = existingTask ?? TaskDefinition(name: name, sourceType: sourceType)
 
         task.name = name
-        task.description = nil
+        if existingTask == nil {
+            // A new task starts plain. An existing one keeps what this editor
+            // has no field for: saving an edit used to wipe the task's
+            // description and reset the preview flag Create Job sets.
+            task.description = nil
+            task.requirePreviewBeforeOptimization = false
+        }
         task.isEnabled = isEnabled
-        task.requirePreviewBeforeOptimization = false
         task.sourceType = sourceType
 
         // Media filter
