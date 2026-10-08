@@ -60,7 +60,7 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
     // MARK: - Backwards Compatibility
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, description, createdDate, lastRunDate, isEnabled
+        case id, name, description, createdDate, lastRunDate, lastRunSummary, isEnabled
         case sourceType, albumRules, mediaTypeFilter, optimizationConfig
         case automationRules, requirePreviewBeforeOptimization
         case notifyOnSuccess, notifyOnFailure
@@ -74,6 +74,8 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
         description = try container.decodeIfPresent(String.self, forKey: .description)
         createdDate = try container.decode(Date.self, forKey: .createdDate)
         lastRunDate = try container.decodeIfPresent(Date.self, forKey: .lastRunDate)
+        // Optional, and never fatal: tasks saved before it was kept have none.
+        lastRunSummary = try? container.decodeIfPresent(OptimizationSummary.self, forKey: .lastRunSummary)
         isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
         sourceType = try container.decode(TaskSourceType.self, forKey: .sourceType)
         albumRules = try container.decode([AlbumRule].self, forKey: .albumRules)
@@ -99,6 +101,7 @@ struct TaskDefinition: Identifiable, Codable, Equatable, Hashable, Sendable {
         try container.encodeIfPresent(description, forKey: .description)
         try container.encode(createdDate, forKey: .createdDate)
         try container.encodeIfPresent(lastRunDate, forKey: .lastRunDate)
+        try container.encodeIfPresent(lastRunSummary, forKey: .lastRunSummary)
         try container.encode(isEnabled, forKey: .isEnabled)
         try container.encode(sourceType, forKey: .sourceType)
         try container.encode(albumRules, forKey: .albumRules)

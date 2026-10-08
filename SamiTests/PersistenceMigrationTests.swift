@@ -86,6 +86,33 @@ struct PersistenceMigrationTests {
         #expect(box.keychainItemCount() == 1)
     }
 
+    @Test("A task's last run summary survives a save and load")
+    func lastRunSummaryRoundTrips() throws {
+        let box = Sandbox()
+        var task = TaskDefinition(name: "Ran once")
+        task.lastRunDate = Date(timeIntervalSince1970: 1_700_000_000)
+        task.lastRunSummary = OptimizationSummary(
+            totalAssets: 12, successfulOptimizations: 11, failedOptimizations: 1,
+            totalOriginalSize: 48_000_000, totalOptimizedSize: 12_000_000, duration: 21)
+        TaskDefinition.saveAll([task], keychainService: box.service, defaults: box.defaults)
+
+        // It used to be left out of the stored form, so after a relaunch the
+        // list's "Last:" line lost its "11 items, 36 MB saved".
+        let loaded = try #require(TaskDefinition.loadAll(keychainService: box.service, defaults: box.defaults).first)
+        #expect(loaded.lastRunSummary == task.lastRunSummary)
+        #expect(loaded.lastRunDate == task.lastRunDate)
+    }
+
+    @Test("A task saved before summaries were kept loads with none")
+    func taskWithoutSummaryDecodes() throws {
+        var json = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(TaskDefinition(name: "Old"))) as? [String: Any])
+        json.removeValue(forKey: "lastRunSummary")
+        let decoded = try JSONDecoder().decode(TaskDefinition.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.name == "Old")
+        #expect(decoded.lastRunSummary == nil)
+    }
+
     @Test("Saving again replaces the stored list rather than adding to it")
     func tasksSaveReplaces() {
         let box = Sandbox()
