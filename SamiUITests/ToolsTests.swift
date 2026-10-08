@@ -88,7 +88,10 @@ final class QuickTaskTests: SamiUITestCase {
         run.tap()
         let title = wait(element("export.title"), timeout: 120)
         XCTAssertFalse(title.label.isEmpty)
-        tap(element("export.done"))
+        // Reachable however many files the run made.
+        let done = wait(element("export.done"))
+        XCTAssertTrue(done.isHittable, "Done is on screen")
+        done.tap()
         waitForDisappearance(element("quick.title"))
     }
 

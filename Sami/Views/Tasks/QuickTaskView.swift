@@ -1170,6 +1170,55 @@ struct ExportCompletionView: View {
         return String(localized: "Already Optimized")
     }
 
+    private var fileList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !completedFiles.isEmpty {
+                Text("Optimized Files:")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                ForEach(completedFiles, id: \.self) { url in
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                            .font(.caption)
+                        Text(url.lastPathComponent)
+                            .font(.caption)
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+
+            if !skippedFiles.isEmpty {
+                Text("Already Optimized:")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, completedFiles.isEmpty ? 0 : 8)
+
+                ForEach(skippedFiles, id: \.self) { url in
+                    HStack {
+                        Image(systemName: "info.circle")
+                            .foregroundStyle(.blue)
+                            .font(.caption)
+                        Text(url.lastPathComponent)
+                            .font(.caption)
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+        }
+        .padding()
+        .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
@@ -1213,53 +1262,13 @@ struct ExportCompletionView: View {
 
                 Spacer()
 
-                // File list
-                VStack(alignment: .leading, spacing: 8) {
-                    if !completedFiles.isEmpty {
-                        Text("Optimized Files:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        ForEach(completedFiles, id: \.self) { url in
-                            HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                                    .font(.caption)
-                                Text(url.lastPathComponent)
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                        }
-                    }
-
-                    if !skippedFiles.isEmpty {
-                        Text("Already Optimized:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.top, completedFiles.isEmpty ? 0 : 8)
-
-                        ForEach(skippedFiles, id: \.self) { url in
-                            HStack {
-                                Image(systemName: "info.circle")
-                                    .foregroundStyle(.blue)
-                                    .font(.caption)
-                                Text(url.lastPathComponent)
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                        }
-                    }
+                // File list. As drawn when it fits; a list too long for the
+                // sheet (every still of a video on an iPad's shorter sheet)
+                // scrolls instead of pushing Done out of reach.
+                ViewThatFits(in: .vertical) {
+                    fileList
+                    ScrollView { fileList }
                 }
-                .padding()
-                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
 
                 Spacer()
 
