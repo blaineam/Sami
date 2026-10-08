@@ -16,10 +16,10 @@ final class MenuSheetsTests: SamiUITestCase {
         waitForTaskList()
         chooseFromMenu("menu.statistics")
         let total = wait(element("stat.Total Optimized"))
-        XCTAssertEqual(total.label, "42 items")
-        XCTAssertEqual(element("stat.Compression Ratio").label, "75%")
-        XCTAssertTrue(element("stat.Total Savings").label.contains("MB"), element("stat.Total Savings").label)
-        XCTAssertEqual(element("stat.JPEG").label, "42 items")
+        XCTAssertEqual(total.text, "42 items")
+        XCTAssertEqual(element("stat.Compression Ratio").text, "75%")
+        XCTAssertTrue(element("stat.Total Savings").text.contains("MB"), element("stat.Total Savings").label)
+        XCTAssertEqual(element("stat.JPEG").text, "42 items")
         tapDone()
         waitForDisappearance(total)
     }
@@ -48,7 +48,7 @@ final class MenuSheetsTests: SamiUITestCase {
         chooseFromMenu("menu.browseBackups")
 
         let count = wait(element("backups.count"), timeout: 30)
-        XCTAssertEqual(count.label, "4 of 4 items")
+        XCTAssertEqual(count.text, "4 of 4 items")
         for name in ["IMG_0001.JPG", "IMG_0002.JPG", "Loose.jpg", "Screenshot.png"] {
             wait(element("backups.item.\(name)"))
         }
@@ -76,11 +76,11 @@ final class MenuSheetsTests: SamiUITestCase {
         launch(open: "backups")
         tap(element("backups.item.IMG_0001.JPG"), file: #filePath, line: #line)
         let backedUp = wait(element("backups.detail.Backed Up"))
-        XCTAssertTrue(backedUp.label.contains("2024"), backedUp.label)
-        XCTAssertEqual(element("backups.detail.Dimensions").label, "480 × 360")
-        XCTAssertEqual(element("backups.detail.Favorite").label, "Yes")
-        XCTAssertEqual(element("backups.detail.Albums").label, "Summer")
-        XCTAssertEqual(element("backups.detail.In Library").label, "Not in your library")
+        XCTAssertTrue(backedUp.text.contains("2024"), backedUp.label)
+        XCTAssertEqual(element("backups.detail.Dimensions").text, "480 × 360")
+        XCTAssertEqual(element("backups.detail.Favorite").text, "Yes")
+        XCTAssertEqual(element("backups.detail.Albums").text, "Summer")
+        XCTAssertEqual(element("backups.detail.In Library").text, "Not in your library")
     }
 
     @MainActor

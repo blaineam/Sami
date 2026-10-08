@@ -20,7 +20,7 @@ final class TaskEditorTests: SamiUITestCase {
         tap(element("toolbar.newTask"))
 
         let heading = wait(element("editor.heading"))
-        XCTAssertEqual(heading.label, steps[0])
+        XCTAssertEqual(heading.text, steps[0])
         typeName("Holiday Clean-up")
 
         for step in steps.dropFirst() {
@@ -86,9 +86,9 @@ final class TaskEditorTests: SamiUITestCase {
 
         for kind in ["Photos", "Videos", "PDFs"] {
             let toggle = wait(element("editor.toggle.\(kind)"))
-            XCTAssertEqual(toggle.value as? String, "1", "\(kind) starts on")
+            XCTAssertEqual("\(switchElement(toggle).value ?? "")", "1", "\(kind) starts on")
             toggleSwitch(toggle)
-            waitForValue(toggle, "0")
+            waitForValue(switchElement(toggle), "0")
         }
 
         tap(element("editor.step.3"))
@@ -118,7 +118,7 @@ final class TaskEditorTests: SamiUITestCase {
         tap(element("taskRow.\(Fixture.folderTask).edit"))
         tap(element("editor.step.3"))
         let value = wait(element("editor.imageQuality.value"))
-        XCTAssertEqual(value.label, "50%", "the seeded task's quality")
+        XCTAssertEqual(value.text, "50%", "the seeded task's quality")
 
         let slider = element("editor.imageQuality")
         wait(slider)
@@ -169,7 +169,7 @@ final class TaskEditorTests: SamiUITestCase {
         tap(element("editor.save"))
         let dialog = alert("Choose a Backup Location")
         wait(dialog)
-        dialog.buttons["Cancel"].tap()
+        dialog.buttons["Cancel"].firstMatch.tap()
         waitForDisappearance(dialog)
         XCTAssertTrue(element("editor.heading").exists, "nothing saved yet")
     }
@@ -182,7 +182,7 @@ final class TaskEditorTests: SamiUITestCase {
         wait(text("Folder Selected"))
 
         let concurrency = wait(element("editor.networkConcurrency.value"))
-        XCTAssertEqual(concurrency.label, "1")
+        XCTAssertEqual(concurrency.text, "1")
         incrementStepper("editor.networkConcurrency")
         waitForLabel(concurrency) { $0 == "2" }
         XCTAssertTrue(element("editor.evict").exists)
@@ -192,7 +192,7 @@ final class TaskEditorTests: SamiUITestCase {
         let watch = wait(element("editor.watch"))
         toggleSwitch(watch)
         let debounce = wait(element("editor.debounce"))
-        XCTAssertEqual(debounce.label, "10s")
+        XCTAssertEqual(debounce.text, "10s")
         #else
         XCTAssertFalse(element("editor.watch").exists)
         #endif
@@ -268,6 +268,16 @@ final class TaskEditorTests: SamiUITestCase {
         field.tap()
         field.typeText(name)
         waitForValue(field, name)
+    }
+
+    /// The element that carries a switch's on/off value: on the Mac, the
+    /// check box inside the identified row when there is one.
+    private func switchElement(_ toggle: XCUIElement) -> XCUIElement {
+        #if os(macOS)
+        return toggle.checkBoxes.firstMatch.exists ? toggle.checkBoxes.firstMatch : toggle
+        #else
+        return toggle
+        #endif
     }
 
     /// Flips a switch whatever the platform draws it as.

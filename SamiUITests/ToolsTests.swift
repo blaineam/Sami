@@ -15,7 +15,7 @@ final class QuickTaskTests: SamiUITestCase {
     private func openQuickTask() -> XCUIElement {
         launch(open: "quick")
         let title = wait(element("quick.title"), timeout: 40)
-        XCTAssertEqual(title.label, "Quick Task")
+        XCTAssertEqual(title.text, "Quick Task")
         return wait(element("quick.mode"))
     }
 
@@ -30,28 +30,28 @@ final class QuickTaskTests: SamiUITestCase {
         wait(element("quick.imageQuality.value"))
         wait(element("quick.codec"))
         wait(element("quick.resolution"))
-        XCTAssertEqual(element("quick.run").label, "Optimize")
+        XCTAssertEqual(element("quick.run").text, "Optimize")
 
         segment("Frames", of: modes).tap()
         let frames = wait(element("quick.frameCount"))
-        XCTAssertEqual(frames.label, "12")
-        XCTAssertEqual(element("quick.run").label, "Extract Frames")
+        XCTAssertEqual(frames.text, "12")
+        XCTAssertEqual(element("quick.run").text, "Extract Frames")
 
         segment("Extract", of: modes).tap()
         wait(text(containing: "Writes each video's soundtrack as an .m4a"))
-        XCTAssertEqual(element("quick.run").label, "Extract Audio")
+        XCTAssertEqual(element("quick.run").text, "Extract Audio")
 
         segment("Convert", of: modes).tap()
         wait(element("quick.audioFormat"))
-        XCTAssertEqual(element("quick.run").label, "Convert Audio")
+        XCTAssertEqual(element("quick.run").text, "Convert Audio")
 
         segment("Animate", of: modes).tap()
         wait(element("quick.animatedFormat"))
-        XCTAssertEqual(element("quick.longestEdge").label, "480 px")
-        XCTAssertEqual(element("quick.run").label, "Make Animation")
+        XCTAssertEqual(element("quick.longestEdge").text, "480 px")
+        XCTAssertEqual(element("quick.run").text, "Make Animation")
 
         segment("Combine", of: modes).tap()
-        XCTAssertEqual(element("quick.run").label, "Combine")
+        XCTAssertEqual(element("quick.run").text, "Combine")
         XCTAssertFalse(element("quick.codec").exists)
     }
 
@@ -62,10 +62,10 @@ final class QuickTaskTests: SamiUITestCase {
         tap(element("quick.run"))
 
         let title = wait(element("export.title"), timeout: 120)
-        XCTAssertFalse(title.label.isEmpty)
+        XCTAssertFalse(title.text.isEmpty)
         wait(text("Export"))
         if element("export.saved").exists {
-            XCTAssertTrue(element("export.saved").label.hasPrefix("Saved"))
+            XCTAssertTrue(element("export.saved").text.hasPrefix("Saved"))
         }
         tap(element("export.done"))
         waitForDisappearance(element("quick.title"))
@@ -87,7 +87,7 @@ final class QuickTaskTests: SamiUITestCase {
         XCTAssertTrue(run.isEnabled, "\(mode) has files to work on")
         run.tap()
         let title = wait(element("export.title"), timeout: 120)
-        XCTAssertFalse(title.label.isEmpty)
+        XCTAssertFalse(title.text.isEmpty)
         // Reachable however many files the run made.
         let done = wait(element("export.done"))
         XCTAssertTrue(done.isHittable, "Done is on screen")
@@ -190,7 +190,7 @@ final class TagEditorTests: SamiUITestCase {
         let select = app.buttons["Select"].firstMatch
         tap(select)
         let count = wait(element("tags.multiple.count"))
-        XCTAssertTrue(count.label.hasSuffix("files selected"), count.label)
+        XCTAssertTrue(count.text.hasSuffix("files selected"), count.label)
         wait(text("Apply To All"))
     }
 
@@ -283,9 +283,12 @@ final class SWFTests: SamiUITestCase {
         let resolution = wait(element("swf.resolution"), timeout: 40)
         let fps = wait(element("swf.fps"))
         let named = NSPredicate(format: "identifier CONTAINS 'Square' OR label CONTAINS 'Square'")
+        // A navigation title on iOS; on the Mac the window's title, or a
+        // static text whose words are its value.
         XCTAssertTrue(app.navigationBars.matching(named).firstMatch.exists
                       || app.staticTexts.matching(named).firstMatch.exists
-                      || app.windows.matching(named).firstMatch.exists,
+                      || app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Square'")).firstMatch.exists
+                      || app.windows.matching(NSPredicate(format: "title CONTAINS 'Square'")).firstMatch.exists,
                       "titled with the movie's name")
         XCTAssertTrue(resolution.isEnabled)
         XCTAssertTrue(fps.isEnabled)

@@ -44,7 +44,7 @@ final class SettingsTests: SamiUITestCase {
     func testCPUUsageShowsInTheSummaryAndIsKept() {
         openSettings()
         let header = wait(element("settings.section.speedometer"))
-        XCTAssertTrue(header.label.contains("Normal, auto concurrency"), header.label)
+        XCTAssertTrue(header.text.contains("Normal, auto concurrency"), header.label)
 
         header.tap()
         let picker = wait(element("settings.cpuUsage"))
@@ -63,7 +63,7 @@ final class SettingsTests: SamiUITestCase {
         openSettings()
         let header = wait(element("settings.section.bolt.slash"))
         // On by default: Low Power Mode, metered networks and Low Data Mode.
-        XCTAssertTrue(header.label.hasSuffix("LPM, metered, low data"), header.label)
+        XCTAssertTrue(header.text.hasSuffix("LPM, metered, low data"), header.label)
         header.tap()
         flip(control("Require external power"))
         flip(control("Pause in Low Power Mode"))
@@ -80,9 +80,9 @@ final class SettingsTests: SamiUITestCase {
         let licence = app.buttons["Licence Text"].firstMatch
         tap(licence)
         // The licence itself, verbatim: long, and about permission.
-        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'permission' OR label CONTAINS[c] 'license' OR label CONTAINS[c] 'licence'")).firstMatch
+        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'permission' OR label CONTAINS[c] 'license' OR label CONTAINS[c] 'licence' OR value CONTAINS[c] 'permission' OR value CONTAINS[c] 'license' OR value CONTAINS[c] 'licence'")).firstMatch
         wait(body)
-        XCTAssertGreaterThan(body.label.count, 200)
+        XCTAssertGreaterThan(body.text.count, 200)
     }
 
     @MainActor
@@ -90,7 +90,7 @@ final class SettingsTests: SamiUITestCase {
         openSettings()
         let header = element("settings.section.tag")
         scrollIntoView(header)
-        XCTAssertTrue(header.label.contains("No key"), header.label)
+        XCTAssertTrue(header.text.contains("No key"), header.label)
         header.tap()
         let field = app.secureTextFields["TMDb API key"].firstMatch
         tap(field)
@@ -117,8 +117,8 @@ final class SettingsTests: SamiUITestCase {
         waitForLabel(header) { $0.contains("42 items optimized") }
         header.tap()
         let total = wait(element("stat.Total Optimized"))
-        XCTAssertEqual(total.label, "42 items")
-        XCTAssertEqual(element("stat.Compression Ratio").label, "75%")
+        XCTAssertEqual(total.text, "42 items")
+        XCTAssertEqual(element("stat.Compression Ratio").text, "75%")
         scrollIntoView(button("Clear Optimization History"))
         XCTAssertTrue(control("Sync to iCloud across devices").exists)
     }

@@ -51,15 +51,32 @@ class SamiUITestCase: XCTestCase {
         #if os(macOS)
         // No windows restored from the last launch: each test starts from
         // the main window alone.
-        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES", "-NSQuitAlwaysKeepsWindows", "NO"]
         #endif
         app.launch()
         self.app = app
         #if os(macOS)
         app.activate()
+        openMainWindowIfMissing()
         #endif
         return app
     }
+
+    #if os(macOS)
+    /// A launch this test runner starts comes up with no main window — only
+    /// the menu bar — on this Mac (macOS 27): AppKit restores nothing and
+    /// SwiftUI opens nothing. ⌘N (File ▸ New Window) opens the same window a
+    /// normal launch shows, so every test still starts from it. A keystroke
+    /// rather than a menu click: a click aimed at a menu that redraws under
+    /// it can land on another item.
+    @MainActor
+    private func openMainWindowIfMissing() {
+        if app.windows.firstMatch.waitForExistence(timeout: 15) { return }
+        app.activate()
+        app.typeKey("n", modifierFlags: .command)
+        _ = app.windows.firstMatch.waitForExistence(timeout: timeout)
+    }
+    #endif
 
     // MARK: - Finding things
 
@@ -99,21 +116,41 @@ class SamiUITestCase: XCTestCase {
                       _ predicate: @escaping (String) -> Bool) {
         let matched = expectation(for: NSPredicate { object, _ in
             guard let element = object as? XCUIElement, element.exists else { return false }
-            return predicate(element.label)
+            return predicate(element.text)
         }, evaluatedWith: element)
         XCTAssertEqual(XCTWaiter().wait(for: [matched], timeout: timeout ?? self.timeout), .completed,
-                       "label never matched; last: \(element.exists ? element.label : "<missing>")",
+                       "label never matched; last: \(element.exists ? element.text : "<missing>")",
                        file: file, line: line)
     }
 
     /// Visible text, matched exactly.
+    ///
+    /// On iOS that is a static text. On the Mac a static text's words are its
+    /// value, and the texts inside a button or a check box are folded into
+    /// its label ("Backup Location, Not Set"), so those count too.
     func text(_ value: String) -> XCUIElement {
-        app.staticTexts[value].firstMatch
+        #if os(macOS)
+        let folded = NSPredicate(format: """
+            label == %@ OR value == %@ OR label BEGINSWITH %@ OR label ENDSWITH %@ OR label CONTAINS %@
+            """, value, value, "\(value), ", ", \(value)", ", \(value), ")
+        return app.descendants(matching: .any).matching(folded).firstMatch
+        #else
+        return app.staticTexts[value].firstMatch
+        #endif
     }
 
     /// Visible text containing `fragment`.
     func text(containing fragment: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", fragment)).firstMatch
+        // The words are the label on iOS; on the Mac the value, or part of
+        // the label of the button they sit in.
+        #if os(macOS)
+        // Only a static text's value is sure to be a string.
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ OR (elementType == %d AND value CONTAINS %@)",
+            fragment, XCUIElement.ElementType.staticText.rawValue, fragment)).firstMatch
+        #else
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", fragment, fragment)).firstMatch
+        #endif
     }
 
     func button(_ label: String) -> XCUIElement {
@@ -155,7 +192,10 @@ class SamiUITestCase: XCTestCase {
     /// An item of a menu that is open: a menu item on the Mac, a button on iOS.
     func menuItem(_ label: String) -> XCUIElement {
         #if os(macOS)
-        return app.menuItems[label].firstMatch
+        // A menu opened from a control in a window, not the menu bar's item
+        // of the same title (Edit ▸ Select All, Edit ▸ Delete).
+        let inWindow = app.windows.descendants(matching: .menuItem)[label].firstMatch
+        return inWindow.waitForExistence(timeout: 3) ? inWindow : app.menuItems[label].firstMatch
         #else
         return app.buttons[label].firstMatch
         #endif
@@ -165,9 +205,16 @@ class SamiUITestCase: XCTestCase {
     /// or a dialog.
     func alert(_ title: String) -> XCUIElement {
         #if os(macOS)
-        let sheet = app.sheets.firstMatch
-        if sheet.waitForExistence(timeout: 2) { return sheet }
-        return app.dialogs.firstMatch
+        // The sheet that says `title` — the innermost one, since an alert
+        // over a sheet (the task editor) sits inside it.
+        let titled = NSPredicate(format: "label == %@ OR (elementType == %d AND value == %@)",
+                                 title, XCUIElement.ElementType.staticText.rawValue, title)
+        let sheets = app.sheets.containing(titled)
+        if sheets.firstMatch.waitForExistence(timeout: 5) {
+            return sheets.element(boundBy: max(sheets.count - 1, 0))
+        }
+        let dialogs = app.dialogs.containing(titled)
+        return dialogs.firstMatch.exists ? dialogs.firstMatch : app.sheets.firstMatch
         #else
         return app.alerts[title].firstMatch
         #endif
@@ -215,6 +262,15 @@ class SamiUITestCase: XCTestCase {
         #else
         return false
         #endif
+    }
+}
+
+extension XCUIElement {
+    /// What the element reads as: its label on iOS. On the Mac a static
+    /// text's words are its value and its label is empty.
+    var text: String {
+        if !label.isEmpty { return label }
+        return value as? String ?? ""
     }
 }
 

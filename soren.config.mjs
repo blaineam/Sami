@@ -227,9 +227,13 @@ export default {
       description: 'SamiUITests on an iPad simulator',
       tags: ['ui'],
     },
-    //    The Mac: unsigned like macos-unit, so not sandboxed — and the UI-test
-    //    mode's own Keychain services, defaults suite and in-memory stores
-    //    mean a run never reads or writes the owner's real Sami data.
+    //    The Mac: an XCUITest runner must be signed to launch at all (Soren
+    //    passes CODE_SIGNING_ALLOWED=NO and later settings win), so ad-hoc
+    //    signed — WITHOUT the app's entitlements, so the build is not
+    //    sandboxed and never opens the real app's container
+    //    (~/Library/Containers/com.blainemiller.Sami). With the UI-test mode's
+    //    own Keychain services, defaults suite and in-memory stores, a run
+    //    never reads or writes the owner's real Sami data.
     'ui-mac': {
       type: 'xcodebuild-test',
       platform: 'macos',
@@ -237,7 +241,8 @@ export default {
       scheme: 'Sami',
       destination: 'platform=macOS',
       derivedDataPath: '/tmp/sami-ui-dd-mac',
-      extraArgs: ['-only-testing:SamiUITests', '-skip-testing:SamiUITests/SamiUITests/testLaunchPerformance',
+      extraArgs: ['CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_IDENTITY=-', 'CODE_SIGN_ENTITLEMENTS=', 'ENABLE_APP_SANDBOX=NO',
+                  '-only-testing:SamiUITests', '-skip-testing:SamiUITests/SamiUITests/testLaunchPerformance',
                   '-skip-testing:SamiUITests/SamiUITestsLaunchTests',
                   '-parallel-testing-enabled', 'NO'],
       description: 'SamiUITests on the Mac (incl. MacWindowTests)',

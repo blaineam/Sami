@@ -43,7 +43,7 @@ final class TaskListTests: SamiUITestCase {
 
         tap(element("taskList.createFirst"))
         let heading = wait(element("editor.heading"))
-        XCTAssertEqual(heading.label, "Name & Source")
+        XCTAssertEqual(heading.text, "Name & Source")
         XCTAssertTrue(app.navigationBars["New Task"].exists || text("New Task").exists || isMac)
     }
 
@@ -60,13 +60,13 @@ final class TaskListTests: SamiUITestCase {
 
         // The folder task's last run: an hour ago, the seeded summary.
         let lastRun = wait(element("taskRow.\(Fixture.folderTask).history"))
-        XCTAssertTrue(lastRun.label.hasPrefix("Last: 1 hr"), lastRun.label)
-        wait(text("11 items, 36 MB saved"))
+        XCTAssertTrue(lastRun.text.hasPrefix("Last: 1 hr"), lastRun.label)
+        XCTAssertTrue(lastRun.text.contains("11 items, 36 MB saved"), lastRun.label)
 
         // The automated Photos task carries its badge.
         let badge = element("taskRow.\(Fixture.photosTask).status")
         wait(badge)
-        XCTAssertTrue(badge.label.contains("Auto"), badge.label)
+        XCTAssertTrue(badge.text.contains("Auto"), badge.label)
 
         // Both are idle, so both offer Run and Edit.
         XCTAssertTrue(element("taskRow.\(Fixture.folderTask).run").exists)
@@ -81,7 +81,7 @@ final class TaskListTests: SamiUITestCase {
                       "live": "Live Photos", "swf": "Flash Movies"]
         for (id, title) in titles {
             let card = wait(element("tool.\(id)"))
-            XCTAssertTrue(card.label.contains(title), "\(id): \(card.label)")
+            XCTAssertTrue(card.text.contains(title), "\(id): \(card.label)")
         }
     }
 
