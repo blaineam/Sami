@@ -10,6 +10,7 @@
 #
 #   CAP_LOCALES=big8 Tools/capture_screenshots.sh     en-US + the eight listing locales
 #   ONLY_LOCALES="ja de-DE" ONLY_DEVICES=iphone ...   a partial re-shoot
+#   SHOT_SCENES="01-tasks 02-preview" ...             only those scenes (default: all); mirror is overlaid, not wiped
 #
 # Every locale directory is uploaded as that locale's COMPLETE set, so each one
 # gets every scene. Output: docs/appstore-screenshots/<iphone|ipad>/raw[/<locale>]/.
@@ -168,6 +169,10 @@ cap() { # <sim-name> <device-type> <subdir> <pipeline-key>
     seed_files "$udid" "$LOCALE"
     local i=1 s n
     for s in "${SCENES[@]}"; do printf -v n "%02d" "$i"
+      # SHOT_SCENES="01-tasks 02-preview": partial retake of just those scenes (default = all).
+      if [ -n "${SHOT_SCENES:-}" ]; then
+        case " $SHOT_SCENES " in *" $n-$s "*) ;; *) i=$((i+1)); continue ;; esac
+      fi
       shoot "$udid" "$sub" "$LOCALE" "$n" "$s"
       i=$((i+1)); done
   done
@@ -175,7 +180,9 @@ cap() { # <sim-name> <device-type> <subdir> <pipeline-key>
   # Mirror raws into the shared pipeline's scratch layout — update-screenshots.sh
   # (rocket shots) frames + uploads from screenshots/<device-key>/ per
   # .local-screenshots.conf. docs/appstore-screenshots/$sub/raw/ stays canonical.
-  rm -rf "screenshots/$4"; mkdir -p "screenshots/$4"
+  # A partial retake (SHOT_SCENES) overlays the mirror instead of wiping it, so the other
+  # frames (and any framed/ output) survive.
+  [ -n "${SHOT_SCENES:-}" ] || rm -rf "screenshots/$4"; mkdir -p "screenshots/$4"
   cp "docs/appstore-screenshots/$sub/raw/"*.png "screenshots/$4/"
   # Locale subdirs ride along so the shared pipeline frames + uploads them.
   for locdir in "docs/appstore-screenshots/$sub/raw/"*/; do
