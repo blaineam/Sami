@@ -1,6 +1,6 @@
 {
   "shots": [
-    "docs/appstore-screenshots/iphone/raw/01-welcome.png",
-    "docs/appstore-screenshots/iphone/raw/02-tasks.png"
+    "screenshots/iphone-6.9/01-tasks.png",
+    "screenshots/iphone-6.9/02-preview.png"
   ]
 }
