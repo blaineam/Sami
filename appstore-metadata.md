@@ -95,15 +95,26 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-Back up to your NAS, then free up space. A Photos task can now copy every original — the photo, its RAW, a Live Photo's video and your edits — to any folder or network share, check each copy against the original, and only then replace it with the smaller version. If the backup can't be reached, nothing changes.
+Optimized for iPhone Duo.
+• Saving an edit to a task now keeps its description and preview setting.
+• Run History opens with the task's runs, and a task remembers its last run's summary after a relaunch.
+• Videos Sami re-encodes keep the date and place they were recorded.
+• Folder tasks use the task's own minimum file size.
+• The album picker says so when there are no albums, instead of loading forever.
+• Paste Chapters in the tag editor opens its sheet instead of closing the editor.
+• A long file list in a quick task summary now scrolls, so Done stays in reach.
+• Settings saved by an older version are kept, and the CPU usage choices are now translated.
 
-Browse Backups shows a backup as a grid of pictures. Put any original back in Photos with its date, place and albums.
-
-Live Photos can now be compressed and stay Live Photos, or be reduced to just the photo.
-
-Compressed copies stay in the same albums, and scheduled tasks now run on their own, even while Sami is closed.
-
-AVIF files Sami makes now open in every browser, and the download folder you choose stays the same from one launch to the next.
+## whats_new_macos
+• Saving an edit to a task now keeps its description and preview setting.
+• Run History opens with the task's runs, and a task remembers its last run's summary after a relaunch.
+• Run History and its detail now open at a size that shows the runs.
+• Videos Sami re-encodes keep the date and place they were recorded.
+• Folder tasks use the task's own minimum file size.
+• The album picker says so when there are no albums, instead of loading forever.
+• Paste Chapters in the tag editor opens its sheet instead of closing the editor.
+• A long file list in a quick task summary now scrolls, so Done stays in reach.
+• Settings saved by an older version are kept, and the CPU usage choices are now translated.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

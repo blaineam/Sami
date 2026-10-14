@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.1.1
+
+### Added
+- **Optimized for iPhone Duo.** iPhone Duo App Store screenshots in all nine listing
+  languages.
+
+### Fixed
+- **Saving an edit to a task keeps its description and preview setting.**
+- **Run History** opens with the task's runs and reads them safely, and a task keeps its
+  last run's summary across a relaunch. On the Mac it and its detail open at a size that
+  shows the runs.
+- **A re-encoded video keeps the date and place it was recorded.**
+- **Folder tasks scan with the task's own minimum file size.**
+- **Album picker:** says there are no albums instead of loading for ever.
+- **Tag editor:** Paste Chapters opens its sheet instead of closing the editor.
+- **Quick task summary:** a long file list scrolls instead of hiding Done.
+- **Settings** saved by an older version are kept, and the CPU usage choices and section
+  summaries are translated.
+- Unused views and code removed; UI test suites for iPhone, iPad and Mac added.
+
 ## v2.1.0
 
 ### Added
