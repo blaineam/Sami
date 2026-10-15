@@ -67,6 +67,9 @@ export default {
       // app's keychain entitlement, which an unsigned build lacks
       // (errSecMissingEntitlement, -34018).
       signing: { team: '8ZVSPZYSVF' },
+      // Unit-only figure: the SwiftUI views (about half the app) are driven by
+      // the UI suites, so this is the logic-only slice. all-iphone is the app-wide figure.
+      coverageFloor: 25,
       description: 'SamiTests unit suite (Swift Testing, iPhone simulator)',
       tags: ['regression'],
     },
@@ -83,6 +86,7 @@ export default {
       extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
                   '-parallel-testing-enabled', 'NO'],
       signing: { team: '8ZVSPZYSVF' },
+      coverageFloor: 25,
       description: 'SamiTests unit suite on an iPad simulator',
       tags: ['regression'],
     },
@@ -175,6 +179,7 @@ export default {
       destination: 'platform=macOS',
       extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
                   '-parallel-testing-enabled', 'NO'],
+      coverageFloor: 26,
       description: 'SamiTests unit suite on the Mac test host (incl. MacPlatformTests)',
       tags: ['regression'],
     },
@@ -265,6 +270,8 @@ export default {
                   '-skip-testing:SamiUITests/SamiUITestsLaunchTests',
                   '-parallel-testing-enabled', 'NO'],
       signing: { team: '8ZVSPZYSVF' },
+      // Measured 70.6% on 2026-10-14 (first per-file measurement).
+      coverageFloor: 68,
       description: 'SamiTests + SamiUITests together on iPhone — the app-wide line coverage figure',
       tags: ['ui', 'coverage'],
     },
