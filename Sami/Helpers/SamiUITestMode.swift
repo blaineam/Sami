@@ -386,17 +386,22 @@ extension SamiUITestMode {
                     // the adaptor; stop instead of asking it for buffers.
                     while track.isReadyForMoreMediaData, position.next < frameCount,
                           writerStatus() == .writing {
-                        if let pool = pixels.pixelBufferPool {
-                            var buffer: CVPixelBuffer?
-                            let made = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
-                            if made == kCVReturnSuccess, let frame = buffer {
-                                CVPixelBufferLockBaseAddress(frame, [])
-                                memset(CVPixelBufferGetBaseAddress(frame), Int32(40 + position.next * 18),
-                                       CVPixelBufferGetDataSize(frame))
-                                CVPixelBufferUnlockBaseAddress(frame, [])
-                                pixels.append(frame, withPresentationTime: CMTime(
-                                    value: CMTimeValue(position.next), timescale: 10))
-                            }
+                        // Plain buffers, not the adaptor's pool: the pool can be torn down on
+                        // another thread while we ask it for a buffer (the app exiting at the end
+                        // of a UI test, or the writer failing), which crashed inside CoreVideo
+                        // (CVPixelBufferPool::createPixelBuffer) and failed
+                        // TaskListTests.testShortcutHistoryClearRemovesFinishedJobs.
+                        var buffer: CVPixelBuffer?
+                        let made = CVPixelBufferCreate(kCFAllocatorDefault, 160, 120, kCVPixelFormatType_32BGRA,
+                                                       [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
+                                                       &buffer)
+                        if made == kCVReturnSuccess, let frame = buffer {
+                            CVPixelBufferLockBaseAddress(frame, [])
+                            memset(CVPixelBufferGetBaseAddress(frame), Int32(40 + position.next * 18),
+                                   CVPixelBufferGetDataSize(frame))
+                            CVPixelBufferUnlockBaseAddress(frame, [])
+                            pixels.append(frame, withPresentationTime: CMTime(
+                                value: CMTimeValue(position.next), timescale: 10))
                         }
                         position.next += 1
                     }
