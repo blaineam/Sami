@@ -38,9 +38,12 @@ import CoreLocation
 /// Plain files with their own names, so the backup is usable without Sami.
 nonisolated struct PhotoArchive: Sendable {
     let root: URL
+    /// How a File Provider destination proves it holds a file. Replaced in tests.
+    let confirmation: DestinationConfirmation
 
-    init(root: URL) {
+    init(root: URL, confirmation: DestinationConfirmation = .system) {
         self.root = root
+        self.confirmation = confirmation
     }
 
     // MARK: - Reachability
@@ -55,6 +58,7 @@ nonisolated struct PhotoArchive: Sendable {
               isDirectory.boolValue else {
             throw ArchiveError.destinationUnavailable(root.lastPathComponent)
         }
+        try confirmation.preflight(root)
 
         let probe = root.appendingPathComponent(".sami-probe-\(UUID().uuidString)")
         let payload = Data(UUID().uuidString.utf8)
@@ -97,7 +101,9 @@ nonisolated struct PhotoArchive: Sendable {
     /// Running it again for an asset already archived reuses the same names
     /// and rewrites the files, so an interrupted run can simply be repeated.
     @concurrent
-    func archive(_ asset: PHAsset) async throws -> ArchivedAsset {
+    func archive(
+        _ asset: PHAsset, uploadProgress: (@Sendable (UploadStatus) -> Void)? = nil
+    ) async throws -> ArchivedAsset {
         let resources = PHAssetResource.assetResources(for: asset)
             .compactMap { resource -> (PHAssetResource, ArchiveManifest.Role)? in
                 guard let role = ArchiveManifest.Role(resource.type) else { return nil }
@@ -136,7 +142,9 @@ nonisolated struct PhotoArchive: Sendable {
                 try await Self.export(resource, to: staged)
 
                 let destination = folder.appendingPathComponent(name)
-                let (digest, size) = try await VerifiedCopy.copy(from: staged, to: destination)
+                let (digest, size) = try await VerifiedCopy.copy(
+                    from: staged, to: destination,
+                    confirmation: confirmation, uploadProgress: uploadProgress)
                 written.append(destination)
                 files.append(ArchiveManifest.File(
                     role: role,
@@ -156,7 +164,9 @@ nonisolated struct PhotoArchive: Sendable {
                 if await Thumbnailer.writeJPEG(
                     from: staging.appendingPathComponent(source.name), to: staged, maxPixel: 512) {
                     let destination = folder.appendingPathComponent(staged.lastPathComponent)
-                    if (try? await VerifiedCopy.copy(from: staged, to: destination)) != nil {
+                    if (try? await VerifiedCopy.copy(
+                        from: staged, to: destination,
+                        confirmation: confirmation, uploadProgress: uploadProgress)) != nil {
                         thumbnailName = staged.lastPathComponent
                         written.append(destination)
                     }
@@ -171,7 +181,8 @@ nonisolated struct PhotoArchive: Sendable {
                 cloudIdentifier: CloudIdentifiers.cloudIdentifier(for: asset.localIdentifier)
             )
             let manifestURL = folder.appendingPathComponent(stem + ArchiveManifest.fileSuffix)
-            try await writeManifest(manifest, to: manifestURL, staging: staging)
+            try await writeManifest(
+                manifest, to: manifestURL, staging: staging, uploadProgress: uploadProgress)
             return ArchivedAsset(manifest: manifest, manifestURL: manifestURL)
         } catch {
             // Half a backup must not look like a whole one. The manifest is
@@ -208,11 +219,14 @@ nonisolated struct PhotoArchive: Sendable {
     }
 
     private func writeManifest(
-        _ manifest: ArchiveManifest, to destination: URL, staging: URL
+        _ manifest: ArchiveManifest, to destination: URL, staging: URL,
+        uploadProgress: (@Sendable (UploadStatus) -> Void)? = nil
     ) async throws {
         let staged = staging.appendingPathComponent(destination.lastPathComponent)
         try ArchiveManifest.encoder.encode(manifest).write(to: staged)
-        _ = try await VerifiedCopy.copy(from: staged, to: destination)
+        _ = try await VerifiedCopy.copy(
+            from: staged, to: destination,
+            confirmation: confirmation, uploadProgress: uploadProgress)
         // The copy was checked byte for byte; decoding proves it is also a
         // manifest this version of Sami can read back.
         let readBack = try VerifiedCopy.readUncached(destination)
@@ -235,7 +249,7 @@ nonisolated struct PhotoArchive: Sendable {
 
     /// A stem no other asset's files use in this folder, or the one this
     /// asset was archived under before.
-    private func chooseStem(
+    func chooseStem(
         in folder: URL, base: String, localIdentifier: String, plannedExtensions: [String]
     ) throws -> String {
         let cleaned = Self.sanitize(base)
@@ -536,11 +550,18 @@ nonisolated enum ArchiveError: LocalizedError, Equatable {
     case resourceUnavailable(String)
     case nothingToArchive
     case missingFile(String)
+    /// A File Provider destination whose uploads Sami can't observe.
+    case uploadNotConfirmable(String)
+    /// The provider reported that the upload failed.
+    case uploadFailed(String, String)
+    /// The upload hadn't finished when Sami stopped waiting.
+    case uploadTimedOut(String)
 
     /// Every item after this one would fail the same way.
     var stopsTheRun: Bool {
         switch self {
-        case .destinationUnavailable, .notEnoughSpace: return true
+        case .destinationUnavailable, .notEnoughSpace, .uploadNotConfirmable,
+             .uploadFailed, .uploadTimedOut: return true
         default: return false
         }
     }
@@ -561,6 +582,12 @@ nonisolated enum ArchiveError: LocalizedError, Equatable {
             return String(localized: "This item has no original file to back up.")
         case .missingFile(let name):
             return String(localized: "\(name) is missing from the backup.")
+        case .uploadNotConfirmable(let name):
+            return String(localized: "Sami can't confirm that “\(name)” has been uploaded to its cloud storage, so nothing was changed and your originals were kept. Choose a backup folder on this device or a network share, or in the task's backup settings allow backups to cloud locations Sami can't verify.")
+        case .uploadFailed(let name, let message):
+            return String(localized: "“\(name)” couldn't be uploaded to the backup destination (\(message)), so the original was left as it is. Fix the upload in the Files app, then run the task again.")
+        case .uploadTimedOut(let name):
+            return String(localized: "“\(name)” hadn't finished uploading to the backup destination, so the original was left as it is. Check your connection and run the task again — files already uploaded are reused.")
         }
     }
 }
@@ -583,7 +610,9 @@ nonisolated enum VerifiedCopy {
     @discardableResult
     @concurrent
     static func copy(
-        from source: URL, to destination: URL, expectedSHA256: String? = nil
+        from source: URL, to destination: URL, expectedSHA256: String? = nil,
+        confirmation: DestinationConfirmation = .system,
+        uploadProgress: (@Sendable (UploadStatus) -> Void)? = nil
     ) async throws -> (sha256: String, size: Int64) {
         let partial = destination.deletingLastPathComponent()
             .appendingPathComponent(".\(destination.lastPathComponent).sami-partial")
@@ -635,10 +664,23 @@ nonisolated enum VerifiedCopy {
             throw ArchiveError.verificationFailed(destination.lastPathComponent)
         }
 
-        if FileManager.default.fileExists(atPath: destination.path) {
+        let existed = FileManager.default.fileExists(atPath: destination.path)
+        if existed {
             _ = try FileManager.default.replaceItemAt(destination, withItemAt: partial)
         } else {
             try FileManager.default.moveItem(at: partial, to: destination)
+        }
+        // Readable here is not stored there: a File Provider destination
+        // keeps the file in a local replica and uploads it later.
+        do {
+            try await confirmation.confirmStored(
+                at: destination, expecting: ExpectedContent(size: total, sha256: sourceDigest),
+                progress: uploadProgress)
+        } catch {
+            // An unconfirmed file is not a backup, and left in place it would
+            // make a repeat of the run pick another name for the same asset.
+            if !existed { try? FileManager.default.removeItem(at: destination) }
+            throw error
         }
         return (sourceDigest, total)
     }

@@ -508,6 +508,40 @@ struct PhotoArchiveLibraryTests {
         #expect(PhotosService.assets(withIdentifiers: [original.localIdentifier]).count == 1)
     }
 
+    @Test("A backup whose upload is pending or failed never queues the original")
+    func unconfirmedUploadChangesNothing() async throws {
+        let album = try await Self.album(titled: "Sami QA")
+        let original = try await Self.addJPEG(in: album)
+        let before = PHAsset.fetchAssets(with: nil).count
+
+        for script in [[UploadStatus.pending], [.pending, .failed("offline")]] {
+            let root = try Self.archiveRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let archive = PhotoArchive(root: root, confirmation: .fake(ScriptedUploads(script)))
+            await #expect(throws: ArchiveError.self) {
+                _ = try await Self.pipeline(archive: archive, store: try Self.store())
+                    .process(Self.mediaAsset(original, type: .jpeg)) { _, _ in }
+            }
+            #expect(PHAsset.fetchAssets(with: nil).count == before, "no copy was added")
+            #expect(!(await Self.queuedIDs()).contains(original.localIdentifier), "original not queued")
+        }
+    }
+
+    @Test("A backup whose upload completes is verified and queues the original")
+    func confirmedUploadQueuesOriginal() async throws {
+        let album = try await Self.album(titled: "Sami QA")
+        let original = try await Self.addJPEG(in: album)
+        let root = try Self.archiveRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = PhotoArchive(
+            root: root, confirmation: .fake(ScriptedUploads([.pending, .uploaded]), timeout: 5))
+
+        let outcome = try await Self.pipeline(archive: archive, store: try Self.store())
+            .process(Self.mediaAsset(original, type: .jpeg)) { _, _ in }
+        #expect(outcome.backupVerified)
+        #expect(outcome.queuedOriginal == original.localIdentifier)
+    }
+
     @Test("A task whose backup folder can't be resolved refuses to run")
     func unresolvableBackupRefusesToRun() async throws {
         let album = try await Self.album(titled: "Sami QA")

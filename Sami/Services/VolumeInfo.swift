@@ -116,6 +116,12 @@ enum VolumeInfo {
         if path.contains("/Mobile Documents/") { return true }        // iCloud Drive
         if path.contains("/Library/Mobile Documents/") { return true }
 
+        // iOS: third-party providers vend URLs under LiveFiles or the
+        // extension's "File Provider Storage". (Layouts as documented by
+        // Apple's File Provider docs; not verified on a device here.)
+        if path.contains("/LiveFiles/com.apple.filesystems.UserFS.FileProvider") { return true }
+        if path.contains("/File Provider Storage/") { return true }
+
         // Look for file-provider-specific resource value (available on macOS 14+ / iOS 17+)
         if #available(macOS 14.0, iOS 17.0, *) {
             if let values = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]),

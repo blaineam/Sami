@@ -113,6 +113,8 @@ struct TaskEditorView: View {
     @State private var backupFolderBookmark: Data?
     @State private var backupFolderURL: URL?
     @State private var showingNoBackupWarning = false
+    @AppStorage(DestinationConfirmation.trustUnobservableProviderKey, store: SamiAppDefaults.store)
+    private var trustUnconfirmedCloudBackups = false
     @State private var showingBackupPicker = false
     @State private var deleteVerifiedOriginals = false
     @State private var livePhotoHandling: LivePhotoHandling = .skip
@@ -842,6 +844,23 @@ struct TaskEditorView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+
+                        #if !os(macOS)
+                        if let url = backupFolderURL, VolumeInfo.classify(url).mayRequireMaterialization,
+                           !DestinationConfirmation.defaultProvider.canObserveUploads(at: url) {
+                            Divider()
+                            Toggle(isOn: $trustUnconfirmedCloudBackups) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Trust Cloud Backups Sami Can't Verify")
+                                        .font(.subheadline.weight(.medium))
+                                    Text("This location uploads in the background and Sami can't see whether an upload finished or failed. By default Sami won't replace originals when backing up here. Turn this on only if you check the Files app for failed uploads before deleting originals.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        #endif
 
                         if case .photosLibrary = sourceType {
                             Divider()

@@ -241,7 +241,7 @@ nonisolated enum ArchiveRestorer {
                 }
                 let local = staging.appendingPathComponent(UUID().uuidString)
                     .appendingPathExtension(source.pathExtension)
-                try await VerifiedCopy.copy(from: source, to: local, expectedSHA256: file.sha256)
+                try await copyFromBackup(source, to: local, expectedSHA256: file.sha256)
                 resources.append(.init(
                     type: role.resourceType, url: local, originalFilename: file.originalFilename))
             }
@@ -272,6 +272,19 @@ nonisolated enum ArchiveRestorer {
         return Result(localIdentifier: identifier, editsDropped: false)
     }
 
+    /// Copies one backed-up file off the destination and checks it.
+    ///
+    /// A File Provider backup (Enter Space, Dropbox, …) can hold the file as
+    /// a dataless placeholder; it is materialized explicitly first, with a
+    /// bounded, reported failure, rather than leaving the read to stall.
+    static func copyFromBackup(
+        _ source: URL, to local: URL, expectedSHA256: String? = nil,
+        materialize: @Sendable (URL) async throws -> Void = { try await RemoteFileCoordinator().materialize($0) }
+    ) async throws {
+        try await materialize(source)
+        try await VerifiedCopy.copy(from: source, to: local, expectedSHA256: expectedSHA256)
+    }
+
     /// A file with no manifest: nothing to check it against and no metadata
     /// beyond what is inside it, which the library reads for itself.
     private static func restoreLoose(
@@ -281,7 +294,7 @@ nonisolated enum ArchiveRestorer {
         func stage(_ url: URL, as type: PHAssetResourceType) async throws {
             let local = staging.appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension(url.pathExtension)
-            try await VerifiedCopy.copy(from: url, to: local)
+            try await copyFromBackup(url, to: local)
             resources.append(.init(type: type, url: local, originalFilename: url.lastPathComponent))
         }
         switch item.kind {

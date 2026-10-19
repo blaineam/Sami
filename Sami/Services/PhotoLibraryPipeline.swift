@@ -95,7 +95,12 @@ struct PhotoLibraryPipeline {
         var archived: ArchivedAsset?
         if let archive {
             progress(.verifying, 0.75)
-            archived = try await archive.archive(asset.phAsset)
+            archived = try await archive.archive(asset.phAsset) { status in
+                switch status {
+                case .pending, .uploading: Task { @MainActor in progress(.verifying, 0.8) }
+                default: break
+                }
+            }
         }
 
         // 3 + 4. Add the copy in the original's albums, queue the original.
