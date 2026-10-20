@@ -147,6 +147,30 @@ export default {
       description: 'Photos archive pipeline with backups on the NAS (SMB)',
     },
 
+    // ── Sami Delete Helper (DeleteHelper/): the separate Mac app that confirms the
+    //    system's "Allow Sami to delete…" Photos sheet for a deletion Sami just asked for.
+    //    `delete-helper-unit` is the guard logic (which sheet may ever be pressed) on this Mac.
+    'delete-helper-unit': {
+      type: 'cmd',
+      cmd: 'swift',
+      args: ['test'],
+      cwd: 'DeleteHelper',
+      description: 'Delete Helper guard logic (Swift Testing, no UI, no Photos)',
+      tags: ['regression'],
+    },
+
+    //    `delete-helper-vm` runs the real helper end to end INSIDE the macOS QA VM, never on
+    //    this Mac: builds the helper and a QA stand-in for Sami, copies them over SSH, starts the
+    //    helper as a launchd agent, creates throwaway photos in the VM's own library, deletes
+    //    1/2/3/5 of them with the helper armed, and checks the negative cases (wrong count is
+    //    refused, nothing on screen expires). Needs the VM up and a one-time Accessibility grant
+    //    for "Sami Delete Helper" in it; skips (never passes) when those are missing.
+    'delete-helper-vm': {
+      type: 'cmd',
+      cmd: './DeleteHelper/Scripts/qa-vm.sh',
+      description: 'Delete Helper end to end in the macOS QA VM (skips without the VM)',
+    },
+
     // ── macOS: `macos` proves the app still compiles for the Mac;
     //    `macos-unit` runs the whole SamiTests bundle on the Mac host.
     //

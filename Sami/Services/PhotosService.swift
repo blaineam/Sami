@@ -563,16 +563,20 @@ actor PhotosService {
     func permanentlyDeleteAssets(_ assets: [PHAsset]) async throws {
         guard !assets.isEmpty else { return }
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.deleteAssets(assets as NSFastEnumeration)
-            } completionHandler: { success, error in
-                if let error = error {
-                    continuation.resume(throwing: error)
-                } else if success {
-                    continuation.resume()
-                } else {
-                    continuation.resume(throwing: PhotosServiceError.deleteFailed)
+        // With the Sami Delete Helper installed and switched on, it confirms the system's
+        // "Allow Sami to delete…" sheet for this one request; otherwise the person answers it.
+        try await DeleteConfirmation.cover(count: assets.count) {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                PHPhotoLibrary.shared().performChanges {
+                    PHAssetChangeRequest.deleteAssets(assets as NSFastEnumeration)
+                } completionHandler: { success, error in
+                    if let error = error {
+                        continuation.resume(throwing: error)
+                    } else if success {
+                        continuation.resume()
+                    } else {
+                        continuation.resume(throwing: PhotosServiceError.deleteFailed)
+                    }
                 }
             }
         }

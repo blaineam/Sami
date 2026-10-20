@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Sami Delete Helper (Mac, optional).** A separate, notarized helper app that confirms
+  macOS's "Allow Sami to delete…" prompt when you delete originals from the Deletion
+  Queue, so a batch no longer waits for a click. It answers only the prompt for a deletion
+  Sami has just asked for, and leaves anything it doesn't recognise for you. Off by
+  default: Settings → Photos Deletion appears once the helper is installed.
+
 ## v2.1.1
 
 ### Added

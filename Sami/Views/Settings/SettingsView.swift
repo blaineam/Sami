@@ -23,6 +23,9 @@ struct SettingsView: View {
     @State private var isPDFCompressionExpanded = false
     @State private var isBackgroundExpanded = false
     @State private var isMenuBarExpanded = false
+    @State private var isDeleteHelperExpanded = false
+    @State private var deleteHelperStatus: DeleteConfirmation.HelperStatus = .notInstalled
+    @AppStorage(DeleteConfirmation.defaultsKey) private var autoConfirmDeletions = false
     @State private var isSharedFolderExpanded = false
     @State private var isTaggingExpanded = false
     @State private var apiKeyDraft = ""
@@ -567,6 +570,52 @@ struct SettingsView: View {
                         }
                     }
 
+                    // Optional: the separate Sami Delete Helper (a direct download, like the
+                    // other helper apps) answers the system's "Allow Sami to delete…" prompt.
+                    // The switch is off by default and only works once the helper is running.
+                    Group {
+                        CollapsibleSection(
+                            title: "Photos Deletion",
+                            icon: "checkmark.shield",
+                            isExpanded: $isDeleteHelperExpanded,
+                            summary: deleteHelperSummary
+                        ) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("When you delete originals from the Deletion Queue, macOS asks you to allow it. The optional Sami Delete Helper confirms that prompt for you, and only for a deletion Sami has just asked for. Deleted items still go to Recently Deleted for 30 days.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                if deleteHelperStatus == .notInstalled {
+                                    if let url = URL(string: "https://wemiller.com/apps/sami/delete-helper.dmg") {
+                                        Link(destination: url) {
+                                            Label("Get Sami Delete Helper", systemImage: "arrow.down.circle")
+                                        }
+                                    }
+                                    Text("Open the download, drag it to Applications and open it once. Then come back here to turn it on.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    Toggle("Confirm deletions automatically", isOn: $autoConfirmDeletions)
+                                        .disabled(deleteHelperStatus != .ready)
+                                }
+
+                                if deleteHelperStatus == .needsAccessibility {
+                                    Label {
+                                        Text("Turn on Accessibility access for Sami Delete Helper in System Settings → Privacy & Security, then reopen this screen.")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    } icon: {
+                                        Image(systemName: "exclamationmark.triangle")
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .task { deleteHelperStatus = await DeleteConfirmation.helperStatus() }
+
                     // The standing arrangement with the Lathe downloader.
                     // macOS only: the downloader is a Mac app, and the whole
                     // point of the folder is that an unsandboxed process can
@@ -892,6 +941,14 @@ struct SettingsView: View {
     /// One-line summary of the presence configuration for the collapsible section.
     /// Covers the full matrix of keep-alive × menu bar × Dock visibility so the user
     /// doesn't need to expand the section to see their setup.
+    private var deleteHelperSummary: String {
+        switch deleteHelperStatus {
+        case .notInstalled: return String(localized: "Optional helper")
+        case .needsAccessibility: return String(localized: "Needs Accessibility access")
+        case .ready: return autoConfirmDeletions ? String(localized: "Confirmed automatically") : String(localized: "Confirm each time")
+        }
+    }
+
     private var presenceSummary: String {
         #if os(macOS)
         guard appState.settings.keepRunningInBackground else { return String(localized: "Quits with window") }
