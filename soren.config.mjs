@@ -204,7 +204,8 @@ export default {
       extraArgs: ['-only-testing:SamiTests', '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
                   '-parallel-testing-enabled', 'NO'],
       coverageFloor: 26,
-      description: 'SamiTests unit suite on the Mac test host (incl. MacPlatformTests)',
+      vm: true,  // tests run in the UTM QA guest, never against the real Sami's bundle id / keychain
+      description: 'SamiTests unit suite on the Mac (tests run in the QA VM; incl. MacPlatformTests)',
       tags: ['regression'],
     },
 
