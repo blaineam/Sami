@@ -97,26 +97,12 @@ comprimir fotos,optimizar video,comprimir pdf,liberar espacio,reducir fotos,limp
 Recupera gigas de almacenamiento con optimización inteligente. Compara cada cambio antes de aplicarlo. Automatízalo con Shortcuts.
 
 ## whats_new
-Optimizada para iPhone Duo.
-• Al guardar los cambios de una tarea, se conservan su descripción y el ajuste de vista previa.
-• El historial se abre con las ejecuciones de la tarea, y cada tarea recuerda el resumen de su última ejecución tras reiniciar la app.
-• Los vídeos que Sami recodifica conservan la fecha y el lugar de grabación.
-• Las tareas de carpeta usan el tamaño mínimo propio de la tarea.
-• El selector de álbumes avisa cuando no hay álbumes, en lugar de cargar sin fin.
-• Pegar capítulos en el editor de etiquetas abre su hoja en lugar de cerrar el editor.
-• Una lista larga de archivos en el resumen de una tarea rápida ahora se desplaza, así que Listo sigue al alcance.
-• Se conservan los ajustes guardados por una versión anterior, y las opciones de uso de CPU ya están traducidas.
+• Nuevo: Sami ahora espera a que una copia de seguridad esté confirmada como guardada antes de poner un original en cola para borrarlo. Puede confirmar copias en iCloud Drive y Enter Space; en otras ubicaciones de la app Archivos se detiene y deja intacto tu original, salvo que confíes en esa ubicación en el editor de tareas.
+• Al restaurar desde una copia de seguridad, los archivos que solo están en la nube se descargan primero.
 
 ## whats_new_macos
-• Al guardar los cambios de una tarea, se conservan su descripción y el ajuste de vista previa.
-• El historial se abre con las ejecuciones de la tarea, y cada tarea recuerda el resumen de su última ejecución tras reiniciar la app.
-• El historial y su detalle se abren ahora con un tamaño que muestra las ejecuciones.
-• Los vídeos que Sami recodifica conservan la fecha y el lugar de grabación.
-• Las tareas de carpeta usan el tamaño mínimo propio de la tarea.
-• El selector de álbumes avisa cuando no hay álbumes, en lugar de cargar sin fin.
-• Pegar capítulos en el editor de etiquetas abre su hoja en lugar de cerrar el editor.
-• Una lista larga de archivos en el resumen de una tarea rápida ahora se desplaza, así que Listo sigue al alcance.
-• Se conservan los ajustes guardados por una versión anterior, y las opciones de uso de CPU ya están traducidas.
+• Nuevo: Sami espera a que una copia en iCloud Drive termine de subirse antes de poner un original en cola para borrarlo.
+• Al restaurar desde una copia de seguridad, los archivos que solo están en la nube se descargan primero.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

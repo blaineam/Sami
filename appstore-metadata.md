@@ -95,26 +95,12 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-Optimized for iPhone Duo.
-• Saving an edit to a task now keeps its description and preview setting.
-• Run History opens with the task's runs, and a task remembers its last run's summary after a relaunch.
-• Videos Sami re-encodes keep the date and place they were recorded.
-• Folder tasks use the task's own minimum file size.
-• The album picker says so when there are no albums, instead of loading forever.
-• Paste Chapters in the tag editor opens its sheet instead of closing the editor.
-• A long file list in a quick task summary now scrolls, so Done stays in reach.
-• Settings saved by an older version are kept, and the CPU usage choices are now translated.
+• New: Sami now waits until a backup is confirmed stored before it queues an original for deletion. It can confirm iCloud Drive and Enter Space backups; for other Files-app locations it stops and leaves your original alone unless you choose to trust that location in the task editor.
+• Restoring from a backup now downloads files that are only stored in the cloud first.
 
 ## whats_new_macos
-• Saving an edit to a task now keeps its description and preview setting.
-• Run History opens with the task's runs, and a task remembers its last run's summary after a relaunch.
-• Run History and its detail now open at a size that shows the runs.
-• Videos Sami re-encodes keep the date and place they were recorded.
-• Folder tasks use the task's own minimum file size.
-• The album picker says so when there are no albums, instead of loading forever.
-• Paste Chapters in the tag editor opens its sheet instead of closing the editor.
-• A long file list in a quick task summary now scrolls, so Done stays in reach.
-• Settings saved by an older version are kept, and the CPU usage choices are now translated.
+• New: Sami waits until an iCloud Drive backup has finished uploading before it queues an original for deletion.
+• Restoring from a backup now downloads files that are only stored in the cloud first.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

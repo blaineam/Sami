@@ -97,26 +97,12 @@ compression photo,compresser vidéo,réduire pdf,nettoyage stockage,optimiser m�
 Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des médias. Comparez chaque modification avant de valider. Automatisez avec Shortcuts.
 
 ## whats_new
-Optimisé pour iPhone Duo.
-• Enregistrer la modification d’une tâche conserve sa description et son réglage d’aperçu.
-• L’historique s’ouvre sur les exécutions de la tâche, et une tâche garde le résumé de sa dernière exécution après un redémarrage.
-• Les vidéos que Sami réencode conservent leur date et leur lieu de prise de vue.
-• Les tâches de dossier utilisent la taille minimale propre à la tâche.
-• Le sélecteur d’albums indique qu’il n’y a aucun album au lieu de charger indéfiniment.
-• « Coller les chapitres » dans l’éditeur de tags ouvre sa feuille au lieu de fermer l’éditeur.
-• Une longue liste de fichiers dans le résumé d’une tâche rapide défile désormais, et Terminé reste accessible.
-• Les réglages enregistrés par une ancienne version sont conservés, et les choix d’utilisation du processeur sont maintenant traduits.
+• Nouveau : Sami attend désormais que la sauvegarde soit confirmée comme enregistrée avant de mettre un original en file de suppression. Il peut confirmer les sauvegardes sur iCloud Drive et Enter Space ; pour les autres emplacements de l’app Fichiers, il s’arrête et laisse votre original intact, sauf si vous faites confiance à cet emplacement dans l’éditeur de tâches.
+• Lors d’une restauration depuis une sauvegarde, les fichiers stockés uniquement dans le cloud sont d’abord téléchargés.
 
 ## whats_new_macos
-• Enregistrer la modification d’une tâche conserve sa description et son réglage d’aperçu.
-• L’historique s’ouvre sur les exécutions de la tâche, et une tâche garde le résumé de sa dernière exécution après un redémarrage.
-• L’historique et son détail s’ouvrent maintenant à une taille qui montre les exécutions.
-• Les vidéos que Sami réencode conservent leur date et leur lieu de prise de vue.
-• Les tâches de dossier utilisent la taille minimale propre à la tâche.
-• Le sélecteur d’albums indique qu’il n’y a aucun album au lieu de charger indéfiniment.
-• « Coller les chapitres » dans l’éditeur de tags ouvre sa feuille au lieu de fermer l’éditeur.
-• Une longue liste de fichiers dans le résumé d’une tâche rapide défile désormais, et Terminé reste accessible.
-• Les réglages enregistrés par une ancienne version sont conservés, et les choix d’utilisation du processeur sont maintenant traduits.
+• Nouveau : Sami attend qu’une sauvegarde iCloud Drive soit entièrement envoyée avant de mettre un original en file de suppression.
+• Lors d’une restauration depuis une sauvegarde, les fichiers stockés uniquement dans le cloud sont d’abord téléchargés.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

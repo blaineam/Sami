@@ -97,26 +97,12 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-Für iPhone Duo optimiert.
-• Beim Speichern einer Aufgabe bleiben Beschreibung und Vorschau-Einstellung erhalten.
-• Der Verlauf öffnet sich mit den Durchläufen der Aufgabe, und eine Aufgabe merkt sich die Zusammenfassung ihres letzten Durchlaufs auch nach einem Neustart.
-• Videos, die Sami neu kodiert, behalten Aufnahmedatum und -ort.
-• Ordneraufgaben verwenden die eigene Mindestgröße der Aufgabe.
-• Die Albumauswahl meldet, wenn es keine Alben gibt, statt endlos zu laden.
-• „Kapitel einfügen“ im Tag-Editor öffnet sein Fenster, statt den Editor zu schließen.
-• Eine lange Dateiliste in der Zusammenfassung einer Schnellaufgabe lässt sich jetzt scrollen, sodass „Fertig“ erreichbar bleibt.
-• Einstellungen, die eine ältere Version gespeichert hat, bleiben erhalten, und die Auswahl der CPU-Auslastung ist jetzt übersetzt.
+• Neu: Sami wartet jetzt, bis ein Backup nachweislich gespeichert ist, bevor es ein Original zum Löschen vormerkt. Sami kann Backups in iCloud Drive und Enter Space bestätigen; bei anderen Orten der Dateien-App hält es an und lässt Ihr Original unangetastet, außer Sie vertrauen diesem Ort im Aufgaben-Editor.
+• Beim Wiederherstellen aus einem Backup werden Dateien, die nur in der Cloud liegen, jetzt zuerst geladen.
 
 ## whats_new_macos
-• Beim Speichern einer Aufgabe bleiben Beschreibung und Vorschau-Einstellung erhalten.
-• Der Verlauf öffnet sich mit den Durchläufen der Aufgabe, und eine Aufgabe merkt sich die Zusammenfassung ihres letzten Durchlaufs auch nach einem Neustart.
-• Der Verlauf und seine Details öffnen sich jetzt in einer Größe, die die Durchläufe zeigt.
-• Videos, die Sami neu kodiert, behalten Aufnahmedatum und -ort.
-• Ordneraufgaben verwenden die eigene Mindestgröße der Aufgabe.
-• Die Albumauswahl meldet, wenn es keine Alben gibt, statt endlos zu laden.
-• „Kapitel einfügen“ im Tag-Editor öffnet sein Fenster, statt den Editor zu schließen.
-• Eine lange Dateiliste in der Zusammenfassung einer Schnellaufgabe lässt sich jetzt scrollen, sodass „Fertig“ erreichbar bleibt.
-• Einstellungen, die eine ältere Version gespeichert hat, bleiben erhalten, und die Auswahl der CPU-Auslastung ist jetzt übersetzt.
+• Neu: Sami wartet, bis ein iCloud-Drive-Backup vollständig hochgeladen ist, bevor es ein Original zum Löschen vormerkt.
+• Beim Wiederherstellen aus einem Backup werden Dateien, die nur in der Cloud liegen, jetzt zuerst geladen.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

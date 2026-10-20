@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased
+## v2.2.0
 
 ### Added
+- **Backups are confirmed before an original is queued for deletion.** Sami now waits
+  until the destination confirms it holds the backup, not just until the local write
+  finished. For iCloud Drive it reads the upload status; for an Enter Space remote it
+  reads the upload ledger the Enter Space File Provider writes. For any other Files-app
+  location whose uploads Sami cannot observe, iOS stops and leaves the original alone
+  unless you choose to trust that location in the task editor. A failed or timed-out
+  upload removes the unconfirmed copy and queues nothing.
+- **Restoring from a backup downloads cloud-only files first.**
 - **Sami Delete Helper (Mac, optional).** A separate, notarized helper app that confirms
   macOS's "Allow Sami to delete…" prompt when you delete originals from the Deletion
   Queue, so a batch no longer waits for a click. It answers only the prompt for a deletion

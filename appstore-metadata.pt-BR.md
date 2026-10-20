@@ -97,26 +97,12 @@ comprimir foto,otimizar vídeo,comprimir pdf,liberar espaço,reduzir imagem,comp
 Recupere gigabytes com otimização inteligente de mídia. Veja cada mudança lado a lado antes de aplicar. Automatize com o Shortcuts.
 
 ## whats_new
-Otimizado para iPhone Duo.
-• Salvar a edição de uma tarefa agora mantém a descrição e o ajuste de pré-visualização.
-• O Histórico abre com as execuções da tarefa, e cada tarefa lembra o resumo da última execução após reiniciar.
-• Os vídeos que o Sami recodifica mantêm a data e o local da gravação.
-• As tarefas de pasta usam o tamanho mínimo da própria tarefa.
-• O seletor de álbuns avisa quando não há álbuns, em vez de carregar para sempre.
-• Colar capítulos no editor de tags abre a sua folha em vez de fechar o editor.
-• Uma lista longa de arquivos no resumo de uma tarefa rápida agora rola, e Concluído fica ao alcance.
-• Os ajustes salvos por uma versão anterior são mantidos, e as opções de uso de CPU agora estão traduzidas.
+• Novo: o Sami agora espera até que um backup esteja confirmado como salvo antes de colocar um original na fila de exclusão. Ele consegue confirmar backups no iCloud Drive e no Enter Space; em outros locais do app Arquivos, ele para e deixa seu original intacto, a menos que você escolha confiar nesse local no editor de tarefas.
+• Ao restaurar de um backup, os arquivos que estão apenas na nuvem são baixados primeiro.
 
 ## whats_new_macos
-• Salvar a edição de uma tarefa agora mantém a descrição e o ajuste de pré-visualização.
-• O Histórico abre com as execuções da tarefa, e cada tarefa lembra o resumo da última execução após reiniciar.
-• O Histórico e seus detalhes agora abrem num tamanho que mostra as execuções.
-• Os vídeos que o Sami recodifica mantêm a data e o local da gravação.
-• As tarefas de pasta usam o tamanho mínimo da própria tarefa.
-• O seletor de álbuns avisa quando não há álbuns, em vez de carregar para sempre.
-• Colar capítulos no editor de tags abre a sua folha em vez de fechar o editor.
-• Uma lista longa de arquivos no resumo de uma tarefa rápida agora rola, e Concluído fica ao alcance.
-• Os ajustes salvos por uma versão anterior são mantidos, e as opções de uso de CPU agora estão traduzidas.
+• Novo: o Sami espera até que um backup no iCloud Drive termine de ser enviado antes de colocar um original na fila de exclusão.
+• Ao restaurar de um backup, os arquivos que estão apenas na nuvem são baixados primeiro.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

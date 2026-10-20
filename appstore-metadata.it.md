@@ -97,26 +97,12 @@ comprimere foto,ottimizzare video,comprimi pdf,libera spazio,ridurre foto,pulizi
 Recupera gigabyte di spazio con l'ottimizzazione intelligente dei media. Confronta ogni modifica prima di applicarla. Automatizza con Shortcuts.
 
 ## whats_new
-Ottimizzata per iPhone Duo.
-• Salvando le modifiche a un’attività, restano la descrizione e l’impostazione dell’anteprima.
-• Lo storico si apre con le esecuzioni dell’attività, e ogni attività ricorda il riepilogo dell’ultima esecuzione dopo un riavvio.
-• I video che Sami ricodifica mantengono data e luogo di registrazione.
-• Le attività sulle cartelle usano la dimensione minima propria dell’attività.
-• Il selettore degli album indica quando non ci sono album, invece di caricare all’infinito.
-• Incolla capitoli nell’editor dei tag apre il suo pannello invece di chiudere l’editor.
-• Un lungo elenco di file nel riepilogo di un’attività rapida ora scorre, così Fine resta a portata di mano.
-• Le impostazioni salvate da una versione precedente vengono mantenute e le opzioni di uso della CPU ora sono tradotte.
+• Novità: Sami ora aspetta che un backup sia confermato come salvato prima di mettere in coda un originale per l’eliminazione. Può confermare i backup su iCloud Drive ed Enter Space; per le altre posizioni dell’app File si ferma e lascia intatto il tuo originale, a meno che tu non decida di fidarti di quella posizione nell’editor dei task.
+• Quando ripristini da un backup, i file presenti solo nel cloud vengono scaricati per primi.
 
 ## whats_new_macos
-• Salvando le modifiche a un’attività, restano la descrizione e l’impostazione dell’anteprima.
-• Lo storico si apre con le esecuzioni dell’attività, e ogni attività ricorda il riepilogo dell’ultima esecuzione dopo un riavvio.
-• Lo storico e il suo dettaglio si aprono ora a una dimensione che mostra le esecuzioni.
-• I video che Sami ricodifica mantengono data e luogo di registrazione.
-• Le attività sulle cartelle usano la dimensione minima propria dell’attività.
-• Il selettore degli album indica quando non ci sono album, invece di caricare all’infinito.
-• Incolla capitoli nell’editor dei tag apre il suo pannello invece di chiudere l’editor.
-• Un lungo elenco di file nel riepilogo di un’attività rapida ora scorre, così Fine resta a portata di mano.
-• Le impostazioni salvate da una versione precedente vengono mantenute e le opzioni di uso della CPU ora sono tradotte.
+• Novità: Sami aspetta che un backup su iCloud Drive sia stato caricato completamente prima di mettere in coda un originale per l’eliminazione.
+• Quando ripristini da un backup, i file presenti solo nel cloud vengono scaricati per primi.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
