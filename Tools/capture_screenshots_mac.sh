@@ -80,8 +80,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# CAP_VM=1 (default) runs the capture in the QA VM (isolated: nothing launches, changes or is captured on this Mac and
+# the owner's real Sami/container/keychain are never involved). CAP_VM=0 runs it on this Mac as before.
+# See _shared/screenshots/capture-vm.sh.
+CAP_VM="${CAP_VM:-1}"
 # shellcheck disable=SC1091
 source "../../_shared/screenshots/capture-lib.sh"
+if [[ "$CAP_VM" == "1" ]] && ! type cap_vm_enable >/dev/null 2>&1; then
+  echo "✗ CAP_VM=1 but the shared lib has no VM mode (merge _shared capture-vm.sh, or run with CAP_VM=0)" >&2; exit 1
+fi
+type cap_vm_enabled >/dev/null 2>&1 || cap_vm_enabled() { return 1; }
 
 PROJECT="Sami.xcodeproj"
 SCHEME="Sami"
@@ -90,7 +98,7 @@ TEAM_ID="8ZVSPZYSVF"
 DD="${SAMI_MAC_DD:-/tmp/sami-mac-shots-dd}"
 SHOTS_HOME="/tmp/sami-mac-shots-home"
 WORK="/tmp/sami-mac-shots-tmp"
-OUT="screenshots/mac"
+OUT="${SAMI_SHOTS_OUT:-screenshots/mac}"   # SAMI_SHOTS_OUT: capture elsewhere (test runs)
 MONKR="docs/appstore-screenshots/Sami-mac.monkr"
 ALL_SCENES=(tasks preview compare convert tags automation)
 
@@ -99,7 +107,7 @@ ALL_SCENES=(tasks preview compare convert tags automation)
 # the iPhone and iPad legs use, named in the language being captured, and for
 # the same reason: what a shot shows is Sami's own work on real files.
 SETTLE="${SAMI_MAC_SETTLE:-8}"
-WINDOW_WAIT="${SAMI_MAC_WINDOW_WAIT:-30}"
+WINDOW_WAIT="${SAMI_MAC_WINDOW_WAIT:-$([[ "$CAP_VM" == "1" ]] && echo 60 || echo 30)}"   # the guest's first launch is slower
 
 log()  { printf '• %s\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
@@ -152,6 +160,39 @@ else
   LOCALES=(en-US)
   for l in $(cap_locales); do LOCALES+=("$l"); done
 fi
+
+# --- build (or reuse) ------------------------------------------------------------
+if [[ -n "${SAMI_MAC_APP:-}" ]]; then
+  APP="$SAMI_MAC_APP"
+  log "Using existing build: $APP"
+else
+  mkdir -p "$DD"
+  BUILD_LOG="$DD/build.log"
+  log "Building $SCHEME (Release, macOS, automatic signing, team $TEAM_ID) → $DD"
+  info "log: $BUILD_LOG"
+  set +e
+  # VM: the guest has no provisioning profile, so build UNSIGNED (no Apple account used) and run an ad-hoc copy there.
+  if [[ "$CAP_VM" == "1" ]]; then SIGNARGS=(CODE_SIGNING_ALLOWED=NO); else SIGNARGS=(CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$TEAM_ID"); fi
+  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
+    -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+    -destination "generic/platform=macOS" -derivedDataPath "$DD" \
+    -skipMacroValidation "${SIGNARGS[@]}" \
+    build >"$BUILD_LOG" 2>&1
+  BUILD_RC=$?
+  set -e
+  BUILD_ERRS=$(grep -c "error:" "$BUILD_LOG" || true)
+  info "xcodebuild exit=$BUILD_RC, 'error:' lines=$BUILD_ERRS"
+  if [[ $BUILD_RC -ne 0 || "$BUILD_ERRS" != "0" ]]; then
+    grep -n "error:" "$BUILD_LOG" | head -20 >&2
+    tail -30 "$BUILD_LOG" >&2
+    fail "build failed (exit $BUILD_RC, $BUILD_ERRS error line(s))"
+  fi
+  APP="$DD/Build/Products/Release/Sami.app"
+fi
+[[ -x "$APP/Contents/MacOS/Sami" ]] || fail "$APP has no executable (built with the beta toolchain? see header)"
+# LaunchServices starts the binary under its REAL path (/tmp is a symlink to
+# /private/tmp), and the process is matched by that path — resolve it once.
+APP=$(cd "$APP" && pwd -P)
 
 # --- helpers (compiled once; sources embedded so the rig is self-contained) -----
 mkdir -p "$WORK/bin" "$WORK/src"
@@ -280,7 +321,19 @@ build_helper() {  # name
   fi
 }
 log "Compiling helpers (probe, prompts, capwin, frameok) → $WORK/bin"
-for h in probe prompts capwin frameok; do build_helper "$h"; done
+if [[ "$CAP_VM" == "1" ]]; then build_helper frameok   # pure host-file check; the others run in the guest
+else for h in probe prompts capwin frameok; do build_helper "$h"; done; fi
+if [[ "$CAP_VM" == "1" ]]; then
+  # Built on this Mac (compile only); from here on everything runs in the QA VM, holding its lock.
+  cap_vm_enable
+  APP=$(cap_vm_adhoc_copy "$APP" /tmp/sami-shots-adhoc/Sami.app); APP=$(cd "$APP" && pwd -P)
+  # Helpers that query/drive the guest's desktop run THERE (wrappers keep the "$WORK/bin/<name>" calls working).
+  for h in probe prompts capwin; do cap_vm_tool "$h" "$WORK/src/$h.swift" "$WORK/bin/$h"; done
+  # kill/ps/pgrep act on the guest's pids, never this Mac's.
+  kill()  { cap_vm_sh /bin/kill "$@"; }
+  ps()    { cap_vm_sh /bin/ps "$@"; }
+  pgrep() { cap_vm_sh /usr/bin/pgrep "$@"; }
+fi
 
 # --- preflight: unlocked, awake, 2×, Screen Recording, no dialog already up ----
 preflight() {
@@ -339,36 +392,9 @@ esac
 log "Design: $MONKR canvas ${CANVAS_W}×${CANVAS_H}, raw window ${EXPECT_W}×${EXPECT_H}"
 preflight
 
-# --- build (or reuse) ------------------------------------------------------------
-if [[ -n "${SAMI_MAC_APP:-}" ]]; then
-  APP="$SAMI_MAC_APP"
-  log "Using existing build: $APP"
+if [[ "$CAP_VM" == "1" ]]; then
+  info "VM: unsigned build, ad-hoc copy run in the guest (no real keychain/profile there)"
 else
-  mkdir -p "$DD"
-  BUILD_LOG="$DD/build.log"
-  log "Building $SCHEME (Release, macOS, automatic signing, team $TEAM_ID) → $DD"
-  info "log: $BUILD_LOG"
-  set +e
-  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
-    -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
-    -destination "generic/platform=macOS" -derivedDataPath "$DD" \
-    -skipMacroValidation CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$TEAM_ID" \
-    build >"$BUILD_LOG" 2>&1
-  BUILD_RC=$?
-  set -e
-  BUILD_ERRS=$(grep -c "error:" "$BUILD_LOG" || true)
-  info "xcodebuild exit=$BUILD_RC, 'error:' lines=$BUILD_ERRS"
-  if [[ $BUILD_RC -ne 0 || "$BUILD_ERRS" != "0" ]]; then
-    grep -n "error:" "$BUILD_LOG" | head -20 >&2
-    tail -30 "$BUILD_LOG" >&2
-    fail "build failed (exit $BUILD_RC, $BUILD_ERRS error line(s))"
-  fi
-  APP="$DD/Build/Products/Release/Sami.app"
-fi
-[[ -x "$APP/Contents/MacOS/Sami" ]] || fail "$APP has no executable (built with the beta toolchain? see header)"
-# LaunchServices starts the binary under its REAL path (/tmp is a symlink to
-# /private/tmp), and the process is matched by that path — resolve it once.
-APP=$(cd "$APP" && pwd -P)
 SIG=$(codesign -dv --verbose=2 "$APP" 2>&1 || true)
 SIG_AUTH=$(printf '%s\n' "$SIG" | grep -m1 '^Authority=' | cut -d= -f2- || true)
 SIG_TEAM=$(printf '%s\n' "$SIG" | grep -m1 '^TeamIdentifier=' | cut -d= -f2- || true)
@@ -376,6 +402,7 @@ info "signed: ${SIG_AUTH:-<none>} (team ${SIG_TEAM:-<none>})"
 [[ "$SIG_TEAM" == "$TEAM_ID" ]] || fail "expected a team-$TEAM_ID signature, got '${SIG_TEAM:-none}' — ad-hoc/unsigned builds are what raise keychain prompts; never pass CODE_SIGNING_ALLOWED=NO"
 APP_BID=$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null || true)
 [[ "$APP_BID" == "$BUNDLE_ID" ]] || fail "unexpected bundle id '$APP_BID' in $APP"
+fi
 
 # --- plan ------------------------------------------------------------------------
 out_for() {  # locale scene
@@ -396,7 +423,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
 fi
 
 # --- run -------------------------------------------------------------------------
-caffeinate -d -i -w $$ &
+if [[ "$CAP_VM" == "1" ]]; then caffeinate -d -i -t 3600 >/dev/null 2>&1 & else caffeinate -d -i -w $$ & fi
 PID=""; WID=""
 kill_app() {
   [[ -n "${PID:-}" ]] || return 0
@@ -411,6 +438,9 @@ kill_app() {
 trap 'kill_app' EXIT
 
 sentinel() {  # prints offenders; exit 1 when a consent dialog is up
+  # VM: the sentinel guards the owner's real keychain/TCC; the guest has none, and the capture-vm dismiss loop presses its
+  # screen-recording consent, so a transient dialog there must not abort the run.
+  [[ "$CAP_VM" == "1" ]] && return 0
   local hits=""
   pgrep -x SecurityAgent >/dev/null 2>&1 && hits="SecurityAgent process; "
   local wins; wins=$("$WORK/bin/prompts" | tr '\n' ' ')
@@ -454,6 +484,12 @@ SEEDED_TAGS="$HOME/Library/Containers/$BUNDLE_ID/Data/Documents/ScreenshotTagMed
 # Replaced wholesale on every launch, so a scene never sees another locale's
 # files (or what the convert scene wrote next to them).
 seed_container() {
+  if [[ "$CAP_VM" == "1" ]]; then
+    # The GUEST's container (the owner's is never touched): ship the seeds, then copy them in there.
+    local gseeds; gseeds=$(_cvm_push "$WORK/seeds")
+    cap_vm_sh /bin/sh -c 'D="$HOME/Library/Containers/$1/Data/Documents"; rm -rf "$D/ScreenshotMedia" "$D/ScreenshotTagMedia"; mkdir -p "$D/ScreenshotMedia" "$D/ScreenshotTagMedia"; cp "$2"/photos/* "$D/ScreenshotMedia/"; cp "$2"/tags/* "$D/ScreenshotTagMedia/"' sh "$BUNDLE_ID" "$gseeds"
+    return 0
+  fi
   rm -rf "$SEEDED_DOCUMENTS" "$SEEDED_TAGS"
   mkdir -p "$SEEDED_DOCUMENTS" "$SEEDED_TAGS"
   cp "$WORK/seeds/photos"/* "$SEEDED_DOCUMENTS/"
@@ -462,6 +498,7 @@ seed_container() {
 
 # The owner's own container is borrowed, so it is handed back.
 unseed_container() {
+  [[ "$CAP_VM" == "1" ]] && return 0   # the guest's copy is wiped with the guest's run; never rm the owner's container
   [[ "$SEEDED_DOCUMENTS" == *"/ScreenshotMedia" ]] && rm -rf "$SEEDED_DOCUMENTS"
   [[ "$SEEDED_TAGS" == *"/ScreenshotTagMedia" ]] && rm -rf "$SEEDED_TAGS"
   return 0
