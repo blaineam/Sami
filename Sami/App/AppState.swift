@@ -30,6 +30,15 @@ final class AppState {
     var temporaryTask: TaskDefinition?
     var temporaryFiles: [URL] = []
     var showingQuickTask = false
+    /// Flash movies dropped on the main window, waiting in the thumbnail sheet.
+    var droppedFlashMovies: [URL] = []
+    var showingFlashThumbnails = false
+    /// A single dropped movie, while the person chooses between playing it
+    /// and cutting its thumbnail.
+    var flashChoice: URL?
+    /// A movie the Flash Player should open as soon as it appears.
+    var flashPlayerMovie: URL?
+    var showingFlashPlayer = false
     /// Set when what arrived was a *folder* of images: the quick task opens on
     /// Combine rather than Optimize, since a folder of frames is far more
     /// often a sequence than a batch.

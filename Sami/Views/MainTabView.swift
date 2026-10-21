@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @State private var isDropTargeted = false
     @State private var cursorPosition: CGPoint = .zero
     @State private var isCursorInWindow = false
@@ -20,7 +23,7 @@ struct MainTabView: View {
     /// the generic `.image` after `.movie`, when it matched at all. A folder is
     /// last: it conforms to none of the others, and is expanded into the
     /// images directly inside it.
-    private static let supportedTypes: [UTType] = MediaTypes.importTypes + [.folder]
+    private static let supportedTypes: [UTType] = [SWFConversion.contentType] + MediaTypes.importTypes + [.folder]
 
     var body: some View {
         ZStack {
@@ -99,6 +102,45 @@ struct MainTabView: View {
             handleDrop(providers)
             return true
         }
+        .sheet(isPresented: Binding(
+            get: { appState.showingFlashThumbnails },
+            set: { appState.showingFlashThumbnails = $0 }
+        )) {
+            SWFThumbnailView(initialMovies: appState.droppedFlashMovies)
+        }
+        .confirmationDialog(
+            appState.flashChoice?.lastPathComponent ?? "",
+            isPresented: Binding(
+                get: { appState.flashChoice != nil },
+                set: { if !$0 { appState.flashChoice = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Play and Record in Flash Player") {
+                appState.flashPlayerMovie = appState.flashChoice
+                appState.flashChoice = nil
+                #if os(macOS)
+                openWindow(id: "swf-player")
+                #else
+                appState.showingFlashPlayer = true
+                #endif
+            }
+            Button("Make a Thumbnail") {
+                appState.flashChoice = nil
+                appState.showingFlashThumbnails = true
+            }
+            Button("Cancel", role: .cancel) { appState.flashChoice = nil }
+        } message: {
+            Text("What would you like to do with this Flash movie?")
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: Binding(
+            get: { appState.showingFlashPlayer },
+            set: { appState.showingFlashPlayer = $0 }
+        )) {
+            SWFPlayerView().environment(appState)
+        }
+        #endif
         .onOpenURL { url in
             // Custom-scheme URLs only. Opened *files* arrive at the app
             // delegate instead, which is why the hand-off registers there.
@@ -243,6 +285,19 @@ struct MainTabView: View {
                 }
                 continue
             }
+            // Flash movies go to the thumbnail sheet rather than the media
+            // optimizer, which has nothing to do with them.
+            if provider.hasItemConformingToTypeIdentifier(SWFConversion.identifier) {
+                group.enter()
+                provider.loadFileRepresentation(forTypeIdentifier: SWFConversion.identifier) { url, _ in
+                    defer { group.leave() }
+                    guard let url else { return }
+                    let tempURL = sessionDirectory.appendingPathComponent(url.lastPathComponent)
+                    try? FileManager.default.copyItem(at: url, to: tempURL)
+                    DispatchQueue.main.async { fileURLs.append(tempURL) }
+                }
+                continue
+            }
             for type in Self.supportedTypes {
                 if provider.hasItemConformingToTypeIdentifier(type.identifier) {
                     group.enter()
@@ -264,6 +319,18 @@ struct MainTabView: View {
         }
 
         group.notify(queue: .main) {
+            let movies = fileURLs.filter(SWFConversion.isMovie)
+            if !movies.isEmpty {
+                appState.droppedFlashMovies = movies
+                if movies.count == 1 {
+                    // One movie is either something to play or something to
+                    // picture; only the person knows which.
+                    appState.flashChoice = movies[0]
+                } else {
+                    appState.showingFlashThumbnails = true
+                }
+                fileURLs.removeAll(where: SWFConversion.isMovie)
+            }
             guard !fileURLs.isEmpty else { return }
 
             appState.temporaryFiles = fileURLs

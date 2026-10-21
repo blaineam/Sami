@@ -297,4 +297,59 @@ struct SWFConversionTests {
         #expect(ContinuousClock.now - cancelledAt < .seconds(10))
         #expect(throws: CancellationError.self) { try result.get() }
     }
+
+    // MARK: - Thumbnails
+
+    @Test("the thumbnail formats offered lead with WebP and only include what this device writes")
+    func thumbnailFormatsAreWritable() {
+        let formats = SWFConversion.thumbnailFormats
+        #expect(formats.first == .webp)
+        #expect(formats.allSatisfy { EncodeSupport.shared.canEncode($0) })
+    }
+
+    @Test("thumbnail settings become Lathe's options, and 'first frame' means the start")
+    func thumbnailSettingsMapToOptions() {
+        var settings = SWFConversion.ThumbnailSettings()
+        #expect(settings.options.format == .webp)
+        #expect(settings.options.position == .seconds(1))
+        settings.position = .start
+        settings.longestSide = nil
+        #expect(settings.options.position == .start)
+        #expect(settings.options.longestSide == nil)
+        #expect(settings.options.minimumDetail == 0)
+        settings.skipPlainFrames = true
+        settings.searchSeconds = 5
+        #expect(settings.options.minimumDetail > 0)
+        #expect(settings.options.searchSeconds == 5)
+    }
+
+    @Test("a batch is thumbnailed to WebP, and a file that is not a movie fails by itself",
+          .timeLimit(.minutes(3)))
+    func thumbnailBatch() async throws {
+        let staging = try MediaFixtures.temporaryDirectory("swf-thumbs")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let good = try write(SWFFixtures.movingSquare(), named: "square.swf", in: staging)
+        let bad = try write(Data("nope".utf8), named: "broken.swf", in: staging)
+
+        var settings = SWFConversion.ThumbnailSettings()
+        settings.longestSide = 96
+        settings.position = .start
+
+        let outcomes = try await SWFConversion.thumbnails(
+            of: [good, bad], settings: settings, into: staging.appendingPathComponent("out")
+        ) { _ in }
+
+        #expect(outcomes.count == 2)
+        guard case .made(let made) = outcomes[0] else {
+            Issue.record("expected a thumbnail for the real movie: \(outcomes[0])")
+            return
+        }
+        #expect(made.output.lastPathComponent == "square.webp")
+        let source = try #require(CGImageSourceCreateWithURL(made.output as CFURL, nil))
+        #expect(CGImageSourceGetCount(source) == 1)
+        guard case .failed = outcomes[1] else {
+            Issue.record("a broken file should fail on its own")
+            return
+        }
+    }
 }

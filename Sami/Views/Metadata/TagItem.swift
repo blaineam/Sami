@@ -354,6 +354,15 @@ final class TagItem: Identifiable {
     ///   one file and not the next — and spends one request instead of one per
     ///   file.
     func autoTag(seriesMatch: MetadataMatch? = nil) async {
+        await lookUpAndFill(seriesMatch: seriesMatch)
+        // No match, or a match with no poster: for a video, the file's own
+        // best frame beats a blank cover.
+        if artwork == nil, canGrabFrame {
+            await useFrameAsArtwork()
+        }
+    }
+
+    private func lookUpAndFill(seriesMatch: MetadataMatch?) async {
         guard let url else { return }
 
         if let seriesMatch, let parsed, case .episode(let season, let episode) = parsed.kind {
@@ -637,17 +646,17 @@ final class TagItem: Identifiable {
         return ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased())
     }
 
-    /// Takes a frame from the middle of the video and uses it as the cover.
+    /// Takes a frame from the video and uses it as the cover.
     ///
-    /// The middle rather than the start, because the first seconds of a film
-    /// are black, a logo, or a title card — none of which is a picture of the
-    /// thing. It is the same default a video player uses for its scrubber
-    /// thumbnail, and for the same reason.
+    /// From the middle rather than the start, because the first seconds of a
+    /// film are black, a logo, or a title card — none of which is a picture of
+    /// the thing — and skipping outward from there past any frame that is
+    /// mostly one colour. See ``LatheMetadata/coverFrame(of:)``.
     func useFrameAsArtwork() async {
         guard let url else { return }
         problem = nil
         do {
-            let data = try await LatheMetadata.middleFrame(of: url)
+            let data = try await LatheMetadata.coverFrame(of: url)
             setArtwork(from: data)
         } catch {
             problem = error.localizedDescription

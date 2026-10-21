@@ -1,5 +1,6 @@
 import Foundation
 import LatheSWF
+import LatheSWFRender
 import Observation
 
 /// The state behind the SWF screen.
@@ -34,6 +35,8 @@ final class SWFStudio {
     enum Activity: Equatable {
         case reading(String)
         case extracting(String)
+        /// `movie` of `movies` (one-based), being cut into a thumbnail.
+        case thumbnailing(name: String, movie: Int, movies: Int)
         /// `movie` of `movies`, and where that movie's capture is.
         case capturing(name: String, movie: Int, movies: Int, phase: SWFConversion.CaptureProgress.Phase)
     }
@@ -42,6 +45,7 @@ final class SWFStudio {
 
     private(set) var movies: [Movie] = []
     var settings = SWFConversion.CaptureSettings()
+    var thumbnailSettings = SWFConversion.ThumbnailSettings()
     private(set) var activity: Activity?
     var isWorking: Bool { activity != nil }
     private(set) var messages: [Message] = []
@@ -173,6 +177,60 @@ final class SWFStudio {
             } catch {
                 report("\(movie.name): \(error.localizedDescription)", failed: true)
             }
+        }
+        activity = nil
+    }
+
+    // MARK: - Thumbnails
+
+    func thumbnailAll() {
+        start { studio in await studio.runThumbnails() }
+    }
+
+    func runThumbnails() async {
+        let batch = movies.filter { $0.header != nil }
+        for skipped in movies where skipped.header == nil {
+            report("\(skipped.name) was skipped: \(skipped.problem ?? "it could not be read").",
+                   failed: true)
+        }
+        guard !batch.isEmpty else { return }
+
+        activity = .thumbnailing(name: batch[0].name, movie: 1, movies: batch.count)
+        if let problem = await SWFConversion.renderingProblem() {
+            renderingProblem = problem
+            report(problem, failed: true)
+            activity = nil
+            return
+        }
+
+        let directory = staging.appendingPathComponent("thumbnails-\(UUID().uuidString)", isDirectory: true)
+        do {
+            let outcomes = try await SWFConversion.thumbnails(
+                of: batch.map(\.url), settings: thumbnailSettings, into: directory
+            ) { [weak self] event in
+                if case let .started(index, count, source) = event {
+                    self?.activity = .thumbnailing(
+                        name: source.lastPathComponent, movie: index + 1, movies: count)
+                }
+            }
+            for outcome in outcomes {
+                switch outcome {
+                case .made(let thumbnail):
+                    results.append(thumbnail.output)
+                    report("\(thumbnail.source.lastPathComponent) → \(thumbnail.output.lastPathComponent), "
+                           + "\(Int(thumbnail.pixelSize.width))×\(Int(thumbnail.pixelSize.height)).")
+                    if thumbnail.isBlank {
+                        report(String(localized: "\(thumbnail.source.lastPathComponent) showed nothing by then, so its thumbnail is blank. A later position may catch it."),
+                               failed: true)
+                    }
+                case .failed(let source, let reason):
+                    report("\(source.lastPathComponent): \(reason)", failed: true)
+                }
+            }
+        } catch is CancellationError {
+            report(String(localized: "Thumbnails cancelled."), failed: true)
+        } catch {
+            report(error.localizedDescription, failed: true)
         }
         activity = nil
     }

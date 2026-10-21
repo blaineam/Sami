@@ -24,6 +24,8 @@ struct SWFPlayerView: View {
     @State private var sharing: [URL] = []
     @State private var extracting = false
     @State private var dropTargeted = false
+    @State private var thumbnailMovies: [URL] = []
+    @State private var showingThumbnails = false
 
     var body: some View {
         NavigationStack {
@@ -69,9 +71,20 @@ struct SWFPlayerView: View {
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
                 open(providers)
             }
+            .sheet(isPresented: $showingThumbnails) {
+                SWFThumbnailView(initialMovies: thumbnailMovies)
+            }
             .onDisappear {
                 session.discard()
                 studio.discard()
+            }
+            .task(id: appState.flashPlayerMovie) {
+                // A movie dropped on the main window and sent here to play;
+                // keyed so a player window that is already open picks it up.
+                if let movie = appState.flashPlayerMovie {
+                    appState.flashPlayerMovie = nil
+                    await session.open(movie)
+                }
             }
             #if DEBUG
             .task {
@@ -349,6 +362,15 @@ struct SWFPlayerView: View {
             .disabled(session.isRecording)
 
             Button {
+                thumbnailMovies = session.stagedMovie.map { [$0] } ?? []
+                showingThumbnails = true
+            } label: {
+                Label("Thumbnails…", systemImage: "photo.on.rectangle")
+            }
+            .disabled(session.isRecording)
+            .help("Cuts still thumbnails from one or many Flash movies, as WebP or another format.")
+
+            Button {
                 extract()
             } label: {
                 Label("Extract Embedded Media…", systemImage: "square.and.arrow.up.on.square")
@@ -377,6 +399,17 @@ struct SWFPlayerView: View {
 
     private func open(_ providers: [NSItemProvider]) -> Bool {
         guard !session.isRecording, let provider = providers.first else { return false }
+        // More than one movie is a batch: it goes to the thumbnail sheet
+        // rather than the single-movie player.
+        if providers.count > 1 {
+            Task {
+                let movies = await SWFConversion.movies(in: providers)
+                guard !movies.isEmpty else { return }
+                thumbnailMovies = movies
+                showingThumbnails = true
+            }
+            return true
+        }
         _ = provider.loadInPlaceFileRepresentation(forTypeIdentifier: UTType.item.identifier) { url, _, _ in
             guard let url, SWFConversion.isMovie(url) else { return }
             // Copied before the callback returns: an in-place URL is only

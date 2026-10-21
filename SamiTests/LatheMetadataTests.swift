@@ -13,6 +13,8 @@
 import AVFoundation
 import Foundation
 import Lathe
+import ImageIO
+import LatheImage
 import LatheMeta
 import Testing
 
@@ -184,5 +186,92 @@ struct LatheMetadataTests {
         fetched.title = "Name From TMDb"
 
         #expect(LatheMetadata.merge(existing, over: fetched).title == "Name From TMDb")
+    }
+
+    // MARK: - Cover frames
+
+    /// A 10-second clip that is flat grey except for steps `busy`, where a
+    /// large white block sits on the picture.
+    private static func makeClip(busy: Range<Int>) async throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cover-\(UUID().uuidString).mp4")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: 160, AVVideoHeightKey: 120,
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input, sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 160, kCVPixelBufferHeightKey as String: 120,
+            ])
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+        let pool = try #require(adaptor.pixelBufferPool)
+
+        for step in 0..<100 {
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+            let frame = try #require(buffer)
+            CVPixelBufferLockBaseAddress(frame, [])
+            let base = try #require(CVPixelBufferGetBaseAddress(frame)).assumingMemoryBound(to: UInt8.self)
+            let stride = CVPixelBufferGetBytesPerRow(frame)
+            for y in 0..<120 {
+                for x in 0..<160 {
+                    let inBlock = busy.contains(step) && (30..<130).contains(x) && (20..<100).contains(y)
+                    let value: UInt8 = inBlock ? 240 : 90
+                    let pixel = base + y * stride + x * 4
+                    pixel[0] = value; pixel[1] = value; pixel[2] = value; pixel[3] = 255
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(frame, [])
+            while !input.isReadyForMoreMediaData { await Task.yield() }
+            adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(step), timescale: 10))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        #expect(writer.status == .completed)
+        return url
+    }
+
+    private static func score(ofJPEG data: Data) throws -> Double {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return try #require(FrameDetail.score(of: image))
+    }
+
+    @Test("a cover frame skips a plain middle and lands on a frame with something in it")
+    func coverFrameSkipsPlainFrames() async throws {
+        // Flat from 0.4 to 0.6 of the clip; a block at 0.3 (steps 28...32).
+        let url = try await Self.makeClip(busy: 28..<33)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let data = try await LatheMetadata.coverFrame(of: url)
+        #expect(try Self.score(ofJPEG: data) >= LatheMetadata.coverFrameDetail)
+    }
+
+    @Test("a clip that is plain throughout still gets a cover, rather than none")
+    func coverFrameOfAPlainClip() async throws {
+        let url = try await Self.makeClip(busy: 0..<0)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let data = try await LatheMetadata.coverFrame(of: url)
+        #expect(!data.isEmpty)
+        #expect(try Self.score(ofJPEG: data) < LatheMetadata.coverFrameDetail)
+    }
+
+    @Test("automatic tagging gives a video with no match its own best frame")
+    func autoTagFallsBackToAFrame() async throws {
+        let url = try await Self.makeClip(busy: 28..<33)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let item = TagItem()
+        await item.open(url)
+        #expect(item.artwork == nil)
+        await item.autoTag()
+        let artwork = try #require(item.artwork, "\(item.problem ?? "no artwork and no problem")")
+        #expect(try Self.score(ofJPEG: artwork.data) >= LatheMetadata.coverFrameDetail)
     }
 }
