@@ -305,3 +305,80 @@ final class SWFTests: SamiUITestCase {
         "\(picker.label) \(picker.value as? String ?? "")"
     }
 }
+
+/// Flash movies dropped on the main window, and the thumbnail exporter they
+/// lead to. A drag from the Finder cannot be driven, so `-UITestDropSWF <n>`
+/// delivers n fixture movies to the same routing a real drop ends in.
+final class SWFThumbnailTests: SamiUITestCase {
+
+    /// A button of the "what would you like to do" dialog. On the Mac that is
+    /// a sheet on the window, and the same buttons also exist in the Touch
+    /// Bar, which cannot be clicked: ask the sheet, not the app.
+    private func choice(_ label: String) -> XCUIElement {
+        #if os(macOS)
+        app.sheets.buttons[label].firstMatch
+        #else
+        button(label)
+        #endif
+    }
+
+    @MainActor
+    func testASingleDroppedMovieAsksWhatToDoWithIt() {
+        launch(arguments: ["-UITestDropSWF", "1"])
+        wait(choice("Make a Thumbnail"), timeout: 20)
+        XCTAssertTrue(choice("Play and Record in Flash Player").exists)
+        XCTAssertTrue(choice("Cancel").exists)
+
+        tap(choice("Cancel"))
+        waitForDisappearance(choice("Make a Thumbnail"))
+        XCTAssertFalse(text("Flash Thumbnails").exists, "cancelling opens nothing")
+    }
+
+    @MainActor
+    func testChoosingThumbnailOpensTheExporterWithThatMovie() {
+        launch(arguments: ["-UITestDropSWF", "1"])
+        tap(wait(choice("Make a Thumbnail"), timeout: 20))
+        wait(text("Flash Thumbnails"))
+        wait(element("swf.thumbnail.movie.Square.swf"), timeout: 20)
+        XCTAssertFalse(element("swf.thumbnail.movie.Wide.swf").exists)
+        XCTAssertTrue(element("swf.thumbnail.format").exists)
+        XCTAssertTrue(element("swf.thumbnail.make").isEnabled)
+    }
+
+    @MainActor
+    func testChoosingPlayOpensTheMovieInTheFlashPlayer() {
+        launch(arguments: ["-UITestDropSWF", "1"])
+        tap(wait(choice("Play and Record in Flash Player"), timeout: 20))
+        // Loaded, not empty: the recording controls only exist for a movie.
+        wait(element("swf.resolution"), timeout: 60)
+        XCTAssertFalse(text("Open a Flash Movie").exists)
+    }
+
+    @MainActor
+    func testSeveralDroppedMoviesGoStraightToTheBatch() {
+        launch(arguments: ["-UITestDropSWF", "2"])
+        wait(text("Flash Thumbnails"), timeout: 20)
+        wait(element("swf.thumbnail.movie.Square.swf"), timeout: 20)
+        wait(element("swf.thumbnail.movie.Wide.swf"))
+        XCTAssertFalse(choice("Make a Thumbnail").exists, "a batch is not asked about")
+    }
+
+    @MainActor
+    func testSkipPlainFramesOffersHowLongToLook() {
+        launch(arguments: ["-UITestDropSWF", "2"])
+        let toggle = wait(element("swf.thumbnail.skipPlain"), timeout: 20)
+        XCTAssertFalse(element("swf.thumbnail.search").exists, "off by default")
+        tap(toggle)
+        wait(element("swf.thumbnail.search"))
+    }
+
+    /// The whole path: a batch through real Ruffle into WebP files, named
+    /// after their movies.
+    @MainActor
+    func testAMovieBatchBecomesNamedWebPThumbnails() {
+        launch(arguments: ["-UITestDropSWF", "2"])
+        tap(wait(element("swf.thumbnail.make"), timeout: 20))
+        wait(text(containing: "Square.webp"), timeout: 180)
+        wait(text(containing: "Wide.webp"), timeout: 180)
+    }
+}

@@ -97,10 +97,12 @@ Reclaim gigabytes of storage with smart media optimization. Preview every change
 ## whats_new
 • New: Sami now waits until a backup is confirmed stored before it queues an original for deletion. It can confirm iCloud Drive and Enter Space backups; for other Files-app locations it stops and leaves your original alone unless you choose to trust that location in the task editor.
 • Restoring from a backup now downloads files that are only stored in the cloud first.
+• New: Flash movies (.swf) can be turned into still thumbnails, and plain frames such as a black fade are skipped when picking video cover art.
 
 ## whats_new_macos
 • New: Sami waits until an iCloud Drive backup has finished uploading before it queues an original for deletion.
 • Restoring from a backup now downloads files that are only stored in the cloud first.
+• New: Flash movies (.swf) can be turned into still thumbnails, and plain frames such as a black fade are skipped when picking video cover art.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

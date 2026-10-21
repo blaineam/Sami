@@ -99,10 +99,12 @@ Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Dire
 ## whats_new
 • Neu: Sami wartet jetzt, bis ein Backup nachweislich gespeichert ist, bevor es ein Original zum Löschen vormerkt. Sami kann Backups in iCloud Drive und Enter Space bestätigen; bei anderen Orten der Dateien-App hält es an und lässt Ihr Original unangetastet, außer Sie vertrauen diesem Ort im Aufgaben-Editor.
 • Beim Wiederherstellen aus einem Backup werden Dateien, die nur in der Cloud liegen, jetzt zuerst geladen.
+• Neu: Aus Flash-Filmen (.swf) lassen sich Standbild-Vorschaubilder erstellen, und einfarbige Bilder wie eine Schwarzblende werden bei der Auswahl von Video-Covern übersprungen.
 
 ## whats_new_macos
 • Neu: Sami wartet, bis ein iCloud-Drive-Backup vollständig hochgeladen ist, bevor es ein Original zum Löschen vormerkt.
 • Beim Wiederherstellen aus einem Backup werden Dateien, die nur in der Cloud liegen, jetzt zuerst geladen.
+• Neu: Aus Flash-Filmen (.swf) lassen sich Standbild-Vorschaubilder erstellen, und einfarbige Bilder wie eine Schwarzblende werden bei der Auswahl von Video-Covern übersprungen.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

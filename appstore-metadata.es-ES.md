@@ -99,10 +99,12 @@ Recupera gigas de almacenamiento con optimización inteligente. Compara cada cam
 ## whats_new
 • Nuevo: Sami ahora espera a que una copia de seguridad esté confirmada como guardada antes de poner un original en cola para borrarlo. Puede confirmar copias en iCloud Drive y Enter Space; en otras ubicaciones de la app Archivos se detiene y deja intacto tu original, salvo que confíes en esa ubicación en el editor de tareas.
 • Al restaurar desde una copia de seguridad, los archivos que solo están en la nube se descargan primero.
+• Nuevo: las películas Flash (.swf) pueden convertirse en miniaturas fijas, y al elegir la carátula de un vídeo se omiten los fotogramas lisos, como un fundido a negro.
 
 ## whats_new_macos
 • Nuevo: Sami espera a que una copia en iCloud Drive termine de subirse antes de poner un original en cola para borrarlo.
 • Al restaurar desde una copia de seguridad, los archivos que solo están en la nube se descargan primero.
+• Nuevo: las películas Flash (.swf) pueden convertirse en miniaturas fijas, y al elegir la carátula de un vídeo se omiten los fotogramas lisos, como un fundido a negro.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

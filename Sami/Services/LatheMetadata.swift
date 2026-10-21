@@ -6,6 +6,7 @@ import Lathe
 import LatheLookup
 import LatheMeta
 import LatheCore
+import LatheImage
 
 /// Reading, looking up, and writing the tags a media file carries.
 ///
@@ -163,12 +164,25 @@ enum LatheMetadata {
         await withAccess(to: url) { try? MetadataStore.detect(at: url) }
     }
 
-    /// A single frame from the middle of a video, as JPEG bytes.
+    /// Where to look for a cover, as fractions of the video's length, in the
+    /// order they are tried: the middle first, then alternately either side.
+    ///
+    /// The ends are left out. The first and last stretch of a film are
+    /// black, a logo, or credits.
+    nonisolated static let coverFramePositions: [Double] = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]
+
+    /// The smallest share of a frame that must differ from its main colour
+    /// for it to count as a picture of something and not a fade or a card.
+    nonisolated static let coverFrameDetail = 0.05
+
+    /// A frame from a video, as JPEG bytes, chosen to be worth looking at.
     ///
     /// For a file with no poster anywhere — home video, a recording, anything
     /// a lookup will never find — the file itself is the only source of a
-    /// picture there is.
-    @concurrent nonisolated static func middleFrame(of url: URL) async throws -> Data {
+    /// picture there is. The middle is tried first; if that frame is mostly
+    /// one colour (a fade to black, a title card) the search moves outward
+    /// until one is not, and if none is, the most detailed one seen is used.
+    @concurrent nonisolated static func coverFrame(of url: URL) async throws -> Data {
         try await withAccess(to: url) {
             let staging = FileManager.default.temporaryDirectory
                 .appendingPathComponent("sami-frame-\(UUID().uuidString)", isDirectory: true)
@@ -180,15 +194,17 @@ enum LatheMetadata {
             let extractor = FrameExtractor()
             let frames = try await extractor.frames(
                 from: url, into: staging,
-                selection: .atSeconds([max(duration / 2, 0)]),
+                selection: .atSeconds(coverFramePositions.map { max(duration * $0, 0) }),
                 format: .jpeg, basename: "cover",
                 // Capped: artwork embedded at full frame size makes the file
                 // meaningfully larger for a picture shown an inch tall.
                 maxWidth: 1000)
-            guard let first = frames.first else {
+            // The extractor may return fewer frames than asked for; they keep
+            // the order of the timestamps, which is the order of preference.
+            guard let index = FrameDetail.bestIndex(of: frames, minimum: coverFrameDetail) else {
                 throw Failure.noFrame
             }
-            return try Data(contentsOf: first)
+            return try Data(contentsOf: frames[index])
         }
     }
 

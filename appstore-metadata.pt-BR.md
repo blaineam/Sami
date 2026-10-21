@@ -99,10 +99,12 @@ Recupere gigabytes com otimização inteligente de mídia. Veja cada mudança la
 ## whats_new
 • Novo: o Sami agora espera até que um backup esteja confirmado como salvo antes de colocar um original na fila de exclusão. Ele consegue confirmar backups no iCloud Drive e no Enter Space; em outros locais do app Arquivos, ele para e deixa seu original intacto, a menos que você escolha confiar nesse local no editor de tarefas.
 • Ao restaurar de um backup, os arquivos que estão apenas na nuvem são baixados primeiro.
+• Novo: filmes Flash (.swf) podem virar miniaturas estáticas, e quadros lisos, como um fade para preto, são ignorados ao escolher a capa de um vídeo.
 
 ## whats_new_macos
 • Novo: o Sami espera até que um backup no iCloud Drive termine de ser enviado antes de colocar um original na fila de exclusão.
 • Ao restaurar de um backup, os arquivos que estão apenas na nuvem são baixados primeiro.
+• Novo: filmes Flash (.swf) podem virar miniaturas estáticas, e quadros lisos, como um fade para preto, são ignorados ao escolher a capa de um vídeo.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

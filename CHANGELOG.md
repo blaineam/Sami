@@ -11,6 +11,20 @@
   unless you choose to trust that location in the task editor. A failed or timed-out
   upload removes the unconfirmed copy and queues nothing.
 - **Restoring from a backup downloads cloud-only files first.**
+- **Flash thumbnails.** Drop one or many `.swf` files on the main window (or on the Flash
+  Player) and Sami offers to cut a still thumbnail from each with Ruffle, as WebP, AVIF,
+  JPEG, PNG or HEIC. Pick how far into each movie to look (a blank first frame is skipped
+  automatically), the size, and whether to keep transparency. A movie that can't be played
+  is reported on its own without stopping the rest. The exporter is Lathe's new
+  `SWFThumbnailer`. Needs Lathe 1.3.0.
+- **Skip plain frames.** Both Flash thumbnails and video cover art can now skip frames that are
+  mostly one color (a black fade, a title card, an empty stage). Flash thumbnails keep looking
+  for up to 5, 10 or 30 seconds past the chosen point. Video covers try the middle first, then
+  move outward.
+- **Automatic cover art for videos with no match.** Auto-tagging a video that TMDb can't match
+  (or matches without a poster) now uses the best frame from the video itself.
+- **Drop one Flash movie, get a choice.** A single dropped `.swf` asks whether to play and
+  record it in the Flash Player or make a thumbnail.
 - **Sami Delete Helper (Mac, optional).** A separate, notarized helper app that confirms
   macOS's "Allow Sami to delete…" prompt when you delete originals from the Deletion
   Queue, so a batch no longer waits for a click. It answers only the prompt for a deletion

@@ -99,10 +99,12 @@ Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des m�
 ## whats_new
 • Nouveau : Sami attend désormais que la sauvegarde soit confirmée comme enregistrée avant de mettre un original en file de suppression. Il peut confirmer les sauvegardes sur iCloud Drive et Enter Space ; pour les autres emplacements de l’app Fichiers, il s’arrête et laisse votre original intact, sauf si vous faites confiance à cet emplacement dans l’éditeur de tâches.
 • Lors d’une restauration depuis une sauvegarde, les fichiers stockés uniquement dans le cloud sont d’abord téléchargés.
+• Nouveau : les animations Flash (.swf) peuvent devenir des vignettes fixes, et les images unies, comme un fondu au noir, sont ignorées lors du choix de la pochette d’une vidéo.
 
 ## whats_new_macos
 • Nouveau : Sami attend qu’une sauvegarde iCloud Drive soit entièrement envoyée avant de mettre un original en file de suppression.
 • Lors d’une restauration depuis une sauvegarde, les fichiers stockés uniquement dans le cloud sont d’abord téléchargés.
+• Nouveau : les animations Flash (.swf) peuvent devenir des vignettes fixes, et les images unies, comme un fondu au noir, sont ignorées lors du choix de la pochette d’une vidéo.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
