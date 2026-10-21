@@ -327,11 +327,14 @@ final class SWFThumbnailTests: SamiUITestCase {
         launch(arguments: ["-UITestDropSWF", "1"])
         wait(choice("Make a Thumbnail"), timeout: 20)
         XCTAssertTrue(choice("Play and Record in Flash Player").exists)
+        #if os(macOS)
+        // A Mac sheet has a Cancel button. An iPad popover has none (a tap
+        // outside dismisses it), so only the Mac can be asked to cancel.
         XCTAssertTrue(choice("Cancel").exists)
-
         tap(choice("Cancel"))
         waitForDisappearance(choice("Make a Thumbnail"))
         XCTAssertFalse(text("Flash Thumbnails").exists, "cancelling opens nothing")
+        #endif
     }
 
     @MainActor
@@ -368,7 +371,17 @@ final class SWFThumbnailTests: SamiUITestCase {
         launch(arguments: ["-UITestDropSWF", "2"])
         let toggle = wait(element("swf.thumbnail.skipPlain"), timeout: 20)
         XCTAssertFalse(element("swf.thumbnail.search").exists, "off by default")
-        tap(toggle)
+        #if os(macOS)
+        (toggle.checkBoxes.firstMatch.exists ? toggle.checkBoxes.firstMatch : toggle).click()
+        #else
+        // The switch sits at the right-hand end of its row; the row's middle
+        // is the label.
+        if toggle.switches.firstMatch.exists {
+            toggle.switches.firstMatch.tap()
+        } else {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        }
+        #endif
         wait(element("swf.thumbnail.search"))
     }
 
