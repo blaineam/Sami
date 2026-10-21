@@ -103,6 +103,7 @@ struct SWFThumbnailView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(movie.name).lineLimit(1)
+                                .accessibilityIdentifier("swf.thumbnail.movie.\(movie.name)")
                             if let header = movie.header {
                                 Text(SWFConversion.headerSummary(header))
                                     .font(.caption).foregroundStyle(.secondary)
@@ -146,6 +147,7 @@ struct SWFThumbnailView: View {
                 }
 
                 Toggle("Skip plain frames", isOn: $studio.thumbnailSettings.skipPlainFrames)
+                    .accessibilityIdentifier("swf.thumbnail.skipPlain")
                     .help("Keeps looking past that point until a frame isn't mostly one color.")
                 if studio.thumbnailSettings.skipPlainFrames {
                     Picker("Look for up to", selection: $studio.thumbnailSettings.searchSeconds) {
@@ -153,6 +155,7 @@ struct SWFThumbnailView: View {
                         Text("10 seconds").tag(10.0)
                         Text("30 seconds").tag(30.0)
                     }
+                    .accessibilityIdentifier("swf.thumbnail.search")
                 }
 
                 if studio.thumbnailSettings.format.isLossyByDefault {

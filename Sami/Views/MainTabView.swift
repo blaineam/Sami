@@ -141,6 +141,16 @@ struct MainTabView: View {
             SWFPlayerView().environment(appState)
         }
         #endif
+        #if DEBUG
+        .task {
+            // A UI test cannot drag a file from the Finder; this delivers
+            // fixture movies to the same routing a real drop ends in.
+            if SamiUITestMode.isActive, let count = SamiUITestMode.dropSWFCount {
+                try? await Task.sleep(for: .seconds(1))
+                appState.receiveDroppedFlashMovies(Array(SamiUITestMode.Fixtures.swfMovies.prefix(count)))
+            }
+        }
+        #endif
         .onOpenURL { url in
             // Custom-scheme URLs only. Opened *files* arrive at the app
             // delegate instead, which is why the hand-off registers there.
@@ -321,14 +331,9 @@ struct MainTabView: View {
         group.notify(queue: .main) {
             let movies = fileURLs.filter(SWFConversion.isMovie)
             if !movies.isEmpty {
-                appState.droppedFlashMovies = movies
-                if movies.count == 1 {
-                    // One movie is either something to play or something to
-                    // picture; only the person knows which.
-                    appState.flashChoice = movies[0]
-                } else {
-                    appState.showingFlashThumbnails = true
-                }
+                // One movie is either something to play or something to
+                // picture; only the person knows which.
+                appState.receiveDroppedFlashMovies(movies)
                 fileURLs.removeAll(where: SWFConversion.isMovie)
             }
             guard !fileURLs.isEmpty else { return }

@@ -39,6 +39,18 @@ final class AppState {
     /// A movie the Flash Player should open as soon as it appears.
     var flashPlayerMovie: URL?
     var showingFlashPlayer = false
+
+    /// Where Flash movies dropped on the main window go: one asks whether to
+    /// play it or picture it, several go straight to the thumbnail batch.
+    func receiveDroppedFlashMovies(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        droppedFlashMovies = urls
+        if urls.count == 1 {
+            flashChoice = urls[0]
+        } else {
+            showingFlashThumbnails = true
+        }
+    }
     /// Set when what arrived was a *folder* of images: the quick task opens on
     /// Combine rather than Optimize, since a folder of frames is far more
     /// often a sequence than a batch.

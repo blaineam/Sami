@@ -56,6 +56,9 @@ nonisolated enum SamiUITestMode {
     /// A screen to open once the task list is up.
     static var openRoute: String? { value(after: "-UITestOpen") }
 
+    /// How many fixture Flash movies to deliver as if dropped on the main window.
+    static var dropSWFCount: Int? { value(after: "-UITestDropSWF").flatMap(Int.init) }
+
     static var showsWelcome: Bool { ProcessInfo.processInfo.arguments.contains("-UITestShowWelcome") }
     static var showsMenuBar: Bool { ProcessInfo.processInfo.arguments.contains("-UITestMenuBar") }
 
@@ -170,6 +173,7 @@ extension SamiUITestMode {
             try jpeg(width: 400, height: 300, seed: 6).write(to: media.appendingPathComponent("Sunset.jpg"))
             try png(width: 200, height: 200, seed: 7).write(to: media.appendingPathComponent("Icon.png"))
             try SWFFixtures.movingSquare().write(to: media.appendingPathComponent("Square.swf"))
+            try SWFFixtures.movingSquare(width: 200, height: 100).write(to: media.appendingPathComponent("Wide.swf"))
 
             try writeBackup()
         }
@@ -204,6 +208,7 @@ extension SamiUITestMode {
         }
 
         static var swfMovie: URL { media.appendingPathComponent("Square.swf") }
+        static var swfMovies: [URL] { ["Square.swf", "Wide.swf"].map { media.appendingPathComponent($0) } }
 
         // MARK: Backup layout
 
