@@ -199,6 +199,7 @@ struct TagInspector: View {
                                 isChosen: item.selectedCandidate?.id == match.id)
                         }
                         .buttonStyle(.plain)
+                        .task(id: match.id) { await item.loadThumbnail(for: match) }
                     }
                 }
             }

@@ -361,15 +361,26 @@ final class TagItem: Identifiable {
     }
 
     private func loadThumbnails() async {
-        // Serially rather than in a group: ten posters is ten requests against
+        // Serially rather than in a group: every poster is a request against
         // the user's own rate limit, and they are decoration for a list that
-        // is already on screen.
-        for match in candidates.prefix(10) where thumbnails[match.id] == nil {
-            if let data = await LatheMetadata.thumbnail(for: match) {
-                thumbnails[match.id] = data
-            }
+        // is already on screen. All of them, though — the list used to stop
+        // at ten and the rest sat blank until chosen.
+        for match in candidates where thumbnails[match.id] == nil {
+            await loadThumbnail(for: match)
         }
     }
+
+    /// Fetches one candidate's poster, once. Rows ask for theirs as they
+    /// appear, so a long list fills in whichever order it is read.
+    func loadThumbnail(for match: MetadataMatch) async {
+        guard thumbnails[match.id] == nil, !thumbnailsInFlight.contains(match.id) else { return }
+        thumbnailsInFlight.insert(match.id)
+        defer { thumbnailsInFlight.remove(match.id) }
+        if let data = await LatheMetadata.thumbnail(for: match) {
+            thumbnails[match.id] = data
+        }
+    }
+    @ObservationIgnored private var thumbnailsInFlight: Set<String> = []
 
     /// Fills the form from a candidate. Writes nothing.
     func choose(_ match: MetadataMatch) async {

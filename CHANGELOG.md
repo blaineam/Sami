@@ -37,6 +37,8 @@
   second try. Other failures are reported at once, as before.
 
 ### Fixed
+- **Every TMDb candidate shows its poster,** loaded as its row appears; the list used to
+  stop at ten.
 - **A tag change no longer rewrites the film.** Tags on an MP4, M4V, MOV or M4A are now
   written into the file where it is: Lathe rewrites the `moov` atom alone, crash-safe at
   every step, and the picture and sound never move. A title or cover change on a film on
