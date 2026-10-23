@@ -8,9 +8,10 @@
   originals, thumbnail, manifest — is confirmed stored, Sami asks the system to drop the
   local copies and leave placeholders. Best effort: iCloud Drive everywhere, and on a Mac
   any File Provider location; on iOS a third-party provider's files stay as they are.
-- **Edit Tags takes folders.** Choose a folder in the open panel, or drop one, and Sami
-  lists the videos, songs, images and PDFs inside it at any depth, in name order, skipping
-  hidden files and anything it can't tag. Selecting hundreds of films one by one asked the
+- **Edit Tags takes folders (Mac).** Choose a folder in the open panel, or drop one, and
+  Sami lists the videos, songs, images and PDFs inside it at any depth, in name order,
+  skipping hidden files and anything it can't tag. The Mac's Add Files panel is now
+  AppKit's own, which is what lets it offer folders; on iOS the picker is files only. Selecting hundreds of films one by one asked the
   system for a separate access grant per file, and on a mounted remote volume one of those
   timing out failed the whole selection before a single file reached the editor; a folder
   is one grant and one listing.

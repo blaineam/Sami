@@ -30552,6 +30552,58 @@
         }
       }
     },
+    "Choose files, or a folder to tag everything inside it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle Dateien oder einen Ordner, um alles darin zu taggen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige archivos, o una carpeta para etiquetar todo lo que contiene."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez des fichiers, ou un dossier pour taguer tout son contenu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli dei file, o una cartella per taggare tutto il suo contenuto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを選ぶか、中身をすべてタグ付けするフォルダを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 선택하거나, 안의 모든 항목에 태그를 지정할 폴더를 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha arquivos, ou uma pasta para marcar tudo dentro dela."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件，或选择一个文件夹为其中的所有内容添加标签。"
+          }
+        }
+      }
+    },
     "Choose Downloads Folder": {
       "localizations": {
         "de": {

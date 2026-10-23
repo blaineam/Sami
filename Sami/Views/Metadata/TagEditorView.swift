@@ -59,14 +59,6 @@ struct TagEditorView: View {
         .toolbar { toolbarContent }
         .navigationTitle("Tag Editor")
         .fileImporter(
-            isPresented: $isImportingFiles,
-            allowedContentTypes: Self.taggableTypes + [.folder],
-            allowsMultipleSelection: true
-        ) { result in
-            guard case .success(let urls) = result else { return }
-            Task { await batch.add(urls) }
-        }
-        .fileImporter(
             isPresented: $isImportingTagSource,
             allowedContentTypes: Self.taggableTypes
         ) { result in
@@ -83,7 +75,7 @@ struct TagEditorView: View {
             .navigationTitle("Tag Editor")
             .fileImporter(
                 isPresented: $isImportingFiles,
-                allowedContentTypes: Self.taggableTypes + [.folder],
+                allowedContentTypes: Self.taggableTypes,
                 allowsMultipleSelection: true
             ) { result in
                 guard case .success(let urls) = result else { return }
@@ -118,6 +110,30 @@ struct TagEditorView: View {
         #endif
     }
 
+    /// Asks for files to tag — or, on a Mac, a folder to tag everything in.
+    ///
+    /// An open panel of AppKit's own rather than `fileImporter`: with
+    /// `.folder` among its types the SwiftUI importer did not present at all
+    /// on macOS, and the panel is where the folder choice belongs anyway.
+    /// The panel's URLs come with their access already granted, and
+    /// `TagBatch` keeps a folder's grant for as long as it holds the files.
+    private func presentAddFiles() {
+        #if os(macOS)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = Self.taggableTypes
+        panel.message = String(localized: "Choose files, or a folder to tag everything inside it.")
+        panel.prompt = String(localized: "Add")
+        guard panel.runModal() == .OK else { return }
+        let urls = panel.urls
+        Task { await batch.add(urls) }
+        #else
+        isImportingFiles = true
+        #endif
+    }
+
     /// App Store screenshots: the editor with files in it, from the media the
     /// capture leaves in the container before launching. A UI-test launch
     /// gets its own fixture clip and song.
@@ -140,7 +156,7 @@ struct TagEditorView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup {
             Button {
-                isImportingFiles = true
+                presentAddFiles()
             } label: {
                 Label("Add Files", systemImage: "plus")
             }
@@ -318,7 +334,7 @@ struct TagEditorView: View {
         } description: {
             Text("Add videos, songs, images or PDFs — or drop a folder's worth here. Files that look like episodes are grouped by series automatically.")
         } actions: {
-            Button("Add Files…") { isImportingFiles = true }
+            Button("Add Files…") { presentAddFiles() }
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
