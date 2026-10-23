@@ -438,6 +438,8 @@ struct TagEditorView: View {
         }
         let name = item.displayName
         switch stage {
+        case .fetching(let fraction):
+            return String(localized: "Fetching \(name) — \(Int(fraction * 100))%")
         case .rewriting(let fraction):
             return String(localized: "Rewriting \(name) — \(Int(fraction * 100))%")
         case .copyingBack(let fraction):

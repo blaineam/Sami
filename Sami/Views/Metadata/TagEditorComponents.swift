@@ -515,6 +515,7 @@ struct WriteOptionsSheet: View {
     @State private var overwriteOriginals = true
     @State private var destination: URL?
     @State private var convert = false
+    @State private var renameToTitle = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -570,6 +571,14 @@ struct WriteOptionsSheet: View {
                 }
             }
 
+            Divider()
+
+            Toggle("Rename files to their titles", isOn: $renameToTitle)
+            Text("After a successful write, a film becomes “Title.ext” and an episode “Series - S01E02 - Title.ext”. A file whose name already matches, or whose new name is taken, is left as it is.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -578,7 +587,11 @@ struct WriteOptionsSheet: View {
                         ? .inPlace
                         : .folder(destination ?? FileManager.default.temporaryDirectory)
                     dismiss()
-                    Task { await batch.write(to: target, convert: convert, settings: settings) }
+                    Task {
+                        await batch.write(
+                            to: target, convert: convert, settings: settings,
+                            renameToTitle: renameToTitle)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!overwriteOriginals && destination == nil)

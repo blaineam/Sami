@@ -325,6 +325,44 @@ struct TagBatchTests {
         #expect(!batch.cancelRequested)
     }
 
+    @Test("files are renamed to their titles only when asked, and never over another file")
+    func renameToTitle() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let film = try makeFile(named: "some.release.name.jpg", in: directory)
+        let episode = try makeFile(named: "Some.Show.S02E04.jpg", in: directory)
+        let clash = try makeFile(named: "clash.jpg", in: directory)
+        try makeFile(named: "Taken.jpg", in: directory)
+
+        let batch = TagBatch()
+        await batch.add([film, episode, clash])
+        let items = batch.groups.flatMap(\.items)
+        let filmItem = try #require(items.first { $0.displayName == "some.release.name.jpg" })
+        let episodeItem = try #require(items.first { $0.displayName == "Some.Show.S02E04.jpg" })
+        let clashItem = try #require(items.first { $0.displayName == "clash.jpg" })
+        filmItem.title = "A Film: Part 2/3"
+        episodeItem.title = "The One Where"
+        clashItem.title = "Taken"
+
+        // Not asked: names stay.
+        await batch.write(to: .inPlace, convert: false, settings: OptimizationSettings())
+        #expect(filmItem.displayName == "some.release.name.jpg")
+
+        // Asked: renamed, sanitised, episodes keep their numbering, clashes are left.
+        filmItem.title = "A Film: Part 2/3 "
+        await batch.write(to: .inPlace, convert: false, settings: OptimizationSettings(), renameToTitle: true)
+        #expect(filmItem.displayName == "A Film- Part 2-3.jpg", Comment(rawValue: filmItem.displayName))
+        #expect(episodeItem.displayName == "Some Show - S02E04 - The One Where.jpg", Comment(rawValue: episodeItem.displayName))
+        #expect(clashItem.displayName == "clash.jpg", "an existing file is never overwritten")
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("A Film- Part 2-3.jpg").path))
+        #expect(!FileManager.default.fileExists(atPath: film.path))
+        #expect(batch.report.contains { $0.contains("Taken") && $0.contains("already exists") }, "\(batch.report)")
+
+        // The preferred name is nil when it already matches, case aside.
+        #expect(filmItem.preferredFileName(for: directory.appendingPathComponent("a film- part 2-3.jpg")) == nil)
+        #expect(TagItem.fileNameSafe("..hidden?*") == "hidden")
+    }
+
     @Test("writing in place changes the file itself")
     func writingInPlaceEditsTheOriginal() async throws {
         let directory = try makeDirectory()

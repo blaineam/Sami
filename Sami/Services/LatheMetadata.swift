@@ -1,4 +1,5 @@
 import Foundation
+import os
 // The umbrella re-exports every media-processing module. `LatheLookup` and
 // `LatheMeta` are named as well because this file refers to their types by
 // name in signatures, and member-import visibility needs the defining module.
@@ -382,6 +383,8 @@ enum LatheMetadata {
     /// volume, minutes for a film — and without this the batch counter sat
     /// on "0 of 1" for the whole of it and read as a hang.
     nonisolated enum WriteProgress: Sendable, Equatable {
+        /// A file on another volume is being copied to local disk first.
+        case fetching(fraction: Double)
         /// The container is being rewritten into the staging folder;
         /// `fraction` is bytes staged over the original's size.
         case rewriting(fraction: Double)
@@ -390,10 +393,27 @@ enum LatheMetadata {
 
         var fraction: Double {
             switch self {
-            case .rewriting(let f): return f * 0.5
-            case .copyingBack(let f): return 0.5 + f * 0.5
+            case .fetching(let f): return f * 0.3
+            case .rewriting(let f): return 0.3 + f * 0.4
+            case .copyingBack(let f): return 0.7 + f * 0.3
             }
         }
+    }
+
+    /// Whether `url` sits on a different volume from the staging folder.
+    ///
+    /// A film on a mounted remote volume is rewritten far faster from a
+    /// local copy: AVFoundation's passthrough export reads its source in
+    /// small jumps, which over a mount is a round trip each — measured at
+    /// 12 MB/s on a volume that streams at 129 MB/s — while one sequential
+    /// copy runs at the volume's full speed and the rewrite then runs at
+    /// disk speed. The copy back is paid either way.
+    nonisolated static func isOnAnotherVolume(_ url: URL) -> Bool {
+        let here = FileManager.default.temporaryDirectory
+        guard let a = try? url.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier,
+              let b = try? here.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier
+        else { return false }
+        return !a.isEqual(b)
     }
 
     @concurrent nonisolated static func write(
@@ -421,26 +441,41 @@ enum LatheMetadata {
             // The name is kept: MetadataWriter picks its container from the
             // extension, and a staging file called `tmp` would be written as
             // the wrong kind of file or refused outright.
-            let working = staging.appendingPathComponent(url.lastPathComponent)
-            // The writer reports nothing while it runs, so its output file
-            // is watched instead: a passthrough rewrite grows at the pace
-            // the original is read, so staged bytes over source bytes is a
-            // fair fraction.
             let sourceSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Double.init) ?? 0
+
+            // The source the writer reads: the file itself, or a local copy
+            // of it when it lives on another volume. See `isOnAnotherVolume`.
+            var source = url
+            if isOnAnotherVolume(url) {
+                let fetched = staging.appendingPathComponent("source", isDirectory: true)
+                try FileManager.default.createDirectory(at: fetched, withIntermediateDirectories: true)
+                source = fetched.appendingPathComponent(url.lastPathComponent)
+                try copy(url, to: source) { stage in
+                    if case .copyingBack(let f) = stage { progress?(.fetching(fraction: f)) }
+                }
+            }
+
+            let output = staging.appendingPathComponent("output", isDirectory: true)
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            let working = output.appendingPathComponent(url.lastPathComponent)
+            // The writer reports nothing while it runs and builds its result
+            // under a temporary name it renames at the end, so the output
+            // folder as a whole is watched: a passthrough rewrite grows at
+            // the pace the source is read, so bytes there over the source's
+            // size is a fair fraction.
             let watcher: Task<Void, Never>? = progress.map { report in
                 Task.detached {
                     report(.rewriting(fraction: 0))
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .milliseconds(500))
-                        guard sourceSize > 0,
-                              let size = try? working.resourceValues(forKeys: [.fileSizeKey]).fileSize
-                        else { continue }
-                        report(.rewriting(fraction: min(Double(size) / sourceSize, 0.99)))
+                        guard sourceSize > 0 else { continue }
+                        let staged = bytes(in: output)
+                        report(.rewriting(fraction: min(staged / sourceSize, 0.99)))
                     }
                 }
             }
             do {
-                _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
+                _ = try await MetadataWriter().write(metadata, to: source, writingTo: working)
             } catch {
                 watcher?.cancel()
                 throw error
@@ -480,17 +515,40 @@ enum LatheMetadata {
     /// not atomic, so a crash partway through leaves a truncated file. It is
     /// still better than refusing to save at all, and it is the only thing
     /// available when someone has picked one file out of a folder.
+    private nonisolated static let log = Logger(subsystem: "com.blainemiller.Sami", category: "TagWrite")
+
+    /// Every error in the chain, for the log: the description alone says
+    /// "couldn't be saved in the folder" for a dozen different causes.
+    nonisolated static func describe(_ error: Error) -> String {
+        var parts: [String] = []
+        var current: Error? = error
+        while let e = current {
+            let ns = e as NSError
+            parts.append("\(ns.domain)#\(ns.code) \(ns.localizedDescription)")
+            current = ns.userInfo[NSUnderlyingErrorKey] as? Error
+        }
+        return parts.joined(separator: " <- ")
+    }
+
     private nonisolated static func install(
         _ working: URL, over url: URL,
         progress: (@Sendable (WriteProgress) -> Void)? = nil
     ) throws {
         do {
             _ = try FileManager.default.replaceItemAt(url, withItemAt: working)
+            log.notice("installed \(url.lastPathComponent, privacy: .public) by replaceItemAt")
             progress?(.copyingBack(fraction: 1))
             return
         } catch {
+            log.notice("replaceItemAt failed for \(url.lastPathComponent, privacy: .public): \(describe(error), privacy: .public)")
             if isCrossDevice(error) {
-                try installBesideAndRename(working, over: url, progress: progress)
+                do {
+                    try installBesideAndRename(working, over: url, progress: progress)
+                    log.notice("installed \(url.lastPathComponent, privacy: .public) by copy beside and rename")
+                } catch {
+                    log.error("copy beside and rename failed for \(url.lastPathComponent, privacy: .public): \(describe(error), privacy: .public)")
+                    throw error
+                }
                 return
             }
             guard isPermissionDenied(error) else { throw error }
@@ -529,6 +587,15 @@ enum LatheMetadata {
         }
     }
 
+    /// The size of every file directly inside `folder`.
+    private nonisolated static func bytes(in folder: URL) -> Double {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.reduce(0) { sum, name in
+            sum + Double((try? folder.appendingPathComponent(name)
+                .resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
     /// A copy in chunks, so there is something to report; `copyItem` says
     /// nothing until it is done, which for gigabytes over a mounted volume
     /// is minutes of silence.
@@ -538,8 +605,10 @@ enum LatheMetadata {
     ) throws {
         let total = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Double.init) ?? 0
         guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
+            log.error("createFile refused at \(destination.path, privacy: .public) errno=\(errno)")
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
         }
+        log.notice("copying \(Int64(total)) bytes to \(destination.lastPathComponent, privacy: .public)")
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         let output = try FileHandle(forWritingTo: destination)

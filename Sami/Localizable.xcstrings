@@ -32216,6 +32216,318 @@
         }
       }
     },
+    "Fetching %@ — %lld%%": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wird geholt – %lld %%"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obteniendo %@: %lld %%"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupération de %@ – %lld %%"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupero di %@ – %lld %%"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を取得中 — %lld%%"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 가져오는 중 — %lld%%"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtendo %@ — %lld%%"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在获取 %@ — %lld%%"
+          }
+        }
+      }
+    },
+    "%@ was not renamed: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wurde nicht umbenannt: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no se renombró: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n'a pas été renommé : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non è stato rinominato: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ は名前を変更しませんでした: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 이름을 바꾸지 않았습니다: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ não foi renomeado: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未重命名 %@：%@"
+          }
+        }
+      }
+    },
+    "Renamed “%@” to “%@”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ in „%@“ umbenannt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” renombrado como “%@”."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » renommé en « %@ »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” rinominato in “%@”."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を「%@」に名前変更しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”의 이름을 “%@”(으)로 바꿨습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” renomeado para “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将“%@”重命名为“%@”。"
+          }
+        }
+      }
+    },
+    "%@ was not renamed: a file called “%@” already exists.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wurde nicht umbenannt: Eine Datei namens „%@“ existiert bereits."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no se renombró: ya existe un archivo llamado “%@”."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n'a pas été renommé : un fichier nommé « %@ » existe déjà."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non è stato rinominato: esiste già un file chiamato “%@”."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ は名前を変更しませんでした。「%@」というファイルがすでに存在します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 이름을 바꾸지 않았습니다. “%@”이라는 파일이 이미 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ não foi renomeado: já existe um arquivo chamado “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未重命名 %@：已存在名为“%@”的文件。"
+          }
+        }
+      }
+    },
+    "After a successful write, a film becomes “Title.ext” and an episode “Series - S01E02 - Title.ext”. A file whose name already matches, or whose new name is taken, is left as it is.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach erfolgreichem Schreiben heißt ein Film „Titel.ext“ und eine Episode „Serie - S01E02 - Titel.ext“. Eine Datei, deren Name schon passt oder deren neuer Name vergeben ist, bleibt unverändert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tras una escritura correcta, una película pasa a llamarse “Título.ext” y un episodio “Serie - S01E02 - Título.ext”. Un archivo cuyo nombre ya coincide, o cuyo nuevo nombre está ocupado, se deja como está."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Après une écriture réussie, un film devient « Titre.ext » et un épisode « Série - S01E02 - Titre.ext ». Un fichier dont le nom correspond déjà, ou dont le nouveau nom est pris, est laissé tel quel."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopo una scrittura riuscita, un film diventa “Titolo.ext” e un episodio “Serie - S01E02 - Titolo.ext”. Un file il cui nome corrisponde già, o il cui nuovo nome è occupato, resta com'è."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き込みに成功すると、映画は「タイトル.ext」、エピソードは「シリーズ - S01E02 - タイトル.ext」になります。名前がすでに一致しているファイルや、新しい名前が使われているファイルはそのままです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쓰기에 성공하면 영화는 “제목.ext”, 에피소드는 “시리즈 - S01E02 - 제목.ext”가 됩니다. 이름이 이미 일치하거나 새 이름이 사용 중인 파일은 그대로 둡니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Após uma gravação bem-sucedida, um filme passa a “Título.ext” e um episódio a “Série - S01E02 - Título.ext”. Um arquivo cujo nome já corresponde, ou cujo novo nome está em uso, é deixado como está."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写入成功后，电影变为“标题.ext”，剧集变为“剧集名 - S01E02 - 标题.ext”。名称已匹配或新名称已被占用的文件保持不变。"
+          }
+        }
+      }
+    },
+    "Rename files to their titles": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dateien nach ihren Titeln umbenennen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renombrar archivos según su título"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer les fichiers d'après leur titre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rinomina i file in base al titolo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイル名をタイトルに合わせる"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일 이름을 제목으로 바꾸기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear arquivos conforme o título"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按标题重命名文件"
+          }
+        }
+      }
+    },
     "Copying %@ back — %lld%%": {
       "localizations": {
         "de": {

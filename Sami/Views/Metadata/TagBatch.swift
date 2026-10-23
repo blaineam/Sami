@@ -354,7 +354,8 @@ final class TagBatch {
     func write(
         to destination: Destination,
         convert: Bool,
-        settings: OptimizationSettings
+        settings: OptimizationSettings,
+        renameToTitle: Bool = false
     ) async {
         isWorking = true
         problem = nil
@@ -371,6 +372,13 @@ final class TagBatch {
         let unchanged = candidates.count - working.count
         if unchanged > 0 {
             report.append(String(localized: "\(unchanged) files had no changes and were left alone."))
+        }
+        // Renaming is about the name, not the tags: a file whose tags are
+        // already right but whose name is not gets its name without a write.
+        if renameToTitle, !convert, case .inPlace = destination {
+            for item in candidates where !item.hasChanges {
+                if let url = item.url { renameIfAsked(item, at: url) }
+            }
         }
         total = working.count
         completed = 0
@@ -404,6 +412,8 @@ final class TagBatch {
                     await item.save()
                     if let problem = item.problem {
                         report.append("\(item.displayName): \(problem)")
+                    } else if renameToTitle {
+                        renameIfAsked(item, at: source)
                     }
                 } else {
                     // A copy, so the item's own save — which rewrites its
@@ -417,12 +427,35 @@ final class TagBatch {
                         })
                     item.markWritten(to: target)
                     report.append("\(item.displayName) → \(target.lastPathComponent)")
+                    if renameToTitle { renameIfAsked(item, at: target) }
                 }
             } catch {
                 item.reportFailure(error.localizedDescription)
                 report.append("\(item.displayName): \(error.localizedDescription)")
             }
             completed += 1
+        }
+    }
+
+    /// Gives the written file the name its title calls for, when it differs.
+    ///
+    /// Only after a successful write, and never over an existing file: a
+    /// second film with the same title keeps its own name and the report
+    /// says so. The rename stays inside the file's folder, which is what
+    /// the folder grant covers.
+    private func renameIfAsked(_ item: TagItem, at url: URL) {
+        guard let name = item.preferredFileName(for: url) else { return }
+        let target = url.deletingLastPathComponent().appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: target.path) {
+            report.append(String(localized: "\(url.lastPathComponent) was not renamed: a file called “\(name)” already exists."))
+            return
+        }
+        do {
+            try FileManager.default.moveItem(at: url, to: target)
+            item.noteRenamed(to: target)
+            report.append(String(localized: "Renamed “\(url.lastPathComponent)” to “\(name)”."))
+        } catch {
+            report.append(String(localized: "\(url.lastPathComponent) was not renamed: \(error.localizedDescription)"))
         }
     }
 

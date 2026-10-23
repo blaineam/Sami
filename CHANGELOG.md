@@ -21,6 +21,14 @@
   copy is taken from the form, so a file just edited into shape can be the baseline before
   it is written. Both are in the toolbar and in a card's context menu. Copy From File…
   stays for a source that is not in the list.
+- **Rename files to their titles.** An option in the Write Tags sheet, off by default: after
+  a successful write, a film is renamed “Title.ext” and an episode “Series - S01E02 -
+  Title.ext”, so a season still groups on the next load. Characters a file name can't hold
+  are replaced, a name that already matches is left alone, and a name another file already
+  has is never taken; the report says what was renamed and what was not.
+- **Write progress per file.** A tag write rewrites the whole file and copies it back, which
+  on a mounted volume is minutes for a film; the progress bar now shows “Rewriting X — 64%”
+  and “Copying X back — 30%” and the card shows a ring while saving.
 - **Tag reads retry after a timeout.** A file on a mounted remote volume can answer a
   read only once its bytes arrive, and the mount gives up on a read that waits too long
   while the download carries on behind it. The first read of a large film's header is

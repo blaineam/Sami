@@ -515,6 +515,64 @@ final class TagItem: Identifiable {
         saved = false
     }
 
+    // MARK: - Naming
+
+    /// The file name the edited tags call for, or nil when the file already
+    /// has it or there is no title to name it after.
+    ///
+    /// A film is named by its title. An episode keeps the series and the
+    /// numbering in front of the title, because the grid groups files by
+    /// what their names say and a bare episode title would lose its season
+    /// on the next load. Characters a file name cannot carry are replaced.
+    /// Compared case-insensitively, so a file that differs only in case is
+    /// left alone rather than renamed to itself.
+    func preferredFileName(for url: URL) -> String? {
+        let cleanTitle = Self.fileNameSafe(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !cleanTitle.isEmpty else { return nil }
+        var stem = cleanTitle
+        var series = Self.fileNameSafe(seriesName.trimmingCharacters(in: .whitespacesAndNewlines))
+        var seasonNumber = Int(season.trimmingCharacters(in: .whitespaces))
+        var episodeNumber = Int(episode.trimmingCharacters(in: .whitespaces))
+        // A store that cannot hold show fields (an image's, say) hands them
+        // back empty after a write; the file name still says which episode
+        // this is, so that is used for what the tags no longer carry.
+        if series.isEmpty || episodeNumber == nil,
+           let parsed, case .episode(let parsedSeason, let parsedEpisode) = parsed.kind {
+            if series.isEmpty { series = Self.fileNameSafe(Self.unquoted(parsed.title)) }
+            if episodeNumber == nil { episodeNumber = parsedEpisode }
+            if seasonNumber == nil { seasonNumber = parsedSeason }
+        }
+        if !series.isEmpty, let episodeNumber {
+            let marker = seasonNumber.map { String(format: "S%02dE%02d", $0, episodeNumber) }
+                ?? String(format: "E%02d", episodeNumber)
+            stem = "\(series) - \(marker) - \(cleanTitle)"
+        }
+        let ext = url.pathExtension
+        let name = ext.isEmpty ? stem : "\(stem).\(ext)"
+        return name.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame ? nil : name
+    }
+
+    /// `text` with the characters a file name cannot hold replaced, and
+    /// leading dots removed so the file does not become hidden.
+    static func fileNameSafe(_ text: String) -> String {
+        var cleaned = text.map { ch -> Character in
+            switch ch {
+            case "/", ":": return "-"
+            case "\\", "?", "*", "\"", "<", ">", "|": return " "
+            default: return ch
+            }
+        }.map(String.init).joined()
+        while cleaned.hasPrefix(".") { cleaned.removeFirst() }
+        cleaned = cleaned.replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespaces)
+        return String(cleaned.prefix(200))
+    }
+
+    /// The file this item stands for has moved.
+    func noteRenamed(to url: URL) {
+        if writtenTo == self.url || writtenTo == nil { self.url = url } else { writtenTo = url }
+    }
+
     /// Where a copy or conversion of this file was written, if anywhere.
     private(set) var writtenTo: URL?
 
