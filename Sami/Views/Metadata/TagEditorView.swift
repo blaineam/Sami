@@ -60,7 +60,7 @@ struct TagEditorView: View {
         .navigationTitle("Tag Editor")
         .fileImporter(
             isPresented: $isImportingFiles,
-            allowedContentTypes: Self.taggableTypes,
+            allowedContentTypes: Self.taggableTypes + [.folder],
             allowsMultipleSelection: true
         ) { result in
             guard case .success(let urls) = result else { return }
@@ -83,7 +83,7 @@ struct TagEditorView: View {
             .navigationTitle("Tag Editor")
             .fileImporter(
                 isPresented: $isImportingFiles,
-                allowedContentTypes: Self.taggableTypes,
+                allowedContentTypes: Self.taggableTypes + [.folder],
                 allowsMultipleSelection: true
             ) { result in
                 guard case .success(let urls) = result else { return }
@@ -472,19 +472,10 @@ struct TagEditorView: View {
         func add(_ url: URL) {
             lock.lock(); defer { lock.unlock() }
             // A folder expands to what is inside it: dropping a season's
-            // directory is the whole point, and refusing it because it is not
-            // a file would be pedantry.
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-            else { return }
-            if isDirectory.boolValue {
-                let contents = (try? FileManager.default.contentsOfDirectory(
-                    at: url, includingPropertiesForKeys: nil,
-                    options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])) ?? []
-                urls.append(contentsOf: contents)
-            } else {
-                urls.append(url)
-            }
+            // directory is the whole point. The batch does the listing, the
+            // same way as for a folder chosen in the open panel.
+            guard FileManager.default.fileExists(atPath: url.path) else { return }
+            urls.append(url)
         }
         var all: [URL] {
             lock.lock(); defer { lock.unlock() }

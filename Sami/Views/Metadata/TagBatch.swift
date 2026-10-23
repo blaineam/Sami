@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 import Observation
 import Lathe
 import LatheLookup
@@ -94,7 +95,7 @@ final class TagBatch {
         defer { isWorking = false; activity = nil }
 
         let known = Set(items.compactMap(\.url))
-        let fresh = urls.filter { !known.contains($0) }
+        let fresh = await expandingFolders(urls).filter { !known.contains($0) }
         total = fresh.count
         completed = 0
 
@@ -144,6 +145,83 @@ final class TagBatch {
         selection.removeAll()
         report.removeAll()
         problem = nil
+        folderGrants.removeAll()
+    }
+
+    // MARK: - Folders
+
+    /// Access to a chosen folder, held for as long as the batch holds files
+    /// from it.
+    ///
+    /// A folder from the open panel comes with one security-scoped grant that
+    /// covers everything inside it, and the files found inside carry none of
+    /// their own: reading them later — and writing them, which happens in
+    /// the folder — works only while that grant is on. Released when the
+    /// batch is emptied or goes away.
+    private final class FolderGrant {
+        let url: URL
+        init?(_ url: URL) {
+            guard url.startAccessingSecurityScopedResource() else { return nil }
+            self.url = url
+        }
+        deinit { url.stopAccessingSecurityScopedResource() }
+    }
+    private var folderGrants: [FolderGrant] = []
+
+    /// The kinds of file the editor can tag, which is what a folder is
+    /// listed for.
+    nonisolated static let taggableTypes: [UTType] = [.movie, .video, .audio, .image, .pdf]
+
+    /// `urls` with every folder replaced by the taggable files inside it, at
+    /// any depth and in name order; files are kept as they are.
+    ///
+    /// Choosing the folder is how a whole library gets in. Selecting four
+    /// hundred films one by one in the open panel asked the sandbox for four
+    /// hundred separate grants, each a lookup on the volume, and on a mounted
+    /// remote volume one of them timing out failed the whole selection
+    /// before a single file reached the editor. A folder is one grant and
+    /// one listing.
+    func expandingFolders(_ urls: [URL]) async -> [URL] {
+        var result: [URL] = []
+        for url in urls {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { continue }
+            if isDirectory.boolValue {
+                if let grant = FolderGrant(url) { folderGrants.append(grant) }
+                activity = String(localized: "Listing \(url.lastPathComponent)")
+                result.append(contentsOf: await Self.taggableFiles(in: url))
+            } else {
+                result.append(url)
+            }
+        }
+        return result
+    }
+
+    /// The taggable files under `folder`, at any depth, in name order.
+    /// Hidden files and the insides of packages are left out. Decided by
+    /// name, not by reading: a listing of a remote folder should cost a
+    /// listing, not a read of every file in it.
+    @concurrent nonisolated static func taggableFiles(in folder: URL) async -> [URL] {
+        listTaggableFiles(in: folder)
+    }
+
+    /// The synchronous walk, kept apart because a directory enumerator
+    /// cannot be iterated from an async function.
+    nonisolated static func listTaggableFiles(in folder: URL) -> [URL] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        var files: [URL] = []
+        while let next = enumerator.nextObject() {
+            guard let url = next as? URL,
+                  (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                  !url.pathExtension.isEmpty,
+                  let type = UTType(filenameExtension: url.pathExtension),
+                  taggableTypes.contains(where: { type.conforms(to: $0) })
+            else { continue }
+            files.append(url)
+        }
+        return files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     // MARK: - Looking up

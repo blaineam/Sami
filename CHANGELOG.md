@@ -8,6 +8,12 @@
   originals, thumbnail, manifest — is confirmed stored, Sami asks the system to drop the
   local copies and leave placeholders. Best effort: iCloud Drive everywhere, and on a Mac
   any File Provider location; on iOS a third-party provider's files stay as they are.
+- **Edit Tags takes folders.** Choose a folder in the open panel, or drop one, and Sami
+  lists the videos, songs, images and PDFs inside it at any depth, in name order, skipping
+  hidden files and anything it can't tag. Selecting hundreds of films one by one asked the
+  system for a separate access grant per file, and on a mounted remote volume one of those
+  timing out failed the whole selection before a single file reached the editor; a folder
+  is one grant and one listing.
 - **Tag reads retry after a timeout.** A file on a mounted remote volume can answer a
   read only once its bytes arrive, and the mount gives up on a read that waits too long
   while the download carries on behind it. The first read of a large film's header is

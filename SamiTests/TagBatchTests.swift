@@ -36,6 +36,38 @@ struct TagBatchTests {
         return url
     }
 
+    // MARK: - Folders
+
+    @Test("a folder stands for the taggable files inside it, at any depth")
+    func foldersExpandRecursively() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let season = directory.appendingPathComponent("Some Show/Season 1", isDirectory: true)
+        try FileManager.default.createDirectory(at: season, withIntermediateDirectories: true)
+        try makeFile(named: "A Film.jpg", in: directory)
+        try makeFile(named: "Some.Show.S01E02.jpg", in: season)
+        try makeFile(named: "Some.Show.S01E01.jpg", in: season)
+        // Not media, hidden, and a lock file: none of these is a tag target.
+        try Data("notes".utf8).write(to: directory.appendingPathComponent("readme.txt"))
+        try Data("x".utf8).write(to: season.appendingPathComponent(".Some.Show.S01E01.jpg.enterspace-lock"))
+        try Data("x".utf8).write(to: directory.appendingPathComponent("extensionless"))
+
+        let batch = TagBatch()
+        await batch.add([directory])
+
+        let names = batch.items.map(\.displayName)
+        #expect(names.count == 3, "\(names)")
+        #expect(Set(names) == ["A Film.jpg", "Some.Show.S01E01.jpg", "Some.Show.S01E02.jpg"])
+        #expect(batch.report.isEmpty, "nothing unreadable was offered: \(batch.report)")
+        // In name order within the listing, so a season reads in order.
+        let listed = await TagBatch.taggableFiles(in: directory).map(\.lastPathComponent)
+        #expect(listed == ["A Film.jpg", "Some.Show.S01E01.jpg", "Some.Show.S01E02.jpg"])
+
+        // A folder already added contributes nothing new.
+        await batch.add([directory])
+        #expect(batch.items.count == 3)
+    }
+
     // MARK: - Grouping
 
     @Test("episodes group by series, films go in their own pile")
