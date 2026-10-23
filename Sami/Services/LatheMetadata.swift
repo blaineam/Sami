@@ -596,32 +596,53 @@ enum LatheMetadata {
         }
     }
 
-    /// A copy in chunks, so there is something to report; `copyItem` says
-    /// nothing until it is done, which for gigabytes over a mounted volume
-    /// is minutes of silence.
+    /// A copy with progress: the system's own copy, watched as the
+    /// destination grows.
+    ///
+    /// Not a hand-rolled chunked copy. One of those worked from a plain
+    /// process but on the mounted volume, from the sandbox, the module
+    /// answered its writes with "no such file"; `copyItem` has copied films
+    /// back onto that volume reliably, so it stays the mechanism. Extended
+    /// attributes are stripped from the source first, so a volume that
+    /// stores them in a sidecar is not left with a `._` file beside the
+    /// film.
     private nonisolated static func copy(
         _ source: URL, to destination: URL,
         progress: (@Sendable (WriteProgress) -> Void)?
     ) throws {
+        stripExtendedAttributes(source)
         let total = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Double.init) ?? 0
-        guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
-            log.error("createFile refused at \(destination.path, privacy: .public) errno=\(errno)")
-            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
-        }
-        log.notice("copying \(Int64(total)) bytes to \(destination.lastPathComponent, privacy: .public)")
-        let input = try FileHandle(forReadingFrom: source)
-        defer { try? input.close() }
-        let output = try FileHandle(forWritingTo: destination)
-        defer { try? output.close() }
-        var copied: Double = 0
         progress?(.copyingBack(fraction: 0))
-        while let chunk = try input.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
-            try output.write(contentsOf: chunk)
-            copied += Double(chunk.count)
-            if total > 0 { progress?(.copyingBack(fraction: min(copied / total, 0.99))) }
+        let watcher: Task<Void, Never>? = progress.map { report in
+            Task.detached {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard total > 0,
+                          let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                    else { continue }
+                    report(.copyingBack(fraction: min(Double(size) / total, 0.99)))
+                }
+            }
         }
-        try output.synchronize()
+        defer { watcher?.cancel() }
+        try FileManager.default.copyItem(at: source, to: destination)
         progress?(.copyingBack(fraction: 1))
+    }
+
+    /// Removes every extended attribute from a file this process wrote.
+    private nonisolated static func stripExtendedAttributes(_ url: URL) {
+        let path = url.path
+        let length = listxattr(path, nil, 0, 0)
+        guard length > 0 else { return }
+        var buffer = [CChar](repeating: 0, count: length)
+        let read = listxattr(path, &buffer, length, 0)
+        guard read > 0 else { return }
+        var names: [String] = []
+        var current: [CChar] = []
+        for byte in buffer.prefix(read) {
+            if byte == 0 { names.append(String(cString: current + [0])); current.removeAll() } else { current.append(byte) }
+        }
+        for name in names { removexattr(path, name, 0) }
     }
 
     private nonisolated static func isCrossDevice(_ error: Error) -> Bool {
