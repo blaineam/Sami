@@ -23,6 +23,15 @@
   second try. Other failures are reported at once, as before.
 
 ### Fixed
+- **Edit Tags no longer beachballs with a library loaded.** Each card decoded its film's
+  full cover art from the file's bytes on the main thread, on every update of the grid —
+  and an embedded cover can be ten megabytes. With a couple of hundred films loading, the
+  interface spent most of its time decoding covers it had already decoded. Covers are now
+  decoded once per change, off the main thread, at thumbnail size.
+- **A film with a show-name atom is still a film.** Some muxers write a film's title into
+  the show-name field, and every such film appeared as a series of one episode. A show
+  name now groups a file as an episode only with a season number, an episode number or the
+  TV Show kind beside it.
 - **Backups to an Enter Space folder no longer sit on "Verifying".** Two causes. Sami
   writes each backup under a hidden partial name and renames it once it has been read
   back; Enter Space's File Provider records the upload under whichever name it first saw,

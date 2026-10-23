@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import Observation
 import Lathe
 import LatheLookup
@@ -44,13 +45,27 @@ final class TagItem: Identifiable {
     /// file's existing tags because the usual case is a download that has no
     /// tags at all — that is the reason to be here.
     var groupKey: String {
-        if let series = seriesName.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+        if let series = seriesName.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+           isEpisode {
             return series
         }
         if let parsed, case .episode = parsed.kind {
             return Self.unquoted(parsed.title)
         }
         return TagItem.filmsGroup
+    }
+
+    /// Whether the show name on this file means an episode of something.
+    ///
+    /// A film can carry a show-name atom: some muxers write the title into
+    /// it, and a few films in any library turn up with `tvsh` set to their
+    /// own name. Taken at face value, each became a series of one. A show
+    /// name counts only with something else that says episode — a season
+    /// or episode number, or the TV Show kind.
+    private var isEpisode: Bool {
+        kind == .tvShow
+            || !season.trimmingCharacters(in: .whitespaces).isEmpty
+            || !episode.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     static let filmsGroup = "Films"
@@ -102,7 +117,31 @@ final class TagItem: Identifiable {
     var genre = ""
     var creators = ""
     var kind: MediaKind?
-    var artwork: Artwork?
+    var artwork: Artwork? {
+        didSet { refreshArtworkThumbnail() }
+    }
+
+    /// A small decoded copy of `artwork` for the grid and the inspector.
+    ///
+    /// Decoding the cover from its bytes in a view body ran on the main
+    /// thread, for every card on screen, on every update — and a film's
+    /// embedded cover can be ten megabytes. With two hundred films loading,
+    /// the interface spent more than half its time decoding covers it had
+    /// already decoded, which is what the beachball was. Decoded once per
+    /// change, off the main thread, at thumbnail size.
+    private(set) var artworkThumbnail: CGImage?
+
+    private func refreshArtworkThumbnail() {
+        guard let data = artwork?.data else { artworkThumbnail = nil; return }
+        let generation = artworkGeneration &+ 1
+        artworkGeneration = generation
+        Task { [weak self] in
+            let image = await Thumbnailer.cgImage(from: data, maxPixel: 480)
+            guard let self, self.artworkGeneration == generation else { return }
+            self.artworkThumbnail = image
+        }
+    }
+    @ObservationIgnored private var artworkGeneration = 0
 
     // MARK: - Chapters
 

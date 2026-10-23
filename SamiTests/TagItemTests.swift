@@ -88,6 +88,25 @@ struct TagItemTests {
         #expect(model.hasChanges)
     }
 
+    @Test("a show name alone does not make a film an episode")
+    func loneShowNameIsStillAFilm() {
+        // Some muxers write the title into the show-name atom; a film tagged
+        // that way must not become a series of one.
+        let film = TagItem()
+        film.title = "Belle"
+        film.seriesName = "Belle"
+        #expect(film.groupKey == TagItem.filmsGroup)
+
+        film.season = "1"
+        #expect(film.groupKey == "Belle", "a season number says episode")
+        film.season = ""
+        film.episode = "3"
+        #expect(film.groupKey == "Belle", "an episode number says episode")
+        film.episode = ""
+        film.kind = .tvShow
+        #expect(film.groupKey == "Belle", "the TV Show kind says episode")
+    }
+
     @Test("quotes around a release name's title are not part of the series")
     func quotedReleaseName() async throws {
         let url = try sampleFile(named: "'Some Show' S01E03.jpg")

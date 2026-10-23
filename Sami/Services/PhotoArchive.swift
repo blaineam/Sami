@@ -837,6 +837,19 @@ nonisolated enum Thumbnailer {
         return CGImageDestinationFinalize(output)
     }
 
+    /// A thumbnail of an image held in memory, such as embedded cover art.
+    @concurrent
+    static func cgImage(from data: Data, maxPixel: Int) async -> CGImage? {
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(imageSource) > 0 else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary)
+    }
+
     @concurrent
     static func cgImage(from source: URL, maxPixel: Int) async -> CGImage? {
         if let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),

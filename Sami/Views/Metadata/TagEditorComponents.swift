@@ -29,8 +29,9 @@ struct TagItemCard: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
                     .overlay {
-                        if let artwork = item.artwork, let image = platformImage(artwork.data) {
-                            image.resizable().scaledToFill()
+                        if let thumbnail = item.artworkThumbnail {
+                            Image(thumbnail, scale: 1, label: Text(item.displayName))
+                                .resizable().scaledToFill()
                         } else {
                             Rectangle()
                                 .fill(.quaternary)
@@ -218,8 +219,9 @@ struct ArtworkSection: View {
         Section("Artwork") {
             HStack(alignment: .top, spacing: 16) {
                 Group {
-                    if let artwork = item.artwork, let image = platformImage(artwork.data) {
-                        image.resizable().aspectRatio(contentMode: .fit)
+                    if let thumbnail = item.artworkThumbnail {
+                        Image(thumbnail, scale: 1, label: Text(item.displayName))
+                            .resizable().aspectRatio(contentMode: .fit)
                     } else {
                         RoundedRectangle(cornerRadius: 6)
                             .fill(.quaternary)
