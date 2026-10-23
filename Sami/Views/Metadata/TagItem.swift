@@ -472,13 +472,14 @@ final class TagItem: Identifiable {
         }
         isSaving = true
         problem = nil
-        saveProgress = .rewriting(fraction: 0)
+        saveProgress = .writingInPlace(fraction: 0)
         defer { isSaving = false; saveProgress = nil }
 
         do {
             let metadata = edited
             try await LatheMetadata.write(
                 metadata, to: url, chapters: chaptersToWrite(into: url),
+                chaptersChanged: chaptersChanged,
                 progress: { stage in
                     Task { @MainActor in self.saveProgress = stage }
                 })

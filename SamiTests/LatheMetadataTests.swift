@@ -157,6 +157,63 @@ struct LatheMetadataTests {
         #expect(!siblings.contains { $0.hasPrefix(".sami-tags-") })
     }
 
+    /// A tag change on an MP4 rewrites its `moov` atom and nothing else: the
+    /// samples stay where they were, byte for byte, and the file keeps its
+    /// identity — nothing staged, nothing copied back. This is what turns an
+    /// eight-minute write on the mounted volume into a short one.
+    @Test("a tag change leaves the media bytes where they were and the file in place")
+    func writeLeavesMediaBytesAlone() async throws {
+        let clip = try await Self.makeClip()
+        defer { try? FileManager.default.removeItem(at: clip) }
+        let before = try Data(contentsOf: clip)
+        let mdat = try #require(Self.mediaRange(in: before), "the clip has no mdat atom")
+        let inode = try #require(FileManager.default.attributesOfItem(atPath: clip.path)[.systemFileNumber] as? Int)
+
+        var metadata = MediaMetadata()
+        metadata.title = "Edited Where It Is"
+        metadata.kind = .movie
+        var stages: [LatheMetadata.WriteProgress] = []
+        let collect = Collected()
+        try await LatheMetadata.write(metadata, to: clip, progress: { collect.add($0) })
+        stages = collect.all
+
+        let after = try Data(contentsOf: clip)
+        #expect(after.count >= mdat.upperBound)
+        #expect(after.subdata(in: mdat) == before.subdata(in: mdat), "the media bytes moved or changed")
+        #expect(try FileManager.default.attributesOfItem(atPath: clip.path)[.systemFileNumber] as? Int == inode,
+                "the file was replaced rather than edited")
+        #expect(stages.contains(.writingInPlace(fraction: 1)), "the write did not report the in-place phase: \(stages)")
+        #expect(!stages.contains { if case .copyingBack = $0 { return true } else { return false } })
+        #expect(try await LatheMetadata.read(clip).title == "Edited Where It Is")
+    }
+
+    private final class Collected: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [LatheMetadata.WriteProgress] = []
+        func add(_ stage: LatheMetadata.WriteProgress) { lock.lock(); values.append(stage); lock.unlock() }
+        var all: [LatheMetadata.WriteProgress] { lock.lock(); defer { lock.unlock() }; return values }
+    }
+
+    /// Where the `mdat` atom is: a walk of the top-level atoms.
+    private static func mediaRange(in data: Data) -> Range<Int>? {
+        var cursor = 0
+        while cursor + 8 <= data.count {
+            var size = Int(UInt32(bigEndian: data.subdata(in: cursor..<cursor + 4).withUnsafeBytes { $0.load(as: UInt32.self) }))
+            let type = String(decoding: data.subdata(in: cursor + 4..<cursor + 8), as: UTF8.self)
+            var header = 8
+            if size == 1, cursor + 16 <= data.count {
+                size = Int(UInt64(bigEndian: data.subdata(in: cursor + 8..<cursor + 16).withUnsafeBytes { $0.load(as: UInt64.self) }))
+                header = 16
+            } else if size == 0 {
+                size = data.count - cursor
+            }
+            guard size >= header else { return nil }
+            if type == "mdat" { return cursor..<min(cursor + size, data.count) }
+            cursor += size
+        }
+        return nil
+    }
+
     // MARK: - Merging
 
     /// Field by field, not all-or-nothing: a file with a title but no artwork

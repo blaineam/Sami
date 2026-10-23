@@ -422,6 +422,7 @@ final class TagBatch {
                     try await LatheMetadata.write(
                         item.edited, to: target,
                         chapters: item.chaptersToWrite(into: target),
+                        chaptersChanged: item.chaptersChanged,
                         progress: { stage in
                             Task { @MainActor in item.noteSaveProgress(stage) }
                         })

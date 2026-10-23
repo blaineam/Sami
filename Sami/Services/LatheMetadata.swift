@@ -364,25 +364,40 @@ enum LatheMetadata {
         return metadata
     }
 
-    /// Writes metadata into a file, replacing it only once that has worked.
+    /// Writes metadata into a file.
     ///
-    /// `MetadataWriter` refuses a destination equal to its source — it will not
-    /// write in place — and that refusal is the right one: a tag write that
-    /// fails halfway through the file it is rewriting has destroyed the
-    /// original. So the new file is built beside it and swapped in at the end,
-    /// which also means a crash leaves the original intact rather than
-    /// truncated.
+    /// An MP4-family file is edited where it is: Lathe rewrites its `moov`
+    /// atom alone, crash-safe at every step, and the samples never move —
+    /// a few megabytes written where the rewrite below copied the film
+    /// twice, which on the mounted volume was eight minutes a file. The
+    /// file keeps its identity, nothing is staged, nothing is copied back,
+    /// and a single-file sandbox grant is enough, since only the file is
+    /// opened.
+    ///
+    /// Everything else — a still, a PDF, an MP3, an MP4 Lathe will not edit
+    /// in place (fragmented, or holding user data it cannot take apart), or
+    /// a chapter list that changed — is rewritten as before: a new file is
+    /// built in the staging folder and swapped in at the end, so a failure
+    /// leaves the original intact.
     ///
     /// - Parameter chapters: the chapter list the file should end up with, or
     ///   nil to leave chapters out of it. An empty list removes them. Written in
     ///   the same staging directory and installed in the same single step as
     ///   the tags, so a save is one replacement of the original, not two. See
     ///   ``LatheChapters`` for why chapters are a second pass at all.
+    /// - Parameter chaptersChanged: whether `chapters` differs from the file's
+    ///   own list. The in-place path copies every track as it is, the chapter
+    ///   track included, so it is taken only when there is nothing to change
+    ///   there. True by default, so a caller that passes a list without
+    ///   saying gets the rewrite that honours it.
     /// Where a write has got to. A tag write is a rewrite of the whole file
     /// followed by a copy back over the original — on a mounted remote
     /// volume, minutes for a film — and without this the batch counter sat
     /// on "0 of 1" for the whole of it and read as a hang.
     nonisolated enum WriteProgress: Sendable, Equatable {
+        /// The tags are going into the file where it is: only its `moov`
+        /// atom is rewritten, so this is the whole write, and short.
+        case writingInPlace(fraction: Double)
         /// A file on another volume is being copied to local disk first.
         case fetching(fraction: Double)
         /// The container is being rewritten into the staging folder;
@@ -393,6 +408,7 @@ enum LatheMetadata {
 
         var fraction: Double {
             switch self {
+            case .writingInPlace(let f): return f
             case .fetching(let f): return f * 0.3
             case .rewriting(let f): return 0.3 + f * 0.4
             case .copyingBack(let f): return 0.7 + f * 0.3
@@ -402,7 +418,7 @@ enum LatheMetadata {
         /// How far through the current phase, which is what the text says.
         var phaseFraction: Double {
             switch self {
-            case .fetching(let f), .rewriting(let f), .copyingBack(let f): return f
+            case .writingInPlace(let f), .fetching(let f), .rewriting(let f), .copyingBack(let f): return f
             }
         }
     }
@@ -425,12 +441,28 @@ enum LatheMetadata {
 
     @concurrent nonisolated static func write(
         _ metadata: MediaMetadata, to url: URL, chapters: [Chapter]? = nil,
+        chaptersChanged: Bool = true,
         progress: (@Sendable (WriteProgress) -> Void)? = nil
     ) async throws {
         if chapters != nil, case .unsupported(let reason) = LatheChapters.support(for: url) {
             throw LatheChapters.Failure.unsupported(reason)
         }
         try await withAccess(to: url) {
+            if chapters == nil || !chaptersChanged {
+                // Lathe says no — with a reason — for anything it cannot
+                // prove safe, and the rewrite below takes over; the file is
+                // untouched by a refusal.
+                progress?(.writingInPlace(fraction: 0))
+                do {
+                    let result = try await MetadataWriter().write(metadata, inPlaceAt: url, fallback: .refuse)
+                    log.notice("wrote tags into \(url.lastPathComponent, privacy: .public) in place: \(result.bytesWritten) bytes")
+                    progress?(.writingInPlace(fraction: 1))
+                    return
+                } catch {
+                    log.notice("not writing \(url.lastPathComponent, privacy: .public) in place, rewriting instead: \(describe(error), privacy: .public)")
+                }
+            }
+
             // Staged in our OWN temporary directory, not beside the original.
             //
             // A sandboxed app that was handed one file has permission for that

@@ -37,6 +37,15 @@
   second try. Other failures are reported at once, as before.
 
 ### Fixed
+- **A tag change no longer rewrites the film.** Tags on an MP4, M4V, MOV or M4A are now
+  written into the file where it is: Lathe rewrites the `moov` atom alone, crash-safe at
+  every step, and the picture and sound never move. A title or cover change on a film on
+  a mounted volume took eight minutes — the whole file read in small jumps and copied
+  back — and now takes seconds, writing a few megabytes. The file keeps its identity, so
+  nothing is staged and nothing copied back, and a single-file grant is enough. A file
+  Lathe will not edit in place — fragmented, or carrying user data it cannot take apart —
+  and a save that changes the chapter list are rewritten the way they were before. The
+  progress text says "Writing tags into…" for the short path.
 - **Write Tags writes only the files that changed.** A whole folder selected and Write
   pressed queued every file, and each write is a full rewrite of the film — on a mounted
   remote volume, minutes a file — so an unchanged film cost as much as a changed one for
