@@ -123,7 +123,9 @@ struct TagEditorView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = Self.taggableTypes
+        // `.folder` must be listed too: without it the panel only ever
+        // navigates into a folder, and the Add button never enables on one.
+        panel.allowedContentTypes = Self.taggableTypes + [.folder]
         panel.message = String(localized: "Choose files, or a folder to tag everything inside it.")
         panel.prompt = String(localized: "Add")
         guard panel.runModal() == .OK else { return }
