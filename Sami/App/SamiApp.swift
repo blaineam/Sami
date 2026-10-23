@@ -594,23 +594,11 @@ struct SamiMenuBarContent: View {
         }
     }
 
-    /// Derived pause state — AppState marks the status as `.paused(progress:)` while
-    /// keeping `isOptimizing = true` so the run can be resumed cleanly.
-    private var isPaused: Bool {
-        guard let id = appState.runningTaskId else { return false }
-        if case .paused = appState.taskStatus(for: id) { return true }
-        return false
-    }
+    /// Paused, or about to be: the executor stops at the next item boundary.
+    private var isPaused: Bool { appState.isPaused }
 
-    /// The existing optimization pipeline doesn't have an explicit resume API on
-    /// AppState — the task row's Run button re-runs. We flip the status back to
-    /// `.running` so the main loop (which checks `isOptimizing`) keeps going; the
-    /// executor's loop is already driving forward so this is just a UI signal.
     private func resumeCurrentTask() {
-        guard let id = appState.runningTaskId else { return }
-        if case .paused(let progress) = appState.taskStatus(for: id) {
-            appState.setTaskStatus(.running(progress: progress), for: id)
-        }
+        appState.resumeOptimization()
     }
 }
 

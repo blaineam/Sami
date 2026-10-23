@@ -403,6 +403,8 @@ final class AppState {
     func startOptimization(taskId: UUID, totalItems: Int, totalBytes: Int64) {
         isOptimizing = true
         runningTaskId = taskId
+        pauseRequested = false
+        pauseReached = false
         // An in-app run supersedes any shortcut-initiated activity record for
         // this job (queued one-off now being drained, or an old failure being
         // re-run) — drop it so the row doesn't show a stale status afterwards.
@@ -454,10 +456,19 @@ final class AppState {
         optimizationProgress.currentItem?.progress = progress
         currentOptimizationAsset = fileName
 
-        if let taskId = runningTaskId {
-            taskStatuses[taskId] = .running(progress: optimizationProgress)
-        }
+        publishProgress()
         lastProgressUpdate = now
+    }
+
+    /// Writes the current progress into the running task's status, keeping
+    /// it paused if Pause was pressed: a progress tick used to overwrite
+    /// `.paused` with `.running`, so pressing Pause unpaused itself on the
+    /// next tick.
+    private func publishProgress() {
+        guard let taskId = runningTaskId else { return }
+        taskStatuses[taskId] = pauseRequested
+            ? .paused(progress: optimizationProgress)
+            : .running(progress: optimizationProgress)
     }
 
     /// Complete the current item WITHOUT nulling the item block — that was the main
@@ -476,9 +487,7 @@ final class AppState {
         optimizationProgress.currentItem?.phase = success ? .verifying : .loading
         optimizationProgress.currentItem?.progress = 1.0
 
-        if let taskId = runningTaskId {
-            taskStatuses[taskId] = .running(progress: optimizationProgress)
-        }
+        publishProgress()
         lastProgressUpdate = Date()
     }
 
@@ -488,6 +497,8 @@ final class AppState {
 
     func finishOptimization() {
         isOptimizing = false
+        pauseRequested = false
+        pauseReached = false
         optimizationProgress.currentItem = nil
         currentOptimizationAsset = nil
 
@@ -519,14 +530,52 @@ final class AppState {
         }
     }
 
+    // MARK: - Pausing
+
+    /// Set by Pause. The executor stops at its next item boundary while this
+    /// is true; the item in flight finishes first, because an encode or a
+    /// backup cannot be left half done.
+    private(set) var pauseRequested = false
+
+    /// True once the executor has reached that boundary and is waiting, so
+    /// the interface can tell "pausing after this item" from "paused".
+    private(set) var pauseReached = false
+
+    /// Whether the running task is paused or about to be.
+    var isPaused: Bool { pauseRequested && runningTaskId != nil }
+
+    /// Whether Pause was pressed and the current item is still finishing.
+    var isPausing: Bool { isPaused && !pauseReached }
+
     func pauseOptimization() {
-        if let taskId = runningTaskId {
-            taskStatuses[taskId] = .paused(progress: optimizationProgress)
+        guard isOptimizing, let taskId = runningTaskId else { return }
+        pauseRequested = true
+        taskStatuses[taskId] = .paused(progress: optimizationProgress)
+    }
+
+    /// Lets a paused run carry on from where it stopped.
+    func resumeOptimization() {
+        guard let taskId = runningTaskId else { return }
+        pauseRequested = false
+        pauseReached = false
+        taskStatuses[taskId] = .running(progress: optimizationProgress)
+    }
+
+    /// Called by the executor between items. Returns at once when nothing is
+    /// paused, otherwise when the run is resumed or cancelled.
+    func waitWhilePaused() async {
+        guard pauseRequested else { return }
+        pauseReached = true
+        defer { pauseReached = false }
+        while pauseRequested && isOptimizing {
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
     func cancelOptimization() {
         isOptimizing = false
+        pauseRequested = false
+        pauseReached = false
         if let taskId = runningTaskId {
             taskStatuses[taskId] = .idle
             runningTaskId = nil

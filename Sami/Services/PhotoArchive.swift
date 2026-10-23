@@ -598,6 +598,16 @@ nonisolated enum ArchiveError: LocalizedError, Equatable {
 nonisolated enum VerifiedCopy {
     static let chunkSize = 4 * 1024 * 1024
 
+    /// The hidden name a copy is written under until it has been read back.
+    ///
+    /// Public because a File Provider that records uploads by name sees the
+    /// upload under this name, not the final one; see
+    /// `EnterSpaceLedgerStatusProvider`.
+    static func partialURL(for destination: URL) -> URL {
+        destination.deletingLastPathComponent()
+            .appendingPathComponent(".\(destination.lastPathComponent).sami-partial")
+    }
+
     /// Copies `source` to `destination` and proves the copy.
     ///
     /// Written beside the destination under a hidden name, flushed to the
@@ -614,8 +624,7 @@ nonisolated enum VerifiedCopy {
         confirmation: DestinationConfirmation = .system,
         uploadProgress: (@Sendable (UploadStatus) -> Void)? = nil
     ) async throws -> (sha256: String, size: Int64) {
-        let partial = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(destination.lastPathComponent).sami-partial")
+        let partial = partialURL(for: destination)
         try? FileManager.default.removeItem(at: partial)
         defer { try? FileManager.default.removeItem(at: partial) }
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.2.1
+
+### Fixed
+- **Backups to an Enter Space folder no longer sit on "Verifying".** Sami writes each
+  backup under a hidden partial name and renames it once it has been read back. Enter
+  Space's File Provider records the upload under that first name, and the rename is a
+  move on the server that records nothing — so Sami waited the whole confirmation
+  timeout (15 minutes per file) for an upload record under the final name that could
+  never appear. The ledger is now checked under both names; a record under the partial
+  name is held to the same size and checksum as any other.
+- **Pause pauses.** Pressing Pause marked the task paused, and the very next progress
+  tick marked it running again, so a run never stopped. Pause now holds the run at the
+  next item boundary — the file or photo in flight finishes first, shown as "Pausing…",
+  because an encode or a backup can't be left half done — and Resume carries on from
+  there instead of starting the task over. Cancel still works while paused. The menu
+  bar item's Pause and Resume do the same.
+
 ## v2.2.0
 
 ### Added

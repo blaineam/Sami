@@ -203,8 +203,25 @@ nonisolated struct EnterSpaceLedgerStatusProvider: UploadStatusProvider {
         }
     }
 
-    /// The longest tail of the URL's path that is a ledger key.
+    /// The entry for `url`: under its own name, or under the hidden partial
+    /// name `VerifiedCopy` wrote it as.
+    ///
+    /// The extension records an upload under the name the file had when its
+    /// bytes went up, and the rename that follows is a server-side move
+    /// that records nothing. A backup is written as `.IMG_1.HEIC.sami-partial`
+    /// and renamed to `IMG_1.HEIC` once it has been read back, so its upload
+    /// is in the ledger under the first name only — and a lookup of the
+    /// final name alone waited the whole timeout for an entry that could
+    /// never appear. The final name is still tried first: a file written
+    /// straight to its name (or renamed before the extension saw it) is
+    /// recorded there, and that entry is the newer one.
     private func entry(for url: URL) -> UploadLedgerEntry? {
+        if let entry = entry(forPath: url) { return entry }
+        return entry(forPath: VerifiedCopy.partialURL(for: url))
+    }
+
+    /// The longest tail of the URL's path that is a ledger key.
+    private func entry(forPath url: URL) -> UploadLedgerEntry? {
         let components = url.standardizedFileURL.pathComponents.filter { $0 != "/" }
         for count in stride(from: min(components.count, 24), through: 2, by: -1) {
             let key = components.suffix(count).joined(separator: "/")

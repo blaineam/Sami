@@ -313,6 +313,9 @@ final class TaskExecutor {
         var stoppingError: Error?
 
         for asset in filteredAssets {
+            // Pause takes effect here, between items, once the one in
+            // flight has finished. A cancel while paused ends the wait.
+            await appState.waitWhilePaused()
             guard appState.isOptimizing else { break }
 
             if case .blocked(let reason) = evaluateConditions(for: task, origin: origin) {
@@ -679,6 +682,9 @@ final class TaskExecutor {
 
         var isFirstFile = true
         for fileAsset in filteredFiles {
+            // Pause takes effect here, between files, once the one in
+            // flight has finished. A cancel while paused ends the wait.
+            await appState.waitWhilePaused()
             guard appState.isOptimizing else { break }
 
             // Run-condition gate: environment may have changed mid-run (power

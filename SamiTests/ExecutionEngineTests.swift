@@ -200,6 +200,63 @@ struct AppStateProgressTests {
         #expect(!state.isOptimizing)
         #expect(state.runningTaskId == nil)
         #expect(state.optimizationProgress.overall.totalItems == 0)
+        #expect(!state.isPaused)
+    }
+
+    @Test("A paused run stays paused through progress ticks, and resumes where it was")
+    func pauseSurvivesProgress() async {
+        let state = AppState()
+        let task = UUID()
+        state.startOptimization(taskId: task, totalItems: 4, totalBytes: 40)
+        state.updateCurrentItemProgress(assetId: "a", fileName: "a.jpg", phase: .loading, progress: 0)
+
+        state.pauseOptimization()
+        #expect(state.isPaused)
+        #expect(state.isPausing, "the item in flight is still finishing")
+
+        // The tick that used to flip the status straight back to running.
+        state.updateCurrentItemProgress(assetId: "a", fileName: "a.jpg", phase: .encoding, progress: 0.5)
+        state.completeCurrentItem(bytesProcessed: 10, success: true)
+        guard case .paused(let progress) = state.taskStatus(for: task) else {
+            Issue.record("a progress tick must not unpause"); return
+        }
+        #expect(progress.overall.completedItems == 1)
+        #expect(state.isOptimizing, "paused is not cancelled")
+
+        // The executor reaches the item boundary and waits there.
+        let waited = Task { await state.waitWhilePaused() }
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(!state.isPausing, "waiting at the boundary is paused, not pausing")
+        #expect(state.isPaused)
+
+        state.resumeOptimization()
+        await waited.value
+        #expect(!state.isPaused)
+        guard case .running(let resumed) = state.taskStatus(for: task) else {
+            Issue.record("expected running after resume"); return
+        }
+        #expect(resumed.overall.completedItems == 1, "nothing was lost")
+    }
+
+    @Test("Cancelling a paused run releases the executor's wait")
+    func cancelWhilePaused() async {
+        let state = AppState()
+        let task = UUID()
+        state.startOptimization(taskId: task, totalItems: 2, totalBytes: 2)
+        state.pauseOptimization()
+        let waited = Task { await state.waitWhilePaused() }
+        try? await Task.sleep(for: .milliseconds(300))
+        state.cancelOptimization()
+        await waited.value
+        #expect(!state.isOptimizing)
+        #expect(state.taskStatus(for: task) == .idle)
+    }
+
+    @Test("Pause does nothing when nothing is running")
+    func pauseIdle() {
+        let state = AppState()
+        state.pauseOptimization()
+        #expect(!state.isPaused)
     }
 
     @Test("Watched-folder triggers are taken first in, first out")
@@ -252,6 +309,14 @@ struct FolderTaskRunTests {
             task.notifyOnSuccess = false
             task.notifyOnFailure = false
             appState = AppState()
+            // The global run gates at their defaults, whatever this Mac's
+            // own Sami settings say: with "require power" turned on in the
+            // app and the Mac on battery, the charging-rule test was blocked
+            // by the global gate before the task's own rule was reached.
+            appState.settings.skipOnLowPowerMode = true
+            appState.settings.requireExternalPowerToRun = false
+            appState.settings.skipOnExpensiveNetwork = true
+            appState.settings.skipOnConstrainedNetwork = true
             let schema = Schema([OptimizedAssetRecord.self, TaskRunRecord.self])
             let container = try ModelContainer(
                 for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])

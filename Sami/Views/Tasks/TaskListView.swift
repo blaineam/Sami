@@ -565,6 +565,8 @@ struct TaskListView: View {
                         results: appState.taskCompletedResults[task.id] ?? [],
                         onRun: { runTask(task) },
                         onPause: { pauseTask(task) },
+                        onResume: { resumeTask(task) },
+                        isPausing: appState.runningTaskId == task.id && appState.isPausing,
                         onCancel: { cancelTask(task) },
                         onEdit: { editingTask = task },
                         onShowHistory: {
@@ -682,6 +684,16 @@ struct TaskListView: View {
         appState.pauseOptimization()
     }
 
+    /// A run paused by Pause picks up where it stopped. One paused by a run
+    /// condition has already ended, so it is run again.
+    private func resumeTask(_ task: TaskDefinition) {
+        if appState.runningTaskId == task.id {
+            appState.resumeOptimization()
+        } else {
+            runTask(task)
+        }
+    }
+
     private func cancelTask(_ task: TaskDefinition) {
         appState.cancelOptimization()
     }
@@ -768,6 +780,10 @@ struct TaskRowView: View {
     let results: [OptimizationResult]
     let onRun: () -> Void
     let onPause: () -> Void
+    /// Carries a paused run on. Nil falls back to `onRun`.
+    var onResume: (() -> Void)? = nil
+    /// Pause was pressed and the item in flight is still finishing.
+    var isPausing = false
     let onCancel: () -> Void
     let onEdit: () -> Void
     var onShowHistory: (() -> Void)? = nil
@@ -969,7 +985,10 @@ struct TaskRowView: View {
                 .padding(.vertical, 2)
                 .background(.green.opacity(0.15), in: Capsule())
         case .paused:
-            Label("Paused", systemImage: "pause.fill")
+            // A key, not a String: a ternary of literals would infer String
+            // and skip localization.
+            let title: LocalizedStringKey = isPausing ? "Pausing…" : "Paused"
+            Label(title, systemImage: "pause.fill")
                 .font(.caption2)
                 .foregroundStyle(.yellow)
                 .padding(.horizontal, 6)
@@ -1093,7 +1112,7 @@ struct TaskRowView: View {
                 .controlSize(.small)
 
             case .paused:
-                Button { onRun() } label: {
+                Button { (onResume ?? onRun)() } label: {
                     Label("Resume", systemImage: "play.fill")
                 }
                 .accessibilityIdentifier("taskRow.\(task.name).resume")

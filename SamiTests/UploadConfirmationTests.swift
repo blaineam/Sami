@@ -305,6 +305,47 @@ struct EnterSpaceLedgerProviderTests {
         #expect(f.provider.status(of: f.file, expecting: content) == .pending)
     }
 
+    @Test("An upload recorded under the hidden partial name confirms the renamed file")
+    func recordedUnderPartialName() throws {
+        // VerifiedCopy writes `.IMG_1.HEIC.sami-partial` and renames it once
+        // it has been read back; the extension uploads the first name and
+        // moves it on the server, so the ledger only ever has the first.
+        let f = try fixture(); defer { f.cleanup() }
+        let partialKey = "pcloud/Photos/2026/.IMG_1.HEIC.sami-partial"
+        UploadLedger.record(
+            UploadLedgerEntry(key: partialKey, state: .pending, size: 14, remoteModTime: nil,
+                              sha256: nil, updatedAt: Date().addingTimeInterval(5), error: nil),
+            in: f.ledger)
+        #expect(f.provider.status(of: f.file, expecting: content) == .uploading)
+
+        UploadLedger.record(
+            UploadLedgerEntry(key: partialKey, state: .uploaded, size: 14, remoteModTime: nil,
+                              sha256: "aa11", updatedAt: Date().addingTimeInterval(5), error: nil),
+            in: f.ledger)
+        #expect(f.provider.status(of: f.file, expecting: content) == .uploaded)
+
+        // The partial entry is checked like any other: wrong bytes fail.
+        UploadLedger.record(
+            UploadLedgerEntry(key: partialKey, state: .uploaded, size: 14, remoteModTime: nil,
+                              sha256: "ffff", updatedAt: Date().addingTimeInterval(5), error: nil),
+            in: f.ledger)
+        guard case .failed = f.provider.status(of: f.file, expecting: content) else {
+            Issue.record("a checksum mismatch under the partial name must fail"); return
+        }
+    }
+
+    @Test("An entry under the final name is preferred over the partial one")
+    func finalNameWins() throws {
+        let f = try fixture(); defer { f.cleanup() }
+        UploadLedger.record(
+            UploadLedgerEntry(key: "pcloud/Photos/2026/.IMG_1.HEIC.sami-partial", state: .failed,
+                              size: 14, remoteModTime: nil, sha256: nil,
+                              updatedAt: Date().addingTimeInterval(5), error: "old"),
+            in: f.ledger)
+        record(f, .uploaded)
+        #expect(f.provider.status(of: f.file, expecting: content) == .uploaded)
+    }
+
     @Test("A size or checksum that differs is refused")
     func mismatches() throws {
         let f = try fixture(); defer { f.cleanup() }
