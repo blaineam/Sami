@@ -185,6 +185,27 @@ struct TagEditorView: View {
             .disabled(batch.items.isEmpty || batch.isWorking)
             .help("Copies the descriptive tags out of another file into these.")
 
+            // One well-tagged file as the baseline for the rest: copy from
+            // the selected item, paste onto a selection. Title, season and
+            // episode are left alone on paste; the rest comes across.
+            Button {
+                batch.copyTags()
+            } label: {
+                Label("Copy Tags", systemImage: "doc.on.doc")
+            }
+            .accessibilityIdentifier("tags.copy")
+            .disabled(!batch.canCopyTags || batch.isWorking)
+            .help("Keeps the selected file's tags, to paste onto others.")
+
+            Button {
+                batch.pasteTags()
+            } label: {
+                Label("Paste Tags", systemImage: "doc.on.clipboard")
+            }
+            .accessibilityIdentifier("tags.paste")
+            .disabled(!batch.canPasteTags)
+            .help("Puts the copied tags onto the selected files, leaving each one's title, season and episode as they are.")
+
             Button {
                 showingWrite = true
             } label: {
@@ -249,6 +270,18 @@ struct TagEditorView: View {
                                                 Task { await item.save() }
                                             }
                                             .disabled(!item.hasChanges)
+                                            Divider()
+                                            Button("Copy Tags") {
+                                                batch.selection = [item.id]
+                                                batch.copyTags()
+                                            }
+                                            Button("Paste Tags") {
+                                                if !batch.selection.contains(item.id) {
+                                                    batch.selection = [item.id]
+                                                }
+                                                batch.pasteTags()
+                                            }
+                                            .disabled(batch.copiedTags == nil)
                                             Divider()
                                             Button("Remove from List") { remove(item) }
                                             #if os(macOS)

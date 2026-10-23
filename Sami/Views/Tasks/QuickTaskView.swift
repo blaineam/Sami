@@ -197,6 +197,38 @@ struct QuickTaskView: View {
         }
     }
 
+    /// Segments while they fit; a wrapping row of buttons once they would
+    /// not. Seven modes with translated labels ran off the edge of the
+    /// 500pt sheet as a segmented control, which cannot wrap.
+    @ViewBuilder
+    private var modePicker: some View {
+        if availableModes.count <= 4 {
+            Picker("", selection: $mode) {
+                ForEach(availableModes) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        } else {
+            FlowLayout(spacing: 6) {
+                ForEach(availableModes) { candidate in
+                    let selected = candidate == mode
+                    Button {
+                        mode = candidate
+                    } label: {
+                        Text(candidate.label)
+                            .font(.callout)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .background(selected ? Color.accentColor : Color.secondary.opacity(0.15), in: Capsule())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 20) {
             // Header
@@ -230,10 +262,7 @@ struct QuickTaskView: View {
             // Offered only when there is something to use it on. See
             // ``availableModes``.
             if availableModes.count > 1 {
-                Picker("", selection: $mode) {
-                    ForEach(availableModes) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                modePicker
                 .accessibilityIdentifier("quick.mode")
                 // A mode can stop being available when the file list changes
                 // underneath it — drop a video, then remove it — and a

@@ -236,6 +236,59 @@ struct TagBatchTests {
         #expect(item.writtenTo == copy)
     }
 
+    @Test("copied tags paste onto a selection without touching title, season or episode")
+    func copyAndPasteTags() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = [
+            try makeFile(named: "Some.Show.S01E01.jpg", in: directory),
+            try makeFile(named: "Some.Show.S01E02.jpg", in: directory),
+            try makeFile(named: "Some.Show.S01E03.jpg", in: directory),
+        ]
+        let batch = TagBatch()
+        await batch.add(urls)
+        let items = batch.groups.flatMap(\.items)
+        try #require(items.count == 3)
+        let source = items[0]
+        source.title = "Pilot"
+        source.genre = "Drama"
+        source.creators = "A. Writer"
+        source.summary = "Where it begins."
+        source.kind = .tvShow
+        source.setArtwork(from: try Data(contentsOf: urls[0]))
+
+        // Nothing selected: nothing to copy from. Two selected: ambiguous.
+        #expect(!batch.canCopyTags)
+        batch.selection = [items[1].id, items[2].id]
+        #expect(!batch.canCopyTags)
+        batch.copyTags()
+        #expect(batch.copiedTags == nil)
+
+        batch.selection = [source.id]
+        #expect(batch.canCopyTags)
+        batch.copyTags()
+        #expect(batch.copiedTags?.genre == "Drama")
+
+        batch.selection = [items[1].id, items[2].id]
+        #expect(batch.canPasteTags)
+        batch.pasteTags()
+        for target in [items[1], items[2]] {
+            #expect(target.genre == "Drama")
+            #expect(target.creators == "A. Writer")
+            #expect(target.summary == "Where it begins.")
+            #expect(target.kind == .tvShow)
+            #expect(target.seriesName == "Some Show")
+            #expect(target.artwork != nil)
+            #expect(target.title.isEmpty, "the title is the target's own")
+            #expect(target.hasChanges)
+        }
+        #expect(items[1].episode == "2" && items[2].episode == "3", "numbering is the target's own")
+        #expect(source.title == "Pilot")
+
+        batch.removeAll()
+        #expect(batch.copiedTags == nil)
+    }
+
     @Test("writing in place changes the file itself")
     func writingInPlaceEditsTheOriginal() async throws {
         let directory = try makeDirectory()

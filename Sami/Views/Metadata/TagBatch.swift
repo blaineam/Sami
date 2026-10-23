@@ -146,6 +146,7 @@ final class TagBatch {
         report.removeAll()
         problem = nil
         folderGrants.removeAll()
+        copiedTags = nil
     }
 
     // MARK: - Folders
@@ -270,6 +271,35 @@ final class TagBatch {
     }
 
     /// Copies one file's descriptive tags onto the selection.
+    // MARK: - Copying between items
+
+    /// The tags last copied with ``copyTags()``, as the item's form stood,
+    /// unsaved edits included.
+    private(set) var copiedTags: MediaMetadata?
+
+    /// Whether there is exactly one item to copy from.
+    var canCopyTags: Bool { selectedItems.count == 1 }
+
+    /// Whether there is something copied and somewhere to paste it.
+    var canPasteTags: Bool { copiedTags != nil && !targets.isEmpty && !isWorking }
+
+    /// Keeps the selected item's tags for pasting onto others.
+    ///
+    /// Copied from the form rather than the file, so a file that was just
+    /// edited into shape can be the baseline before it is even written.
+    func copyTags() {
+        guard let source = selectedItems.first, selectedItems.count == 1 else { return }
+        copiedTags = source.edited
+    }
+
+    /// Puts the copied tags onto the selection — or onto every item when
+    /// nothing is selected — leaving each one's title, season and episode
+    /// as they are. See ``TagItem/pasteTags(from:)``.
+    func pasteTags() {
+        guard let copiedTags else { return }
+        for item in targets { item.pasteTags(from: copiedTags) }
+    }
+
     func importTags(from url: URL) async {
         isWorking = true
         problem = nil

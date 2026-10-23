@@ -432,6 +432,18 @@ final class TagItem: Identifiable {
     /// selection would make every episode claim to be the same one.
     func importTags(from metadata: MediaMetadata) {
         if let value = metadata.title { title = value }
+        pasteTags(from: metadata)
+    }
+
+    /// Takes the shared, descriptive tags from `metadata` and leaves the
+    /// fields that make this file its own — title, season and episode —
+    /// as they are.
+    ///
+    /// Copying one well-tagged file onto the rest of a folder is how a
+    /// baseline gets set: the cover, genre, creators, kind, show name and
+    /// summaries are usually the same across a season or a set, and the
+    /// title and numbering never are.
+    func pasteTags(from metadata: MediaMetadata) {
         if let value = metadata.summary { summary = value }
         if let value = metadata.longDescription { longDescription = value }
         if let value = metadata.genre { genre = value }

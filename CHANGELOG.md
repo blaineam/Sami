@@ -15,6 +15,12 @@
   system for a separate access grant per file, and on a mounted remote volume one of those
   timing out failed the whole selection before a single file reached the editor; a folder
   is one grant and one listing.
+- **Copy Tags and Paste Tags.** Select one well-tagged file in the Tag Editor and copy its
+  tags, then select the others and paste: the cover, genre, creators, kind, show name and
+  summaries come across, and each file's own title, season and episode are left alone. The
+  copy is taken from the form, so a file just edited into shape can be the baseline before
+  it is written. Both are in the toolbar and in a card's context menu. Copy From File…
+  stays for a source that is not in the list.
 - **Tag reads retry after a timeout.** A file on a mounted remote volume can answer a
   read only once its bytes arrive, and the mount gives up on a read that waits too long
   while the download carries on behind it. The first read of a large film's header is
@@ -23,6 +29,9 @@
   second try. Other failures are reported at once, as before.
 
 ### Fixed
+- **The Quick Task's mode selector no longer runs off the sheet.** With every mode on
+  offer — seven of them, with translated labels — the segmented control was wider than the
+  sheet. Past four modes it is now a row of buttons that wraps onto a second line.
 - **Tags can be written to a file on a mounted volume.** Saving to a film on the Enter
   Space volume failed with "couldn't be saved in the folder": the rewritten file is staged
   on the internal disk, and the system's replace refuses to move it across volumes. Sami
