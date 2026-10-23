@@ -151,7 +151,9 @@ enum LatheMetadata {
     /// What a file already says about itself.
     @concurrent nonisolated static func read(_ url: URL) async throws -> MediaMetadata {
         try await withAccess(to: url) {
-            try await MetadataReader().read(MediaSource(url))
+            try await retryingTimeouts {
+                try await MetadataReader().read(MediaSource(url))
+            }
         }
     }
 
@@ -161,7 +163,60 @@ enum LatheMetadata {
     /// an `async` wrapper here purely to guarantee it is not called on the
     /// main actor by accident.
     @concurrent nonisolated static func store(of url: URL) async -> MetadataStore? {
-        await withAccess(to: url) { try? MetadataStore.detect(at: url) }
+        await withAccess(to: url) {
+            try? await retryingTimeouts { try MetadataStore.detect(at: url) }
+        }
+    }
+
+    // MARK: - Timeouts
+
+    /// How many times a read that timed out is tried in all.
+    nonisolated static let timeoutAttempts = 3
+
+    /// Runs `body`, and runs it again after a pause when it failed with a
+    /// timeout, up to ``timeoutAttempts`` times in all.
+    ///
+    /// A file on a mounted remote volume answers a read only once the bytes
+    /// have arrived, and the mount gives up on a read that waits too long —
+    /// Enter Space's volume after ten seconds — while its download carries
+    /// on behind it. The first read of a large film's header is exactly
+    /// that read: it times out, and a moment later the same bytes are in
+    /// the cache and the same read is instant. Giving up on the first
+    /// timeout reported "Operation timed out" for most of a folder of films
+    /// that would all have opened on the second try.
+    ///
+    /// Only timeouts are retried: a missing file, a refusal or a damaged
+    /// header is the same on every try.
+    nonisolated static func retryingTimeouts<T>(
+        attempts: Int = timeoutAttempts, pause: Duration = .seconds(2),
+        _ body: () async throws -> T
+    ) async throws -> T {
+        var attempt = 1
+        while true {
+            do {
+                return try await body()
+            } catch {
+                guard attempt < attempts, isTimeout(error) else { throw error }
+                try await Task.sleep(for: pause * attempt)
+                attempt += 1
+            }
+        }
+    }
+
+    /// Whether `error` is a timeout, however it was wrapped.
+    ///
+    /// Lathe reports a failed read as its own error carrying the system's
+    /// message as text, so the chain of underlying errors is followed where
+    /// there is one and the message is read where there is not.
+    nonisolated static func isTimeout(_ error: Error) -> Bool {
+        var current: Error? = error
+        while let candidate = current {
+            let ns = candidate as NSError
+            if ns.domain == NSPOSIXErrorDomain && ns.code == Int(ETIMEDOUT) { return true }
+            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorTimedOut { return true }
+            current = ns.userInfo[NSUnderlyingErrorKey] as? Error
+        }
+        return error.localizedDescription.localizedCaseInsensitiveContains("timed out")
     }
 
     /// Where to look for a cover, as fractions of the video's length, in the

@@ -305,6 +305,32 @@ struct EnterSpaceLedgerProviderTests {
         #expect(f.provider.status(of: f.file, expecting: content) == .pending)
     }
 
+    @Test("The composite takes the strongest answer from every provider that can observe")
+    func compositeAnswers() {
+        let url = URL(fileURLWithPath: "/tmp/x")
+        func composite(_ a: UploadStatus, _ b: UploadStatus) -> UploadStatus {
+            CompositeUploadStatusProvider(providers: [ScriptedUploads([a]), ScriptedUploads([b])])
+                .status(of: url, expecting: content)
+        }
+        // A system flag that never flips must not hide the ledger's confirmation.
+        #expect(composite(.pending, .uploaded) == .uploaded)
+        #expect(composite(.uploading, .uploaded) == .uploaded)
+        // A failure is not outvoted by a flag.
+        #expect(composite(.uploaded, .failed("checksum")) == .failed("checksum"))
+        #expect(composite(.pending, .uploading) == .uploading)
+        #expect(composite(.pending, .pending) == .pending)
+        #expect(composite(.unknown, .pending) == .pending)
+        #expect(composite(.unknown, .unknown) == .unknown)
+        // Providers that cannot observe the file are not asked.
+        let blind = CompositeUploadStatusProvider(providers: [
+            ScriptedUploads([.failed("not mine")], observable: false), ScriptedUploads([.uploaded]),
+        ])
+        #expect(blind.status(of: url, expecting: content) == .uploaded)
+        let nobody = CompositeUploadStatusProvider(providers: [ScriptedUploads([.uploaded], observable: false)])
+        #expect(!nobody.canObserveUploads(at: url))
+        #expect(nobody.status(of: url, expecting: content) == .unknown)
+    }
+
     @Test("An upload recorded under the hidden partial name confirms the renamed file")
     func recordedUnderPartialName() throws {
         // VerifiedCopy writes `.IMG_1.HEIC.sami-partial` and renames it once

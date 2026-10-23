@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Coordinates materialization (and best-effort eviction) of File Provider-backed files.
 ///
@@ -56,22 +57,22 @@ actor RemoteFileCoordinator {
     func evictIfPossible(_ url: URL) async {
         guard VolumeInfo.classify(url).mayRequireMaterialization else { return }
 
-        // iCloud: evictUbiquitousItem drops the local cached copy and leaves the placeholder.
+        // iCloud, and on a Mac any File Provider's item, which reports itself
+        // ubiquitous too: evictUbiquitousItem drops the local copy and leaves
+        // the placeholder.
         if (try? url.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true {
             do {
                 try FileManager.default.evictUbiquitousItem(at: url)
+                Self.logger.notice("evicted \(url.lastPathComponent, privacy: .public)")
             } catch {
-                #if DEBUG
-                print("⚠️ iCloud eviction failed for \(url.lastPathComponent): \(error.localizedDescription)")
-                #endif
+                Self.logger.notice("eviction refused for \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
             return
         }
-
-        #if DEBUG
-        print("ℹ️ Eviction is not supported for this File Provider: \(url.lastPathComponent)")
-        #endif
+        Self.logger.notice("eviction not available for \(url.lastPathComponent, privacy: .public)")
     }
+
+    private static let logger = Logger(subsystem: "com.blainemiller.Sami", category: "Eviction")
 
     /// Convenience: materialize before running `block`, and evict after if requested.
     func withMaterialized<T>(

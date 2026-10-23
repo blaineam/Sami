@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // Deliberately no UIKit/AppKit imports (see VolumeInfo.swift).
 
@@ -57,6 +58,7 @@ nonisolated struct SystemUploadStatusProvider: UploadStatusProvider {
         ]
         guard let values = try? url.resourceValues(forKeys: keys),
               values.isUbiquitousItem == true else { return .unknown }
+        UploadDiagnostics.note(url, "system flags: uploaded=\(values.ubiquitousItemIsUploaded.map(String.init) ?? "nil") uploading=\(values.ubiquitousItemIsUploading.map(String.init) ?? "nil") error=\(values.ubiquitousItemUploadingError?.localizedDescription ?? "none")")
         if let error = values.ubiquitousItemUploadingError {
             return .failed(error.localizedDescription)
         }
@@ -66,7 +68,16 @@ nonisolated struct SystemUploadStatusProvider: UploadStatusProvider {
     }
 }
 
-/// Asks each provider in turn; the first that can observe `url` answers.
+/// Asks every provider that can observe `url`, and answers with the
+/// strongest thing any of them says.
+///
+/// Not "the first that can observe": on macOS a third-party File Provider's
+/// items answer `isUbiquitousItem == true` too, so the system flags claimed
+/// an Enter Space backup before the ledger was asked — and when those flags
+/// never said uploaded from inside the sandbox, the ledger's confirmation,
+/// checksum and all, went unread for the whole timeout. A failure from any
+/// provider wins (a ledger checksum mismatch is not outvoted by a flag), then
+/// a confirmation from any, then whatever progress is reported.
 nonisolated struct CompositeUploadStatusProvider: UploadStatusProvider {
     var providers: [any UploadStatusProvider]
 
@@ -75,8 +86,44 @@ nonisolated struct CompositeUploadStatusProvider: UploadStatusProvider {
     }
 
     func status(of url: URL, expecting expected: ExpectedContent) -> UploadStatus {
-        providers.first { $0.canObserveUploads(at: url) }?
-            .status(of: url, expecting: expected) ?? .unknown
+        var answers: [UploadStatus] = []
+        for provider in providers where provider.canObserveUploads(at: url) {
+            answers.append(provider.status(of: url, expecting: expected))
+        }
+        if let failed = answers.first(where: { if case .failed = $0 { return true } else { return false } }) {
+            return failed
+        }
+        if answers.contains(.uploaded) { return .uploaded }
+        if answers.contains(.uploading) { return .uploading }
+        if answers.contains(.pending) { return .pending }
+        return .unknown
+    }
+}
+
+/// What each provider saw, in the unified log, once per change per file:
+/// a confirmation can wait a quarter of an hour on one poll result, and
+/// nothing else says which check it is waiting on.
+nonisolated enum UploadDiagnostics {
+    private static let logger = Logger(subsystem: "com.blainemiller.Sami", category: "UploadConfirmation")
+    private static let last = LastNoted()
+
+    private final class LastNoted: @unchecked Sendable {
+        private let lock = NSLock()
+        private var byKey: [String: String] = [:]
+        /// True when `message` differs from the last one noted under `key`.
+        func changed(_ key: String, _ message: String) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if byKey[key] == message { return false }
+            if byKey.count > 256 { byKey.removeAll() }
+            byKey[key] = message
+            return true
+        }
+    }
+
+    static func note(_ url: URL, _ message: String) {
+        if last.changed(url.path + "|" + String(message.prefix(16)), message) {
+            logger.notice("\(url.lastPathComponent, privacy: .public): \(message, privacy: .public)")
+        }
     }
 }
 
@@ -182,23 +229,31 @@ nonisolated struct EnterSpaceLedgerStatusProvider: UploadStatusProvider {
 
     func status(of url: URL, expecting expected: ExpectedContent) -> UploadStatus {
         guard canObserveUploads(at: url) else { return .unknown }
-        guard let entry = entry(for: url) else { return .pending }
+        guard let entry = entry(for: url) else {
+            UploadDiagnostics.note(url, "ledger: no entry yet")
+            return .pending
+        }
         switch entry.state {
         case .failed:
             return .failed(entry.error ?? "upload failed")
         case .pending:
+            UploadDiagnostics.note(url, "ledger: uploading \(entry.key), \(entry.size) bytes, since \(entry.updatedAt)")
             return .uploading
         case .uploaded:
             let written = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
                 .contentModificationDate ?? .distantFuture
             // An older upload of the same name is not this file's upload.
-            guard entry.updatedAt.addingTimeInterval(tolerance) >= written else { return .pending }
+            guard entry.updatedAt.addingTimeInterval(tolerance) >= written else {
+                UploadDiagnostics.note(url, "ledger: entry for \(entry.key) is older than the file (uploaded \(entry.updatedAt), written \(written))")
+                return .pending
+            }
             guard entry.size == expected.size else {
                 return .failed("the remote has \(entry.size) bytes, expected \(expected.size)")
             }
             if let hash = entry.sha256, hash.lowercased() != expected.sha256.lowercased() {
                 return .failed("the remote's checksum doesn't match")
             }
+            UploadDiagnostics.note(url, "ledger: uploaded \(entry.key), \(entry.size) bytes, checksum \(entry.sha256 == nil ? "not recorded" : "matches")")
             return .uploaded
         }
     }

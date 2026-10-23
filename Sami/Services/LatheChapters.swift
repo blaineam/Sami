@@ -82,7 +82,9 @@ enum LatheChapters {
     /// How long the file is, in seconds, or nil when it will not say.
     nonisolated static func duration(of url: URL) async -> Double? {
         await LatheMetadata.withAccess(to: url) {
-            guard let time = try? await AVURLAsset(url: url).load(.duration),
+            guard let time = try? await LatheMetadata.retryingTimeouts({
+                      try await AVURLAsset(url: url).load(.duration)
+                  }),
                   time.isValid, time.isNumeric
             else { return nil }
             let seconds = time.seconds

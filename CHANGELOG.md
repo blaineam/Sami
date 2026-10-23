@@ -2,14 +2,30 @@
 
 ## v2.2.1
 
+### Added
+- **Backups are evicted from the local replica once confirmed.** A backup into a cloud
+  folder is meant to move the original off this device. Once every file of an asset —
+  originals, thumbnail, manifest — is confirmed stored, Sami asks the system to drop the
+  local copies and leave placeholders. Best effort: iCloud Drive everywhere, and on a Mac
+  any File Provider location; on iOS a third-party provider's files stay as they are.
+- **Tag reads retry after a timeout.** A file on a mounted remote volume can answer a
+  read only once its bytes arrive, and the mount gives up on a read that waits too long
+  while the download carries on behind it. The first read of a large film's header is
+  exactly that read. Sami now tries a timed-out read again, twice, a few seconds apart,
+  instead of reporting "Operation timed out" for a film that would have opened on the
+  second try. Other failures are reported at once, as before.
+
 ### Fixed
-- **Backups to an Enter Space folder no longer sit on "Verifying".** Sami writes each
-  backup under a hidden partial name and renames it once it has been read back. Enter
-  Space's File Provider records the upload under that first name, and the rename is a
-  move on the server that records nothing — so Sami waited the whole confirmation
-  timeout (15 minutes per file) for an upload record under the final name that could
-  never appear. The ledger is now checked under both names; a record under the partial
-  name is held to the same size and checksum as any other.
+- **Backups to an Enter Space folder no longer sit on "Verifying".** Two causes. Sami
+  writes each backup under a hidden partial name and renames it once it has been read
+  back; Enter Space's File Provider records the upload under whichever name it first saw,
+  so the ledger is now checked under both. And on a Mac a third-party File Provider's
+  files report themselves as ubiquitous items, so Sami asked the system's own upload flags
+  and never the ledger; every check that can observe a file is now asked, a confirmation
+  from any of them counts, and a failure from any of them (a ledger checksum mismatch,
+  say) wins. What each check saw is written to the unified log under the
+  `UploadConfirmation` category, once per change, so a wait can be read rather than
+  guessed at.
 - **Pause pauses.** Pressing Pause marked the task paused, and the very next progress
   tick marked it running again, so a run never stopped. Pause now holds the run at the
   next item boundary — the file or photo in flight finishes first, shown as "Pausing…",

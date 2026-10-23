@@ -183,6 +183,9 @@ nonisolated struct PhotoArchive: Sendable {
             let manifestURL = folder.appendingPathComponent(stem + ArchiveManifest.fileSuffix)
             try await writeManifest(
                 manifest, to: manifestURL, staging: staging, uploadProgress: uploadProgress)
+            // Every file is confirmed stored on the destination, so the
+            // local replica need not keep a second copy of each original.
+            await Self.evictFromReplica(written + [manifestURL])
             return ArchivedAsset(manifest: manifest, manifestURL: manifestURL)
         } catch {
             // Half a backup must not look like a whole one. The manifest is
@@ -191,6 +194,23 @@ nonisolated struct PhotoArchive: Sendable {
             for url in written { try? FileManager.default.removeItem(at: url) }
             throw error
         }
+    }
+
+    /// Drops the local copies of files a File Provider destination has
+    /// confirmed it holds, leaving the placeholders.
+    ///
+    /// A backup to a cloud folder is meant to move the original off this
+    /// device; without this, every original stayed materialised in the
+    /// provider's local replica and the device lost nothing. Only after the
+    /// whole asset is on the destination — the manifest last — and best
+    /// effort: an eviction the provider refuses leaves a local copy, not a
+    /// missing backup. A location that is not a File Provider's is left
+    /// alone, and on iOS a third-party provider's items cannot be evicted
+    /// from here, so there it is iCloud Drive only.
+    private static func evictFromReplica(_ urls: [URL]) async {
+        guard let first = urls.first, VolumeInfo.classify(first).mayRequireMaterialization else { return }
+        let coordinator = RemoteFileCoordinator()
+        for url in urls { await coordinator.evictIfPossible(url) }
     }
 
     /// Records the compressed copy that replaced the original, so the two can
