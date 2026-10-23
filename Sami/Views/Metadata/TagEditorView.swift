@@ -408,7 +408,7 @@ struct TagEditorView: View {
     private var progressBar: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(batch.activity ?? String(localized: "Working…"))
+                Text(activityText)
                     .font(.caption)
                 Spacer(minLength: 0)
                 if batch.total > 0 {
@@ -422,12 +422,27 @@ struct TagEditorView: View {
                     .accessibilityIdentifier("tags.cancel")
             }
             ProgressView(
-                value: Double(batch.completed),
+                value: min(batch.progressValue, Double(max(batch.total, 1))),
                 total: Double(max(batch.total, 1)))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    /// The batch's activity, with the phase and percentage of the file in
+    /// flight when one is being written.
+    private var activityText: String {
+        guard let item = batch.writing, let stage = item.saveProgress else {
+            return batch.activity ?? String(localized: "Working…")
+        }
+        let name = item.displayName
+        switch stage {
+        case .rewriting(let fraction):
+            return String(localized: "Rewriting \(name) — \(Int(fraction * 100))%")
+        case .copyingBack(let fraction):
+            return String(localized: "Copying \(name) back — \(Int(fraction * 100))%")
+        }
     }
 
     private var reportFooter: some View {

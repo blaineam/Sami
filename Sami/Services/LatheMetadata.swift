@@ -377,8 +377,28 @@ enum LatheMetadata {
     ///   the same staging directory and installed in the same single step as
     ///   the tags, so a save is one replacement of the original, not two. See
     ///   ``LatheChapters`` for why chapters are a second pass at all.
+    /// Where a write has got to. A tag write is a rewrite of the whole file
+    /// followed by a copy back over the original — on a mounted remote
+    /// volume, minutes for a film — and without this the batch counter sat
+    /// on "0 of 1" for the whole of it and read as a hang.
+    nonisolated enum WriteProgress: Sendable, Equatable {
+        /// The container is being rewritten into the staging folder;
+        /// `fraction` is bytes staged over the original's size.
+        case rewriting(fraction: Double)
+        /// The rewrite is being copied in beside the original.
+        case copyingBack(fraction: Double)
+
+        var fraction: Double {
+            switch self {
+            case .rewriting(let f): return f * 0.5
+            case .copyingBack(let f): return 0.5 + f * 0.5
+            }
+        }
+    }
+
     @concurrent nonisolated static func write(
-        _ metadata: MediaMetadata, to url: URL, chapters: [Chapter]? = nil
+        _ metadata: MediaMetadata, to url: URL, chapters: [Chapter]? = nil,
+        progress: (@Sendable (WriteProgress) -> Void)? = nil
     ) async throws {
         if chapters != nil, case .unsupported(let reason) = LatheChapters.support(for: url) {
             throw LatheChapters.Failure.unsupported(reason)
@@ -402,10 +422,34 @@ enum LatheMetadata {
             // extension, and a staging file called `tmp` would be written as
             // the wrong kind of file or refused outright.
             let working = staging.appendingPathComponent(url.lastPathComponent)
-            _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
+            // The writer reports nothing while it runs, so its output file
+            // is watched instead: a passthrough rewrite grows at the pace
+            // the original is read, so staged bytes over source bytes is a
+            // fair fraction.
+            let sourceSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Double.init) ?? 0
+            let watcher: Task<Void, Never>? = progress.map { report in
+                Task.detached {
+                    report(.rewriting(fraction: 0))
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        guard sourceSize > 0,
+                              let size = try? working.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                        else { continue }
+                        report(.rewriting(fraction: min(Double(size) / sourceSize, 0.99)))
+                    }
+                }
+            }
+            do {
+                _ = try await MetadataWriter().write(metadata, to: url, writingTo: working)
+            } catch {
+                watcher?.cancel()
+                throw error
+            }
+            watcher?.cancel()
+            progress?(.rewriting(fraction: 1))
 
             guard let chapters else {
-                try install(working, over: url)
+                try install(working, over: url, progress: progress)
                 return
             }
             // In a folder of its own so the name — and so the container —
@@ -416,7 +460,7 @@ enum LatheMetadata {
                 at: chaptered, withIntermediateDirectories: true)
             let final = chaptered.appendingPathComponent(url.lastPathComponent)
             try await LatheChapters.remux(working, to: final, chapters: chapters)
-            try install(final, over: url)
+            try install(final, over: url, progress: progress)
         }
     }
 
@@ -436,13 +480,17 @@ enum LatheMetadata {
     /// not atomic, so a crash partway through leaves a truncated file. It is
     /// still better than refusing to save at all, and it is the only thing
     /// available when someone has picked one file out of a folder.
-    private nonisolated static func install(_ working: URL, over url: URL) throws {
+    private nonisolated static func install(
+        _ working: URL, over url: URL,
+        progress: (@Sendable (WriteProgress) -> Void)? = nil
+    ) throws {
         do {
             _ = try FileManager.default.replaceItemAt(url, withItemAt: working)
+            progress?(.copyingBack(fraction: 1))
             return
         } catch {
             if isCrossDevice(error) {
-                try installBesideAndRename(working, over: url)
+                try installBesideAndRename(working, over: url, progress: progress)
                 return
             }
             guard isPermissionDenied(error) else { throw error }
@@ -462,12 +510,15 @@ enum LatheMetadata {
     /// hidden name and then renamed over it: `rename(2)` replaces in one
     /// step on the destination, and a failure before it leaves the original
     /// untouched with only the hidden copy to remove, which is done here.
-    nonisolated static func installBesideAndRename(_ working: URL, over url: URL) throws {
+    nonisolated static func installBesideAndRename(
+        _ working: URL, over url: URL,
+        progress: (@Sendable (WriteProgress) -> Void)? = nil
+    ) throws {
         let sibling = url.deletingLastPathComponent()
             .appendingPathComponent(".\(url.lastPathComponent).sami-tags")
         try? FileManager.default.removeItem(at: sibling)
         do {
-            try FileManager.default.copyItem(at: working, to: sibling)
+            try copy(working, to: sibling, progress: progress)
             guard rename(sibling.path, url.path) == 0 else {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno),
                               userInfo: [NSFilePathErrorKey: url.path])
@@ -476,6 +527,32 @@ enum LatheMetadata {
             try? FileManager.default.removeItem(at: sibling)
             throw error
         }
+    }
+
+    /// A copy in chunks, so there is something to report; `copyItem` says
+    /// nothing until it is done, which for gigabytes over a mounted volume
+    /// is minutes of silence.
+    private nonisolated static func copy(
+        _ source: URL, to destination: URL,
+        progress: (@Sendable (WriteProgress) -> Void)?
+    ) throws {
+        let total = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Double.init) ?? 0
+        guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
+        }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+        var copied: Double = 0
+        progress?(.copyingBack(fraction: 0))
+        while let chunk = try input.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
+            try output.write(contentsOf: chunk)
+            copied += Double(chunk.count)
+            if total > 0 { progress?(.copyingBack(fraction: min(copied / total, 0.99))) }
+        }
+        try output.synchronize()
+        progress?(.copyingBack(fraction: 1))
     }
 
     private nonisolated static func isCrossDevice(_ error: Error) -> Bool {

@@ -183,6 +183,14 @@ final class TagItem: Identifiable {
     private(set) var isLoading = false
     private(set) var isSearching = false
     private(set) var isSaving = false
+
+    /// Where the save has got to, while `isSaving`; nil otherwise.
+    private(set) var saveProgress: LatheMetadata.WriteProgress?
+
+    /// For a write the batch runs on this item's behalf (into a copy).
+    func noteSaveProgress(_ stage: LatheMetadata.WriteProgress?) {
+        saveProgress = stage
+    }
     private(set) var problem: String?
     private(set) var saved = false
 
@@ -464,11 +472,16 @@ final class TagItem: Identifiable {
         }
         isSaving = true
         problem = nil
-        defer { isSaving = false }
+        saveProgress = .rewriting(fraction: 0)
+        defer { isSaving = false; saveProgress = nil }
 
         do {
             let metadata = edited
-            try await LatheMetadata.write(metadata, to: url, chapters: chaptersToWrite(into: url))
+            try await LatheMetadata.write(
+                metadata, to: url, chapters: chaptersToWrite(into: url),
+                progress: { stage in
+                    Task { @MainActor in self.saveProgress = stage }
+                })
             // Re-read rather than assume: a store drops fields it cannot
             // represent — an MP3 has nowhere to put a season number — and the
             // form should show what the file now actually says, not what was
@@ -491,6 +504,7 @@ final class TagItem: Identifiable {
     /// tagged file elsewhere, and claiming this one was written would be a
     /// lie the next save would act on.
     func markWritten(to target: URL) {
+        saveProgress = nil
         writtenTo = target
         saved = true
         problem = nil

@@ -41,6 +41,15 @@ final class TagBatch {
     private(set) var activity: String?
     private(set) var completed = 0
     private(set) var total = 0
+
+    /// The item being written, so the progress bar can show how far
+    /// through its file the write is.
+    private(set) var writing: TagItem?
+
+    /// Whole files done plus the fraction of the one in flight.
+    var progressValue: Double {
+        Double(completed) + (writing?.saveProgress?.fraction ?? 0)
+    }
     private(set) var problem: String?
 
     /// What the last write actually did, per file, so a partial failure names
@@ -374,6 +383,8 @@ final class TagBatch {
             }
             guard let source = item.url else { completed += 1; continue }
             activity = "\(convert ? "Converting" : "Writing") \(item.displayName)"
+            writing = item
+            defer { writing = nil }
 
             // Checked before anything is copied or converted, so a list with a
             // chapter past the end costs nothing but the message.
@@ -400,7 +411,10 @@ final class TagBatch {
                     // the new file and the original is left untouched.
                     try await LatheMetadata.write(
                         item.edited, to: target,
-                        chapters: item.chaptersToWrite(into: target))
+                        chapters: item.chaptersToWrite(into: target),
+                        progress: { stage in
+                            Task { @MainActor in item.noteSaveProgress(stage) }
+                        })
                     item.markWritten(to: target)
                     report.append("\(item.displayName) → \(target.lastPathComponent)")
                 }

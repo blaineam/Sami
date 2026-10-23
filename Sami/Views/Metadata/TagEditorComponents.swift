@@ -94,6 +94,19 @@ struct TagItemCard: View {
 
     @ViewBuilder
     private var statusBadge: some View {
+        if item.isSaving {
+            ProgressView(value: item.saveProgress?.fraction ?? 0)
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+                .padding(4)
+                .background(.ultraThinMaterial, in: Circle())
+        } else {
+            statusSymbol
+        }
+    }
+
+    @ViewBuilder
+    private var statusSymbol: some View {
         switch item.status {
         case .untagged:
             EmptyView()
