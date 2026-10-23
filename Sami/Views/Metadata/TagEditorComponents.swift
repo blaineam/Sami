@@ -95,7 +95,10 @@ struct TagItemCard: View {
     @ViewBuilder
     private var statusBadge: some View {
         if item.isSaving {
-            ProgressView(value: item.saveProgress?.fraction ?? 0)
+            // The phase's own fraction, the same number the progress bar's
+            // text shows; an overall figure here beside a per-phase one
+            // there read as two different answers.
+            ProgressView(value: item.saveProgress?.phaseFraction ?? 0)
                 .progressViewStyle(.circular)
                 .controlSize(.small)
                 .padding(4)

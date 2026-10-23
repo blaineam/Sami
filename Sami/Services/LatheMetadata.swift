@@ -398,6 +398,13 @@ enum LatheMetadata {
             case .copyingBack(let f): return 0.7 + f * 0.3
             }
         }
+
+        /// How far through the current phase, which is what the text says.
+        var phaseFraction: Double {
+            switch self {
+            case .fetching(let f), .rewriting(let f), .copyingBack(let f): return f
+            }
+        }
     }
 
     /// Whether `url` sits on a different volume from the staging folder.
@@ -587,12 +594,13 @@ enum LatheMetadata {
         }
     }
 
-    /// The size of every file directly inside `folder`.
+    /// The size of every file directly inside `folder`, read fresh.
     private nonisolated static func bytes(in folder: URL) -> Double {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         return names.reduce(0) { sum, name in
-            sum + Double((try? folder.appendingPathComponent(name)
-                .resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            let path = folder.appendingPathComponent(name).path
+            let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int64 ?? 0
+            return sum + Double(size)
         }
     }
 
@@ -617,8 +625,11 @@ enum LatheMetadata {
             Task.detached {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(500))
+                    // Asked through FileManager, not the URL: a URL caches
+                    // the resource values it has read, so the same URL asked
+                    // every half second answered the first size forever.
                     guard total > 0,
-                          let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                          let size = (try? FileManager.default.attributesOfItem(atPath: destination.path))?[.size] as? Int64
                     else { continue }
                     report(.copyingBack(fraction: min(Double(size) / total, 0.99)))
                 }

@@ -527,10 +527,12 @@ final class TagItem: Identifiable {
     /// Compared case-insensitively, so a file that differs only in case is
     /// left alone rather than renamed to itself.
     func preferredFileName(for url: URL) -> String? {
-        let cleanTitle = Self.fileNameSafe(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        // Quotes around a title are punctuation from a release name that
+        // found its way into the tag ('Belle'), not part of the name.
+        let cleanTitle = Self.fileNameSafe(Self.unquoted(title))
         guard !cleanTitle.isEmpty else { return nil }
         var stem = cleanTitle
-        var series = Self.fileNameSafe(seriesName.trimmingCharacters(in: .whitespacesAndNewlines))
+        var series = Self.fileNameSafe(Self.unquoted(seriesName))
         var seasonNumber = Int(season.trimmingCharacters(in: .whitespaces))
         var episodeNumber = Int(episode.trimmingCharacters(in: .whitespaces))
         // A store that cannot hold show fields (an image's, say) hands them

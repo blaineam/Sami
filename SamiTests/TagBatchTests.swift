@@ -361,6 +361,11 @@ struct TagBatchTests {
         // The preferred name is nil when it already matches, case aside.
         #expect(filmItem.preferredFileName(for: directory.appendingPathComponent("a film- part 2-3.jpg")) == nil)
         #expect(TagItem.fileNameSafe("..hidden?*") == "hidden")
+        // A quoted title names the file without the quotes.
+        filmItem.title = "'Belle'"
+        #expect(filmItem.preferredFileName(for: directory.appendingPathComponent("x.jpg")) == "Belle.jpg")
+        filmItem.title = "“Howl's Moving Castle”"
+        #expect(filmItem.preferredFileName(for: directory.appendingPathComponent("x.jpg")) == "Howl's Moving Castle.jpg")
     }
 
     @Test("writing in place changes the file itself")
