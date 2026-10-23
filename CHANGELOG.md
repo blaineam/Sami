@@ -23,6 +23,11 @@
   second try. Other failures are reported at once, as before.
 
 ### Fixed
+- **Tags can be written to a file on a mounted volume.** Saving to a film on the Enter
+  Space volume failed with "couldn't be saved in the folder": the rewritten file is staged
+  on the internal disk, and the system's replace refuses to move it across volumes. Sami
+  now copies the rewrite in beside the original under a hidden name and renames it over
+  the original in one step; a failure before that leaves the original untouched.
 - **Edit Tags no longer beachballs with a library loaded.** Each card decoded its film's
   full cover art from the file's bytes on the main thread, on every update of the grid —
   and an embedded cover can be ten megabytes. With a couple of hundred films loading, the

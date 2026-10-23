@@ -441,12 +441,51 @@ enum LatheMetadata {
             _ = try FileManager.default.replaceItemAt(url, withItemAt: working)
             return
         } catch {
+            if isCrossDevice(error) {
+                try installBesideAndRename(working, over: url)
+                return
+            }
             guard isPermissionDenied(error) else { throw error }
         }
         // Deliberately NOT `.atomic`: an atomic write stages a sibling in the
         // destination's directory, which is the permission we have just been
         // refused, so it would fail in exactly the same way.
         try Data(contentsOf: working).write(to: url)
+    }
+
+    /// The replacement for a file on another volume than the staging folder.
+    ///
+    /// `replaceItemAt` refuses with "cross-device link" when the rewrite is
+    /// staged on the internal disk and the original lives on a mounted
+    /// volume — a film on the Enter Space volume, say — rather than copying
+    /// it across. So the rewrite is copied in beside the original under a
+    /// hidden name and then renamed over it: `rename(2)` replaces in one
+    /// step on the destination, and a failure before it leaves the original
+    /// untouched with only the hidden copy to remove, which is done here.
+    nonisolated static func installBesideAndRename(_ working: URL, over url: URL) throws {
+        let sibling = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).sami-tags")
+        try? FileManager.default.removeItem(at: sibling)
+        do {
+            try FileManager.default.copyItem(at: working, to: sibling)
+            guard rename(sibling.path, url.path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno),
+                              userInfo: [NSFilePathErrorKey: url.path])
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: sibling)
+            throw error
+        }
+    }
+
+    private nonisolated static func isCrossDevice(_ error: Error) -> Bool {
+        var current: Error? = error
+        while let candidate = current {
+            let ns = candidate as NSError
+            if ns.domain == NSPOSIXErrorDomain && ns.code == Int(EXDEV) { return true }
+            current = ns.userInfo[NSUnderlyingErrorKey] as? Error
+        }
+        return false
     }
 
     private nonisolated static func isPermissionDenied(_ error: Error) -> Bool {
