@@ -29,6 +29,12 @@
   second try. Other failures are reported at once, as before.
 
 ### Fixed
+- **Write Tags writes only the files that changed.** A whole folder selected and Write
+  pressed queued every file, and each write is a full rewrite of the film — on a mounted
+  remote volume, minutes a file — so an unchanged film cost as much as a changed one for
+  nothing. Files without changes are now left alone and counted in the report. Conversion
+  still takes every file, since it produces a new one either way. A Cancel button on the
+  progress bar stops a batch write, or a folder load, after the file in flight.
 - **The Quick Task's mode selector no longer runs off the sheet.** With every mode on
   offer — seven of them, with translated labels — the segmented control was wider than the
   sheet. Past four modes it is now a row of buttons that wraps onto a second line.

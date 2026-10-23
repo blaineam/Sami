@@ -28,6 +28,16 @@ final class TagBatch {
     // MARK: - Progress
 
     private(set) var isWorking = false
+
+    /// Set by Cancel. The file in flight finishes — a rewrite cannot be
+    /// left half done — and the batch stops before the next one.
+    private(set) var cancelRequested = false
+
+    func cancel() {
+        guard isWorking else { return }
+        cancelRequested = true
+        activity = String(localized: "Stopping after this file…")
+    }
     private(set) var activity: String?
     private(set) var completed = 0
     private(set) var total = 0
@@ -113,7 +123,9 @@ final class TagBatch {
             try? FileManager.default.startDownloadingUbiquitousItem(at: url)
         }
 
+        cancelRequested = false
         for url in fresh {
+            if cancelRequested { break }
             activity = String(localized: "Reading \(url.lastPathComponent)")
             let item = TagItem()
             await item.open(url)
@@ -340,11 +352,26 @@ final class TagBatch {
         report.removeAll()
         defer { isWorking = false; activity = nil }
 
-        let working = targets
+        // Only files with something to write. A whole folder selected and
+        // Write pressed queued every file, and each write is a rewrite of
+        // the film — on a mounted remote volume, minutes a file — so an
+        // unchanged file costs the same as a changed one for nothing.
+        // Conversion is different: it produces a new file either way.
+        let candidates = targets
+        let working = convert ? candidates : candidates.filter(\.hasChanges)
+        let unchanged = candidates.count - working.count
+        if unchanged > 0 {
+            report.append(String(localized: "\(unchanged) files had no changes and were left alone."))
+        }
         total = working.count
         completed = 0
+        cancelRequested = false
 
         for item in working {
+            if cancelRequested {
+                report.append(String(localized: "Stopped. \(total - completed) files were not written."))
+                break
+            }
             guard let source = item.url else { completed += 1; continue }
             activity = "\(convert ? "Converting" : "Writing") \(item.displayName)"
 

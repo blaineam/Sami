@@ -416,6 +416,10 @@ struct TagEditorView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+                Button("Cancel") { batch.cancel() }
+                    .controlSize(.small)
+                    .disabled(batch.cancelRequested)
+                    .accessibilityIdentifier("tags.cancel")
             }
             ProgressView(
                 value: Double(batch.completed),

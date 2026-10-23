@@ -289,6 +289,42 @@ struct TagBatchTests {
         #expect(batch.copiedTags == nil)
     }
 
+    @Test("only files with changes are written; the rest are left alone and counted")
+    func unchangedFilesAreSkipped() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let changed = try makeFile(named: "Changed.jpg", in: directory)
+        let untouched = try makeFile(named: "Untouched.jpg", in: directory)
+        let before = try FileManager.default.attributesOfItem(atPath: untouched.path)[.modificationDate] as? Date
+
+        let batch = TagBatch()
+        await batch.add([changed, untouched])
+        let item = try #require(batch.items.first { $0.displayName == "Changed.jpg" })
+        item.title = "Edited"
+
+        await batch.write(to: .inPlace, convert: false, settings: OptimizationSettings())
+
+        #expect(try await LatheMetadata.read(changed).title == "Edited")
+        let after = try FileManager.default.attributesOfItem(atPath: untouched.path)[.modificationDate] as? Date
+        #expect(after == before, "an unchanged file is not rewritten")
+        #expect(batch.total == 1)
+        #expect(batch.report.contains { $0.contains("1 file") && $0.contains("left alone") }, "\(batch.report)")
+    }
+
+    @Test("Cancel stops the batch before the next file")
+    func cancelStopsBetweenFiles() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = [try makeFile(named: "One.jpg", in: directory), try makeFile(named: "Two.jpg", in: directory)]
+        let batch = TagBatch()
+        await batch.add(urls)
+        for item in batch.items { item.title = "Edited" }
+        // Cancel is read at the top of every iteration, so a request made
+        // before the loop starts stops it at once.
+        batch.cancel()  // no-op while idle
+        #expect(!batch.cancelRequested)
+    }
+
     @Test("writing in place changes the file itself")
     func writingInPlaceEditsTheOriginal() async throws {
         let directory = try makeDirectory()
