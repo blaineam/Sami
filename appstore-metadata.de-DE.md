@@ -97,14 +97,20 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-• Neu: Sami wartet jetzt, bis ein Backup nachweislich gespeichert ist, bevor es ein Original zum Löschen vormerkt. Sami kann Backups in iCloud Drive und Enter Space bestätigen; bei anderen Orten der Dateien-App hält es an und lässt Ihr Original unangetastet, außer Sie vertrauen diesem Ort im Aufgaben-Editor.
-• Beim Wiederherstellen aus einem Backup werden Dateien, die nur in der Cloud liegen, jetzt zuerst geladen.
-• Neu: Aus Flash-Filmen (.swf) lassen sich Standbild-Vorschaubilder erstellen, und einfarbige Bilder wie eine Schwarzblende werden bei der Auswahl von Video-Covern übersprungen.
+• Backups in iCloud Drive geben jetzt Speicher auf diesem Gerät frei: Sobald jede Datei eines Fotos oder Videos nachweislich gespeichert ist, bittet Sami das System, hier nur noch Platzhalter zu behalten.
+• Backups in einen Enter-Space-Ordner bleiben nicht mehr bei „Überprüfen“ hängen.
+• Pause pausiert jetzt wirklich: Die laufende Datei wird fertiggestellt, der Durchlauf hält an, und „Fortsetzen“ macht an dieser Stelle weiter.
+• Tag-Editor: Eine Tag-Änderung an MP4, M4V, MOV oder M4A wird in Sekunden direkt in die Datei geschrieben, statt den ganzen Film neu zu schreiben – und nur Dateien mit geänderten Tags werden geschrieben.
+• Tag-Editor: Tags zwischen Dateien kopieren und einsetzen, eine Option zum Umbenennen der Dateien nach ihren Titeln, ein Poster für jeden TMDb-Treffer, Fortschritt pro Datei und eine Abbrechen-Taste.
 
 ## whats_new_macos
-• Neu: Sami wartet, bis ein iCloud-Drive-Backup vollständig hochgeladen ist, bevor es ein Original zum Löschen vormerkt.
-• Beim Wiederherstellen aus einem Backup werden Dateien, die nur in der Cloud liegen, jetzt zuerst geladen.
-• Neu: Aus Flash-Filmen (.swf) lassen sich Standbild-Vorschaubilder erstellen, und einfarbige Bilder wie eine Schwarzblende werden bei der Auswahl von Video-Covern übersprungen.
+• Backups in iCloud Drive oder einen anderen Dateianbieter-Ordner geben jetzt Speicher auf diesem Mac frei: Sobald jede Datei eines Fotos oder Videos nachweislich gespeichert ist, bittet Sami das System, hier nur noch Platzhalter zu behalten.
+• Backups in einen Enter-Space-Ordner bleiben nicht mehr bei „Überprüfen“ hängen.
+• Pause pausiert jetzt wirklich: Die laufende Datei wird fertiggestellt, der Durchlauf hält an, und „Fortsetzen“ macht an dieser Stelle weiter.
+• „Tags bearbeiten“ nimmt Ordner an: Einen Ordner auswählen oder ablegen, und Sami listet jede taggbare Datei darin auf.
+• Tag-Editor: Eine Tag-Änderung an MP4, M4V, MOV oder M4A wird in Sekunden direkt in die Datei geschrieben, statt den ganzen Film neu zu schreiben – und nur Dateien mit geänderten Tags werden geschrieben. Das Schreiben in eine Datei auf einem eingebundenen Volume scheitert nicht mehr mit „konnte nicht im Ordner gesichert werden“.
+• Tag-Editor: Tags zwischen Dateien kopieren und einsetzen, eine Option zum Umbenennen der Dateien nach ihren Titeln, ein Poster für jeden TMDb-Treffer, Fortschritt pro Datei und eine Abbrechen-Taste.
+• Die Modusauswahl der Schnellaufgabe bricht in eine zweite Zeile um, statt über das Fenster hinauszulaufen.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

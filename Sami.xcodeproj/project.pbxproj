@@ -238,7 +238,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */,
-				0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */,
+				0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0DD0C55D2F2AFF5400BE6B9F /* Products */;
@@ -452,7 +452,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Sami/Sami.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
@@ -529,7 +529,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Sami/SamiRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
@@ -745,14 +745,15 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = ../../../../../scripts/Lathe;
-		};
-/* End XCLocalSwiftPackageReference section */
-
 /* Begin XCRemoteSwiftPackageReference section */
+		0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/blaineam/Lathe.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.4.0;
+			};
+		};
 		A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/blaineam/MillerKit";
@@ -766,32 +767,32 @@
 /* Begin XCSwiftPackageProductDependency section */
 		0D9F55153058995D00726EF8 /* Lathe */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = Lathe;
 		};
 		0D9F55183058995D00726EF9 /* LatheLookup */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = LatheLookup;
 		};
 		0D9F551A3058995D00726EFA /* LatheMP3 */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = LatheMP3;
 		};
 		0D9F551C3058995D00726EFB /* LatheSWF */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = LatheSWF;
 		};
 		0D9F55223058995D00726EFD /* LatheAV1 */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = LatheAV1;
 		};
 		0D9F551E3058995D00726EFC /* LatheSWFRender */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0D9F55143058995D00726EF8 /* XCLocalSwiftPackageReference "Lathe" */;
+			package = 0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */;
 			productName = LatheSWFRender;
 		};
 		F7664BB38AB80519F63D477C /* MillerKit */ = {

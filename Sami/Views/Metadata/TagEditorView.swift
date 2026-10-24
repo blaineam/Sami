@@ -185,6 +185,10 @@ struct TagEditorView: View {
             .disabled(batch.items.isEmpty || batch.isWorking)
             .help("Copies the descriptive tags out of another file into these.")
 
+            // On iOS these two live in a card's context menu only: seven
+            // toolbar items overflow an iPhone's navigation bar into a menu,
+            // and Write Tags is the one action that must stay on the bar.
+            #if os(macOS)
             // One well-tagged file as the baseline for the rest: copy from
             // the selected item, paste onto a selection. Title, season and
             // episode are left alone on paste; the rest comes across.
@@ -205,6 +209,7 @@ struct TagEditorView: View {
             .accessibilityIdentifier("tags.paste")
             .disabled(!batch.canPasteTags)
             .help("Puts the copied tags onto the selected files, leaving each one's title, season and episode as they are.")
+            #endif
 
             Button {
                 showingWrite = true

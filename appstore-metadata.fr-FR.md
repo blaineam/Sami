@@ -97,14 +97,20 @@ compression photo,compresser vidéo,réduire pdf,nettoyage stockage,optimiser m�
 Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des médias. Comparez chaque modification avant de valider. Automatisez avec Shortcuts.
 
 ## whats_new
-• Nouveau : Sami attend désormais que la sauvegarde soit confirmée comme enregistrée avant de mettre un original en file de suppression. Il peut confirmer les sauvegardes sur iCloud Drive et Enter Space ; pour les autres emplacements de l’app Fichiers, il s’arrête et laisse votre original intact, sauf si vous faites confiance à cet emplacement dans l’éditeur de tâches.
-• Lors d’une restauration depuis une sauvegarde, les fichiers stockés uniquement dans le cloud sont d’abord téléchargés.
-• Nouveau : les animations Flash (.swf) peuvent devenir des vignettes fixes, et les images unies, comme un fondu au noir, sont ignorées lors du choix de la pochette d’une vidéo.
+• Les sauvegardes dans iCloud Drive libèrent désormais de l'espace sur cet appareil : dès que chaque fichier d'une photo ou d'une vidéo est confirmé comme stocké, Sami demande au système de ne garder ici que des fichiers de substitution.
+• Les sauvegardes vers un dossier Enter Space ne restent plus bloquées sur « Vérification ».
+• Pause met vraiment en pause. Le fichier en cours se termine, l'exécution s'arrête et Reprendre continue à partir de là.
+• Éditeur de tags : une modification de tags sur un MP4, M4V, MOV ou M4A est écrite dans le fichier lui-même en quelques secondes au lieu de réécrire tout le film, et seuls les fichiers dont les tags ont changé sont écrits.
+• Éditeur de tags : Copier et Coller les tags entre fichiers, une option pour renommer les fichiers d'après leur titre, une affiche pour chaque correspondance TMDb, la progression par fichier et un bouton Annuler.
 
 ## whats_new_macos
-• Nouveau : Sami attend qu’une sauvegarde iCloud Drive soit entièrement envoyée avant de mettre un original en file de suppression.
-• Lors d’une restauration depuis une sauvegarde, les fichiers stockés uniquement dans le cloud sont d’abord téléchargés.
-• Nouveau : les animations Flash (.swf) peuvent devenir des vignettes fixes, et les images unies, comme un fondu au noir, sont ignorées lors du choix de la pochette d’une vidéo.
+• Les sauvegardes dans iCloud Drive ou dans un autre dossier de fournisseur de fichiers libèrent désormais de l'espace sur ce Mac : dès que chaque fichier d'une photo ou d'une vidéo est confirmé comme stocké, Sami demande au système de ne garder ici que des fichiers de substitution.
+• Les sauvegardes vers un dossier Enter Space ne restent plus bloquées sur « Vérification ».
+• Pause met vraiment en pause. Le fichier en cours se termine, l'exécution s'arrête et Reprendre continue à partir de là.
+• Modifier les tags accepte les dossiers : choisissez ou déposez un dossier et Sami liste tous les fichiers taggables qu'il contient.
+• Éditeur de tags : une modification de tags sur un MP4, M4V, MOV ou M4A est écrite dans le fichier lui-même en quelques secondes au lieu de réécrire tout le film, et seuls les fichiers dont les tags ont changé sont écrits. L'écriture dans un fichier d'un volume monté n'échoue plus avec « n'a pas pu être enregistré dans le dossier ».
+• Éditeur de tags : Copier et Coller les tags entre fichiers, une option pour renommer les fichiers d'après leur titre, une affiche pour chaque correspondance TMDb, la progression par fichier et un bouton Annuler.
+• Le sélecteur de mode de la Tâche rapide passe sur une seconde ligne au lieu de déborder de la feuille.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

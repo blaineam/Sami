@@ -97,14 +97,20 @@ comprimir fotos,optimizar video,comprimir pdf,liberar espacio,reducir fotos,limp
 Recupera gigas de almacenamiento con optimización inteligente. Compara cada cambio antes de aplicarlo. Automatízalo con Shortcuts.
 
 ## whats_new
-• Nuevo: Sami ahora espera a que una copia de seguridad esté confirmada como guardada antes de poner un original en cola para borrarlo. Puede confirmar copias en iCloud Drive y Enter Space; en otras ubicaciones de la app Archivos se detiene y deja intacto tu original, salvo que confíes en esa ubicación en el editor de tareas.
-• Al restaurar desde una copia de seguridad, los archivos que solo están en la nube se descargan primero.
-• Nuevo: las películas Flash (.swf) pueden convertirse en miniaturas fijas, y al elegir la carátula de un vídeo se omiten los fotogramas lisos, como un fundido a negro.
+• Las copias de seguridad en iCloud Drive ahora liberan espacio en este dispositivo: cuando cada archivo de una foto o un vídeo está confirmado como guardado, Sami pide al sistema que conserve aquí solo marcadores de posición.
+• Las copias en una carpeta de Enter Space ya no se quedan en "Verificando".
+• Pausar ahora pausa. El archivo en curso termina, la ejecución se detiene y Reanudar continúa desde ahí.
+• Editor de etiquetas: un cambio de etiquetas en un MP4, M4V, MOV o M4A se escribe en el propio archivo en segundos, en lugar de reescribir toda la película, y solo se escriben los archivos cuyas etiquetas cambiaron.
+• Editor de etiquetas: Copiar y Pegar etiquetas entre archivos, una opción para renombrar los archivos con sus títulos, un póster para cada coincidencia de TMDb, progreso por archivo y un botón Cancelar.
 
 ## whats_new_macos
-• Nuevo: Sami espera a que una copia en iCloud Drive termine de subirse antes de poner un original en cola para borrarlo.
-• Al restaurar desde una copia de seguridad, los archivos que solo están en la nube se descargan primero.
-• Nuevo: las películas Flash (.swf) pueden convertirse en miniaturas fijas, y al elegir la carátula de un vídeo se omiten los fotogramas lisos, como un fundido a negro.
+• Las copias de seguridad en iCloud Drive o en otra carpeta de un proveedor de archivos ahora liberan espacio en este Mac: cuando cada archivo de una foto o un vídeo está confirmado como guardado, Sami pide al sistema que conserve aquí solo marcadores de posición.
+• Las copias en una carpeta de Enter Space ya no se quedan en "Verificando".
+• Pausar ahora pausa. El archivo en curso termina, la ejecución se detiene y Reanudar continúa desde ahí.
+• Editar etiquetas acepta carpetas: elige o arrastra una carpeta y Sami lista todos los archivos etiquetables que contiene.
+• Editor de etiquetas: un cambio de etiquetas en un MP4, M4V, MOV o M4A se escribe en el propio archivo en segundos, en lugar de reescribir toda la película, y solo se escriben los archivos cuyas etiquetas cambiaron. Escribir en un archivo de un volumen montado ya no falla con "no se pudo guardar en la carpeta".
+• Editor de etiquetas: Copiar y Pegar etiquetas entre archivos, una opción para renombrar los archivos con sus títulos, un póster para cada coincidencia de TMDb, progreso por archivo y un botón Cancelar.
+• El selector de modo de la Tarea rápida pasa a una segunda línea en lugar de salirse de la hoja.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

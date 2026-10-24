@@ -200,9 +200,18 @@ struct QuickTaskView: View {
     /// Segments while they fit; a wrapping row of buttons once they would
     /// not. Seven modes with translated labels ran off the edge of the
     /// 500pt sheet as a segmented control, which cannot wrap.
+    ///
+    /// Only the Mac wraps. On an iPhone the wrapped buttons take two or three
+    /// rows and squeeze the file list below them to a single visible row, so
+    /// the segmented control stays there, as it always was.
     @ViewBuilder
     private var modePicker: some View {
-        if availableModes.count <= 4 {
+        #if os(macOS)
+        let wraps = availableModes.count > 4
+        #else
+        let wraps = false
+        #endif
+        if !wraps {
             Picker("", selection: $mode) {
                 ForEach(availableModes) { Text($0.label).tag($0) }
             }

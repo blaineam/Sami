@@ -97,14 +97,20 @@ comprimere foto,ottimizzare video,comprimi pdf,libera spazio,ridurre foto,pulizi
 Recupera gigabyte di spazio con l'ottimizzazione intelligente dei media. Confronta ogni modifica prima di applicarla. Automatizza con Shortcuts.
 
 ## whats_new
-• Novità: Sami ora aspetta che un backup sia confermato come salvato prima di mettere in coda un originale per l’eliminazione. Può confermare i backup su iCloud Drive ed Enter Space; per le altre posizioni dell’app File si ferma e lascia intatto il tuo originale, a meno che tu non decida di fidarti di quella posizione nell’editor dei task.
-• Quando ripristini da un backup, i file presenti solo nel cloud vengono scaricati per primi.
-• Novità: i filmati Flash (.swf) possono diventare miniature statiche e, scegliendo la copertina di un video, i fotogrammi uniformi come una dissolvenza al nero vengono saltati.
+• I backup in iCloud Drive ora liberano spazio su questo dispositivo: quando ogni file di una foto o di un video è confermato come archiviato, Sami chiede al sistema di conservare qui solo i segnaposto.
+• I backup in una cartella di Enter Space non restano più fermi su "Verifica".
+• Pausa ora mette davvero in pausa. Il file in corso viene completato, l'esecuzione si ferma e Riprendi continua da lì.
+• Editor dei tag: una modifica ai tag di un MP4, M4V, MOV o M4A viene scritta direttamente nel file in pochi secondi invece di riscrivere l'intero film, e vengono scritti solo i file con tag modificati.
+• Editor dei tag: Copia e Incolla tag tra file, un'opzione per rinominare i file con i loro titoli, una locandina per ogni corrispondenza TMDb, avanzamento per file e un pulsante Annulla.
 
 ## whats_new_macos
-• Novità: Sami aspetta che un backup su iCloud Drive sia stato caricato completamente prima di mettere in coda un originale per l’eliminazione.
-• Quando ripristini da un backup, i file presenti solo nel cloud vengono scaricati per primi.
-• Novità: i filmati Flash (.swf) possono diventare miniature statiche e, scegliendo la copertina di un video, i fotogrammi uniformi come una dissolvenza al nero vengono saltati.
+• I backup in iCloud Drive o in un'altra cartella di un provider di file ora liberano spazio su questo Mac: quando ogni file di una foto o di un video è confermato come archiviato, Sami chiede al sistema di conservare qui solo i segnaposto.
+• I backup in una cartella di Enter Space non restano più fermi su "Verifica".
+• Pausa ora mette davvero in pausa. Il file in corso viene completato, l'esecuzione si ferma e Riprendi continua da lì.
+• Modifica tag accetta le cartelle: scegli o trascina una cartella e Sami elenca ogni file taggabile al suo interno.
+• Editor dei tag: una modifica ai tag di un MP4, M4V, MOV o M4A viene scritta direttamente nel file in pochi secondi invece di riscrivere l'intero film, e vengono scritti solo i file con tag modificati. La scrittura su un file in un volume montato non fallisce più con "impossibile salvare nella cartella".
+• Editor dei tag: Copia e Incolla tag tra file, un'opzione per rinominare i file con i loro titoli, una locandina per ogni corrispondenza TMDb, avanzamento per file e un pulsante Annulla.
+• Il selettore di modalità dell'Attività rapida va a capo su una seconda riga invece di uscire dal foglio.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
