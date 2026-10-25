@@ -331,6 +331,33 @@ struct EnterSpaceLedgerProviderTests {
         #expect(nobody.status(of: url, expecting: content) == .unknown)
     }
 
+    @Test("A backed-up photo backed up again is confirmed by the new upload, not the old entry")
+    func newerPartialEntryBeatsAnOldFinalEntry() throws {
+        // The first run left an `uploaded` entry under the final name. The
+        // second run's upload is only under the partial name; the old entry
+        // is older than the file Sami just wrote, and used to be all it saw.
+        let f = try fixture(); defer { f.cleanup() }
+        let finalKey = "pcloud/Photos/2026/IMG_1.HEIC"
+        let partialKey = "pcloud/Photos/2026/.IMG_1.HEIC.sami-partial"
+        UploadLedger.record(
+            UploadLedgerEntry(key: finalKey, state: .uploaded, size: 14, remoteModTime: nil,
+                              sha256: "aa11", updatedAt: Date().addingTimeInterval(-3600), error: nil),
+            in: f.ledger)
+        #expect(f.provider.status(of: f.file, expecting: content) == .pending)
+
+        UploadLedger.record(
+            UploadLedgerEntry(key: partialKey, state: .pending, size: 14, remoteModTime: nil,
+                              sha256: nil, updatedAt: Date().addingTimeInterval(5), error: nil),
+            in: f.ledger)
+        #expect(f.provider.status(of: f.file, expecting: content) == .uploading)
+
+        UploadLedger.record(
+            UploadLedgerEntry(key: partialKey, state: .uploaded, size: 14, remoteModTime: nil,
+                              sha256: "aa11", updatedAt: Date().addingTimeInterval(5), error: nil),
+            in: f.ledger)
+        #expect(f.provider.status(of: f.file, expecting: content) == .uploaded)
+    }
+
     @Test("An upload recorded under the hidden partial name confirms the renamed file")
     func recordedUnderPartialName() throws {
         // VerifiedCopy writes `.IMG_1.HEIC.sami-partial` and renames it once

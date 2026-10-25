@@ -259,7 +259,7 @@ nonisolated struct EnterSpaceLedgerStatusProvider: UploadStatusProvider {
     }
 
     /// The entry for `url`: under its own name, or under the hidden partial
-    /// name `VerifiedCopy` wrote it as.
+    /// name `VerifiedCopy` wrote it as — whichever is newer.
     ///
     /// The extension records an upload under the name the file had when its
     /// bytes went up, and the rename that follows is a server-side move
@@ -267,12 +267,19 @@ nonisolated struct EnterSpaceLedgerStatusProvider: UploadStatusProvider {
     /// and renamed to `IMG_1.HEIC` once it has been read back, so its upload
     /// is in the ledger under the first name only — and a lookup of the
     /// final name alone waited the whole timeout for an entry that could
-    /// never appear. The final name is still tried first: a file written
-    /// straight to its name (or renamed before the extension saw it) is
-    /// recorded there, and that entry is the newer one.
+    /// never appear. A file written straight to its name (or renamed before
+    /// the extension saw it) is recorded under the final name.
+    ///
+    /// Both can exist at once: backing a photo up again leaves the first
+    /// run's entry under the final name, and the new upload only under the
+    /// partial one. Taking whichever was found first read the old entry as
+    /// "older than the file" for the whole timeout, so the newest wins.
     private func entry(for url: URL) -> UploadLedgerEntry? {
-        if let entry = entry(forPath: url) { return entry }
-        return entry(forPath: VerifiedCopy.partialURL(for: url))
+        let final = entry(forPath: url)
+        let partial = entry(forPath: VerifiedCopy.partialURL(for: url))
+        guard let final else { return partial }
+        guard let partial else { return final }
+        return partial.updatedAt > final.updatedAt ? partial : final
     }
 
     /// The longest tail of the URL's path that is a ledger key.

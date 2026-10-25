@@ -95,10 +95,12 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
+• Backing a photo or video up to an Enter Space folder again no longer sits on "Verifying".
 • Compressing a library with Live Photos no longer freezes at "Encoding".
 • Cancelling a task and running it again no longer flickers between the old progress and "Scanning", and the cancelled run no longer carries on beside the new one.
 
 ## whats_new_macos
+• Backing a photo or video up to an Enter Space folder again no longer sits on "Verifying".
 • Compressing a library with Live Photos no longer freezes at "Encoding".
 • Cancelling a task and running it again no longer flickers between the old progress and "Scanning", and the cancelled run no longer carries on beside the new one.
 

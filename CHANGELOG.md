@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.2.3
+
+### Fixed
+- **Backing a photo up again no longer sits on "Verifying" for fifteen minutes.** A backup is
+  written under a hidden partial name and renamed once it has been read back, and Enter
+  Space records the upload under the first name. Backing up a photo that an earlier run had
+  already backed up left that run's entry under the final name; Sami found it first, read it
+  as older than the new file, and never looked at the new upload's own entry. Whichever of
+  the two entries is newer now decides.
+
 ## v2.2.2
 
 ### Fixed
