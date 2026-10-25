@@ -465,18 +465,32 @@ enum LivePhotoService {
             at: stillImageTime.isValid && stillImageTime >= .zero ? stillImageTime : .zero)
         guard reader.startReading() else { throw Failure.cannotWriteVideo }
 
-        while let sample = videoOutput.copyNextSampleBuffer() {
-            while !videoInput.isReadyForMoreMediaData { await Task.yield() }
-            guard videoInput.append(sample) else { break }
-        }
-        videoInput.markAsFinished()
-
-        if let audioInput, let audioOutput {
-            while let sample = audioOutput.copyNextSampleBuffer() {
-                while !audioInput.isReadyForMoreMediaData { await Task.yield() }
-                guard audioInput.append(sample) else { break }
+        // Both tracks are fed together. The writer interleaves them, so once it
+        // holds enough video it stops taking more until the audio catches up:
+        // writing every video sample before any audio waits on a buffer that
+        // can no longer drain, and spins there forever.
+        var videoDone = false
+        var audioDone = audioInput == nil
+        while !(videoDone && audioDone) {
+            var fed = false
+            if !videoDone, videoInput.isReadyForMoreMediaData {
+                if let sample = videoOutput.copyNextSampleBuffer(), videoInput.append(sample) {
+                    fed = true
+                } else {
+                    videoInput.markAsFinished()
+                    videoDone = true
+                }
             }
-            audioInput.markAsFinished()
+            if !audioDone, let audioInput, let audioOutput, audioInput.isReadyForMoreMediaData {
+                if let sample = audioOutput.copyNextSampleBuffer(), audioInput.append(sample) {
+                    fed = true
+                } else {
+                    audioInput.markAsFinished()
+                    audioDone = true
+                }
+            }
+            if writer.status == .failed { break }
+            if !fed { try await Task.sleep(for: .milliseconds(2)) }
         }
 
         await writer.finishWriting()
