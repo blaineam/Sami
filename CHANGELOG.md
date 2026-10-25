@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.2.2
+
+### Fixed
+- **Optimizing a library with Live Photos no longer freezes at "Encoding".** Re-pairing a
+  compressed Live Photo wrote every video sample before any audio, and the writer, which
+  interleaves the two, stopped accepting video until audio arrived: the app spun on a full
+  buffer at 100%+ CPU with the bar stuck. The tracks are now fed together.
+- **Cancelling a task and running it again no longer flashes between the old progress and
+  "Scanning".** Cancel left the item in flight to finish, and its progress ticks and final
+  status kept landing on the task's card beside the new run's own, which also let the
+  cancelled run carry on to its next item alongside the new one. Each run now holds a
+  generation; a cancelled or superseded run is ignored by the card and stops at its next check.
+
 ## v2.2.1
 
 ### Added
@@ -37,10 +50,6 @@
   second try. Other failures are reported at once, as before.
 
 ### Fixed
-- **Optimizing a library with Live Photos no longer freezes at "Encoding".** Re-pairing a
-  compressed Live Photo wrote every video sample before any audio, and the writer, which
-  interleaves the two, stopped accepting video until audio arrived: the app spun on a full
-  buffer at 100%+ CPU with the bar stuck. The tracks are now fed together.
 - **Every TMDb candidate shows its poster,** loaded as its row appears; the list used to
   stop at ten.
 - **A tag change no longer rewrites the film.** Tags on an MP4, M4V, MOV or M4A are now

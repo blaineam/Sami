@@ -95,20 +95,12 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-• Backups into iCloud Drive now free space on this device: once every file of a photo or video is confirmed stored, Sami asks the system to keep only placeholders here.
-• Backups to an Enter Space folder no longer sit on "Verifying".
-• Pause now pauses. The file in flight finishes, the run holds, and Resume carries on from there.
-• Tag Editor: a tag change on an MP4, M4V, MOV or M4A is written into the file in place in seconds instead of rewriting the whole film, and only files whose tags changed are written.
-• Tag Editor: Copy Tags and Paste Tags between files, an option to rename files to their titles, a poster for every TMDb match, progress per file and a Cancel button.
+• Compressing a library with Live Photos no longer freezes at "Encoding".
+• Cancelling a task and running it again no longer flickers between the old progress and "Scanning", and the cancelled run no longer carries on beside the new one.
 
 ## whats_new_macos
-• Backups into iCloud Drive or another File Provider folder now free space on this Mac: once every file of a photo or video is confirmed stored, Sami asks the system to keep only placeholders here.
-• Backups to an Enter Space folder no longer sit on "Verifying".
-• Pause now pauses. The file in flight finishes, the run holds, and Resume carries on from there.
-• Edit Tags takes folders: choose or drop a folder and Sami lists every taggable file inside it.
-• Tag Editor: a tag change on an MP4, M4V, MOV or M4A is written into the file in place in seconds instead of rewriting the whole film, and only files whose tags changed are written. Writing to a file on a mounted volume no longer fails with "couldn't be saved in the folder".
-• Tag Editor: Copy Tags and Paste Tags between files, an option to rename files to their titles, a poster for every TMDb match, progress per file and a Cancel button.
-• The Quick Task's mode selector wraps onto a second line instead of running off the sheet.
+• Compressing a library with Live Photos no longer freezes at "Encoding".
+• Cancelling a task and running it again no longer flickers between the old progress and "Scanning", and the cancelled run no longer carries on beside the new one.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

@@ -117,6 +117,18 @@ final class TaskExecutor {
     private func startTaskExecution(
         _ task: TaskDefinition, preSelection: TaskPreviewSelection?, origin: Origin
     ) async {
+        // A run cancelled a moment ago may still be finishing its item. Its
+        // generation is no longer current, so it neither paints this run's
+        // card nor goes on to the next item; see `AppState.runGeneration`.
+        let generation = appState.beginRun()
+        await RunScope.$generation.withValue(generation) {
+            await executeTask(task, preSelection: preSelection, origin: origin)
+        }
+    }
+
+    private func executeTask(
+        _ task: TaskDefinition, preSelection: TaskPreviewSelection?, origin: Origin
+    ) async {
         // Startup run-condition gate. We check before we spin up services or
         // touch the store so a blocked task can be set to paused cheaply.
         if case .blocked(let reason) = evaluateConditions(for: task, origin: origin) {
@@ -202,7 +214,7 @@ final class TaskExecutor {
         } catch {
             await MainActor.run {
                 appState.setTaskStatus(.failed(error: error.localizedDescription), for: task.id)
-                appState.isOptimizing = false
+                if appState.isCurrentRun { appState.isOptimizing = false }
             }
 
             // One-off shortcut job: record the failure on the activity board
@@ -237,7 +249,7 @@ final class TaskExecutor {
         let config = task.optimizationConfig
 
         // Check for cancellation before starting scan
-        guard appState.isOptimizing else {
+        guard appState.isRunActive else {
             appState.setTaskStatus(.idle, for: task.id)
             return
         }
@@ -267,14 +279,14 @@ final class TaskExecutor {
                 needsAlbumMembership: task.scanNeedsAlbumMembership,
                 progressCallback: { [appState] found, _ in
                     Task { @MainActor in
-                        if appState.isOptimizing {
+                        if appState.isRunActive {
                             appState.setTaskStatus(.scanning(found: found), for: task.id)
                         }
                     }
                 }
             )
 
-            guard appState.isOptimizing else {
+            guard appState.isRunActive else {
                 appState.setTaskStatus(.idle, for: task.id)
                 return
             }
@@ -316,7 +328,7 @@ final class TaskExecutor {
             // Pause takes effect here, between items, once the one in
             // flight has finished. A cancel while paused ends the wait.
             await appState.waitWhilePaused()
-            guard appState.isOptimizing else { break }
+            guard appState.isRunActive else { break }
 
             if case .blocked(let reason) = evaluateConditions(for: task, origin: origin) {
                 await pauseForCondition(task: task, reason: reason)
@@ -547,7 +559,7 @@ final class TaskExecutor {
         // If you want backup for a folder task, tick the box in the task editor.
 
         // Check for cancellation before starting scan
-        guard appState.isOptimizing else {
+        guard appState.isRunActive else {
             await MainActor.run {
                 appState.setTaskStatus(.idle, for: task.id)
             }
@@ -608,7 +620,7 @@ final class TaskExecutor {
         }
 
         // Check for cancellation after scan completes
-        guard appState.isOptimizing else {
+        guard appState.isRunActive else {
             await MainActor.run {
                 appState.setTaskStatus(.idle, for: task.id)
             }
@@ -685,7 +697,7 @@ final class TaskExecutor {
             // Pause takes effect here, between files, once the one in
             // flight has finished. A cancel while paused ends the wait.
             await appState.waitWhilePaused()
-            guard appState.isOptimizing else { break }
+            guard appState.isRunActive else { break }
 
             // Run-condition gate: environment may have changed mid-run (power
             // unplugged, Low Data Mode toggled, Low Power Mode kicked in). Pause
@@ -816,8 +828,10 @@ final class TaskExecutor {
                 let snapshot = appState.optimizationProgress
                 appState.setTaskStatus(.paused(progress: snapshot), for: task.id)
             }
-            appState.isOptimizing = false
-            appState.runningTaskId = nil
+            if appState.isCurrentRun {
+                appState.isOptimizing = false
+                appState.runningTaskId = nil
+            }
         }
         #if DEBUG
         print("⏸ Task '\(task.name)' paused: \(reason)")

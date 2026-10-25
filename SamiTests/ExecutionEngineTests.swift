@@ -611,3 +611,53 @@ struct FolderTaskRunTests {
         #expect(settings.imageQuality == task.optimizationConfig.imageQuality)
     }
 }
+
+// MARK: - Cancel, then run again
+
+@MainActor
+@Suite("A cancelled run and its replacement")
+struct RunGenerationTests {
+
+    /// Cancelling leaves the item in flight to finish. Its ticks used to land
+    /// on the task's card beside the new run's "Scanning", so the card
+    /// flashed between the two.
+    @Test("a cancelled run's progress and status no longer reach the card")
+    func cancelledRunIsIgnored() {
+        let state = AppState()
+        let taskID = UUID()
+
+        let first = state.beginRun()
+        RunScope.$generation.withValue(first) {
+            state.setTaskStatus(.scanning(found: 0), for: taskID)
+            state.isOptimizing = true
+            state.runningTaskId = taskID
+        }
+        state.cancelOptimization()
+
+        let second = state.beginRun()
+        RunScope.$generation.withValue(second) {
+            state.setTaskStatus(.scanning(found: 0), for: taskID)
+            state.isOptimizing = true
+            state.runningTaskId = taskID
+        }
+
+        // The first run, still finishing its item.
+        RunScope.$generation.withValue(first) {
+            #expect(!state.isRunActive)
+            state.updateCurrentItemProgress(
+                assetId: "old", fileName: "old.jpg", phase: .encoding, progress: 0.4)
+            state.setTaskStatus(.failed(error: "stale"), for: taskID)
+            state.finishOptimization()
+        }
+
+        #expect(state.optimizationProgress.currentItem == nil)
+        #expect(state.isOptimizing)
+        if case .scanning = state.taskStatuses[taskID] {} else {
+            Issue.record("the new run's status was overwritten: \(String(describing: state.taskStatuses[taskID]))")
+        }
+
+        RunScope.$generation.withValue(second) {
+            #expect(state.isRunActive)
+        }
+    }
+}

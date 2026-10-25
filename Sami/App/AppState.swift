@@ -101,6 +101,31 @@ final class AppState {
 
     // MARK: - Optimization State (per-task now, kept for compatibility)
     var isOptimizing = false
+
+    /// Which run owns the progress UI. Cancelling does not stop a run on the
+    /// spot: the item in flight finishes, and its progress ticks, results and
+    /// final status kept landing on the task's card, so a new run started
+    /// straight after flashed between the old run's bar and its own
+    /// "Scanning". Every run takes a generation when it starts and cancel
+    /// takes the next one; a run that no longer holds the current generation
+    /// is ignored here and stops at its next check.
+    private(set) var runGeneration = 0
+
+    /// Starts a run's generation. Anything the run does must happen inside
+    /// `RunScope.$generation.withValue(_:)` for it to be told apart.
+    func beginRun() -> Int {
+        runGeneration += 1
+        return runGeneration
+    }
+
+    /// False inside a run that has been cancelled or superseded. Code outside
+    /// any run has no generation and is always current.
+    var isCurrentRun: Bool {
+        RunScope.generation.map { $0 == runGeneration } ?? true
+    }
+
+    /// The run asking is the current one and has not been stopped.
+    var isRunActive: Bool { isOptimizing && isCurrentRun }
     var optimizationProgress: OptimizationProgress = OptimizationProgress()
     var currentOptimizationAsset: String?
     private var lastProgressUpdate: Date = .distantPast  // Throttle progress updates
@@ -362,6 +387,7 @@ final class AppState {
     }
 
     func setTaskStatus(_ status: TaskStatus, for taskId: UUID) {
+        guard isCurrentRun else { return }
         taskStatuses[taskId] = status
         if case .completed = status {
             runningTaskId = nil
@@ -401,6 +427,7 @@ final class AppState {
     // MARK: - Progress Updates
     @MainActor
     func startOptimization(taskId: UUID, totalItems: Int, totalBytes: Int64) {
+        guard isCurrentRun else { return }
         isOptimizing = true
         runningTaskId = taskId
         pauseRequested = false
@@ -438,6 +465,7 @@ final class AppState {
     /// cap writes to `optimizationProgress` at 10 Hz so intermediate phase ticks don't
     /// trigger SwiftUI re-renders back-to-back.
     func updateCurrentItemProgress(assetId: String, fileName: String, phase: ProcessingPhase, progress: Double) {
+        guard isCurrentRun else { return }
         let now = Date()
         let isNewItem = optimizationProgress.currentItem?.assetId != assetId
         let isPhaseChange = optimizationProgress.currentItem?.phase != phase
@@ -475,6 +503,7 @@ final class AppState {
     /// flicker. We mark the item as finished and leave it visible until the next file's
     /// `.loading` phase replaces it. The `finishOptimization` call clears it on batch end.
     func completeCurrentItem(bytesProcessed: Int64, success: Bool) {
+        guard isCurrentRun else { return }
         if success {
             optimizationProgress.overall.completedItems += 1
         } else {
@@ -492,10 +521,13 @@ final class AppState {
     }
 
     func addCompletedResult(_ result: OptimizationResult, for taskId: UUID) {
+        // A cancelled run's last item still counts as done work, and it is
+        // kept; only the live card ignores it.
         taskCompletedResults[taskId, default: []].append(result)
     }
 
     func finishOptimization() {
+        guard isCurrentRun else { return }
         isOptimizing = false
         pauseRequested = false
         pauseReached = false
@@ -573,6 +605,7 @@ final class AppState {
     }
 
     func cancelOptimization() {
+        runGeneration += 1
         isOptimizing = false
         pauseRequested = false
         pauseReached = false
@@ -706,4 +739,10 @@ enum SamiScreenshotMode {
             totalOriginalSize: 4_120_000_000, totalOptimizedSize: 1_180_000_000, duration: 92.4)
         return [first.id: .completed(summary: summary)]
     }
+}
+
+/// The run the current code belongs to, carried by the task so progress
+/// callbacks created inside a run (`Task { @MainActor in … }`) keep it.
+enum RunScope {
+    @TaskLocal static var generation: Int?
 }
