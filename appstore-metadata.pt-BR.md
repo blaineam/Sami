@@ -97,14 +97,16 @@ comprimir foto,otimizar vídeo,comprimir pdf,liberar espaço,reduzir imagem,comp
 Recupere gigabytes com otimização inteligente de mídia. Veja cada mudança lado a lado antes de aplicar. Automatize com o Shortcuts.
 
 ## whats_new
-• Fazer backup de uma foto ou vídeo em uma pasta do Enter Space de novo não fica mais preso em "Verificando".
-• Compactar uma biblioteca com Live Photos não trava mais em "Codificando".
-• Cancelar uma tarefa e executá-la de novo não faz mais o progresso alternar entre o valor anterior e "Verificando", e a execução cancelada não continua mais em paralelo com a nova.
+• Compartilhe com o Sami de qualquer lugar: envie fotos, arquivos RAW de câmera, vídeos, áudio e PDFs do Fotos, do Arquivos e de outros apps e escolha como otimizá-los.
+• Salve os resultados na fototeca ou em qualquer pasta do Arquivos.
+• Arquivos RAW de câmera agora são comprimidos na otimização rápida. Antes, eles apareciam na lista e eram ignorados sem aviso. TIFF, BMP, GIF e AVIF também são processados, e o que não pode ser otimizado agora explica o motivo.
+• Escolha HEIF, JPEG e outros formatos, com cor de 10 bits para RAW. A compressão de RAW usa muito menos memória.
 
 ## whats_new_macos
-• Fazer backup de uma foto ou vídeo em uma pasta do Enter Space de novo não fica mais preso em "Verificando".
-• Compactar uma biblioteca com Live Photos não trava mais em "Codificando".
-• Cancelar uma tarefa e executá-la de novo não faz mais o progresso alternar entre o valor anterior e "Verificando", e a execução cancelada não continua mais em paralelo com a nova.
+• Arquivos RAW de câmera agora são comprimidos na otimização rápida. Antes, eles apareciam na lista e eram ignorados sem aviso. TIFF, BMP, GIF e AVIF também são processados, e o que não pode ser otimizado agora explica o motivo.
+• Escolha HEIF, JPEG e outros formatos, com cor de 10 bits para RAW. A compressão de RAW usa muito menos memória.
+• Salve os resultados na fototeca ou em uma pasta à sua escolha. Arquivos existentes nunca são sobrescritos.
+• Corrigido o salvamento de resultados cujo tipo de arquivo mudava na otimização.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

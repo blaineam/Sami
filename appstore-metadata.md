@@ -95,14 +95,16 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-• Backing a photo or video up to an Enter Space folder again no longer sits on "Verifying".
-• Compressing a library with Live Photos no longer freezes at "Encoding".
-• Cancelling a task and running it again no longer flickers between the old progress and "Scanning", and the cancelled run no longer carries on beside the new one.
+• Share to Sami from anywhere: send photos, camera RAW files, videos, audio and PDFs from Photos, Files and other apps, then choose how to optimize them.
+• Save the results to your Photos library or to any folder in Files.
+• Camera RAW files shared or opened in Quick Optimization are now compressed. Before, they were listed and then skipped without a word. TIFF, BMP, GIF and AVIF are handled too, and anything that can't be optimized now says why.
+• Choose HEIF, JPEG and other formats, with 10-bit color for RAW. RAW compression uses far less memory.
 
 ## whats_new_macos
-• Backing a photo or video up to an Enter Space folder again no longer sits on "Verifying".
-• Compressing a library with Live Photos no longer freezes at "Encoding".
-• Cancelling a task and running it again no longer flickers between the old progress and "Scanning", and the cancelled run no longer carries on beside the new one.
+• Camera RAW files in Quick Optimization are now compressed. Before, they were listed and then skipped without a word. TIFF, BMP, GIF and AVIF are handled too, and anything that can't be optimized now says why.
+• Choose HEIF, JPEG and other formats, with 10-bit color for RAW. RAW compression uses far less memory.
+• Save results to your Photos library or to a folder you choose. Saving never overwrites a file already there.
+• Fixed saving results whose file type changed during optimization.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

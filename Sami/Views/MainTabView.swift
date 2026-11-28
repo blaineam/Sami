@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
+    #if os(iOS)
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -154,8 +157,22 @@ struct MainTabView: View {
         .onOpenURL { url in
             // Custom-scheme URLs only. Opened *files* arrive at the app
             // delegate instead, which is why the hand-off registers there.
+            if url.scheme == ShareInbox.urlScheme {
+                appState.importSharedItems()
+                return
+            }
             handoff.receive(url)
         }
+        #if os(iOS)
+        // However Sami comes forward — the share sheet may not have been able
+        // to open it — what was shared is waiting.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { appState.importSharedItems() }
+        }
+        .onChange(of: appState.showingQuickTask) { _, showing in
+            if !showing { appState.importSharedItems() }
+        }
+        #endif
         .onAppear {
             handoff.onDelivery = { delivery in apply(delivery) }
             // The delegate owns the receiver that actually gets file opens,

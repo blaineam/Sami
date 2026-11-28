@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5A11E0000000000000000001 /* SamiShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A11E0000000000000000002 /* SamiShare.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		0D9F55163058995D00726EF8 /* Lathe in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55153058995D00726EF8 /* Lathe */; };
 		0D9F55173058995D00726EF9 /* LatheLookup in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55183058995D00726EF9 /* LatheLookup */; };
 		0D9F55193058995D00726EFA /* LatheMP3 in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F551A3058995D00726EFA /* LatheMP3 */; };
@@ -17,6 +18,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		5A11E0000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0DD0C5542F2AFF5400BE6B9F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A11E0000000000000000004;
+			remoteInfo = SamiShare;
+		};
 		0DD0C56C2F2AFF5500BE6B9F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 0DD0C5542F2AFF5400BE6B9F /* Project object */;
@@ -33,13 +41,35 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		5A11E0000000000000000005 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5A11E0000000000000000001 /* SamiShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		5A11E0000000000000000002 /* SamiShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SamiShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DD0C55C2F2AFF5400BE6B9F /* Sami.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sami.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DD0C56B2F2AFF5500BE6B9F /* SamiTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SamiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DD0C5752F2AFF5500BE6B9F /* SamiUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SamiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		5A11E0000000000000000006 /* Exceptions for "SamiShare" folder in "SamiShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 5A11E0000000000000000004 /* SamiShare */;
+		};
 		0DD0C5C12F2B054800BE6B9F /* Exceptions for "Sami" folder in "Sami" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -50,6 +80,19 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		5A11E0000000000000000007 /* SamiShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5A11E0000000000000000006 /* Exceptions for "SamiShare" folder in "SamiShare" target */,
+			);
+			path = SamiShare;
+			sourceTree = "<group>";
+		};
+		5A11E0000000000000000008 /* SamiShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SamiShared;
+			sourceTree = "<group>";
+		};
 		0DD0C55E2F2AFF5400BE6B9F /* Sami */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -71,6 +114,13 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		5A11E000000000000000000A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0DD0C5592F2AFF5400BE6B9F /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -108,6 +158,8 @@
 				0DD0C55E2F2AFF5400BE6B9F /* Sami */,
 				0DD0C56E2F2AFF5500BE6B9F /* SamiTests */,
 				0DD0C5782F2AFF5500BE6B9F /* SamiUITests */,
+				5A11E0000000000000000007 /* SamiShare */,
+				5A11E0000000000000000008 /* SamiShared */,
 				0DD0C55D2F2AFF5400BE6B9F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -118,6 +170,7 @@
 				0DD0C55C2F2AFF5400BE6B9F /* Sami.app */,
 				0DD0C56B2F2AFF5500BE6B9F /* SamiTests.xctest */,
 				0DD0C5752F2AFF5500BE6B9F /* SamiUITests.xctest */,
+				5A11E0000000000000000002 /* SamiShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -125,6 +178,27 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		5A11E0000000000000000004 /* SamiShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A11E000000000000000000D /* Build configuration list for PBXNativeTarget "SamiShare" */;
+			buildPhases = (
+				5A11E0000000000000000009 /* Sources */,
+				5A11E000000000000000000A /* Frameworks */,
+				5A11E000000000000000000B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5A11E0000000000000000007 /* SamiShare */,
+				5A11E0000000000000000008 /* SamiShared */,
+			);
+			name = SamiShare;
+			productName = SamiShare;
+			productReference = 5A11E0000000000000000002 /* SamiShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		0DD0C55B2F2AFF5400BE6B9F /* Sami */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0DD0C57F2F2AFF5500BE6B9F /* Build configuration list for PBXNativeTarget "Sami" */;
@@ -132,13 +206,16 @@
 				0DD0C5582F2AFF5400BE6B9F /* Sources */,
 				0DD0C5592F2AFF5400BE6B9F /* Frameworks */,
 				0DD0C55A2F2AFF5400BE6B9F /* Resources */,
+				5A11E0000000000000000005 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5A11E000000000000000000C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0DD0C55E2F2AFF5400BE6B9F /* Sami */,
+				5A11E0000000000000000008 /* SamiShared */,
 			);
 			name = Sami;
 			packageProductDependencies = (
@@ -248,11 +325,19 @@
 				0DD0C55B2F2AFF5400BE6B9F /* Sami */,
 				0DD0C56A2F2AFF5500BE6B9F /* SamiTests */,
 				0DD0C5742F2AFF5500BE6B9F /* SamiUITests */,
+				5A11E0000000000000000004 /* SamiShare */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		5A11E000000000000000000B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0DD0C55A2F2AFF5400BE6B9F /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -277,6 +362,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		5A11E0000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0DD0C5582F2AFF5400BE6B9F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -301,6 +393,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		5A11E000000000000000000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 5A11E0000000000000000004 /* SamiShare */;
+			targetProxy = 5A11E0000000000000000003 /* PBXContainerItemProxy */;
+		};
 		0DD0C56D2F2AFF5500BE6B9F /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 0DD0C55B2F2AFF5400BE6B9F /* Sami */;
@@ -314,6 +412,70 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		5A11E000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SamiShare/SamiShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 81;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SamiShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blainemiller.Sami.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5A11E000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SamiShare/SamiShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 81;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SamiShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blainemiller.Sami.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		0DD0C57D2F2AFF5500BE6B9F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -451,8 +613,10 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Sami/Sami.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Sami/SamiMobile.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Sami/SamiMobile.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 80;
+				CURRENT_PROJECT_VERSION = 81;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
@@ -496,7 +660,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.2.3;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blainemiller.Sami;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "SAMI_ENABLE_MP3 $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -528,8 +692,10 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Sami/SamiRelease.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Sami/SamiMobileRelease.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Sami/SamiMobileRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 80;
+				CURRENT_PROJECT_VERSION = 81;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
@@ -573,7 +739,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.2.3;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blainemiller.Sami;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "SAMI_ENABLE_MP3 $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -707,6 +873,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		5A11E000000000000000000D /* Build configuration list for PBXNativeTarget "SamiShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A11E000000000000000000E /* Debug */,
+				5A11E000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		0DD0C5572F2AFF5400BE6B9F /* Build configuration list for PBXProject "Sami" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

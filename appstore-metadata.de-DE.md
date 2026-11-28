@@ -97,14 +97,16 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-• Wenn du ein Foto oder Video erneut in einem Enter Space-Ordner sichern möchtest, bleibt die Anzeige nicht mehr bei „Überprüfen“ hängen.
-• Das Komprimieren einer Mediathek mit Live Photos bleibt nicht mehr bei „Kodieren“ hängen.
-• Wenn du eine Aufgabe abbrichst und erneut startest, flackert die Anzeige nicht mehr zwischen dem alten Fortschritt und „Scannen“, und der abgebrochene Durchlauf läuft nicht mehr neben dem neuen weiter.
+• Von überall mit Sami teilen: Sende Fotos, Kamera-RAW-Dateien, Videos, Audio und PDFs aus Fotos, Dateien und anderen Apps und wähle, wie sie optimiert werden.
+• Sichere die Ergebnisse in deiner Fotomediathek oder in einem beliebigen Ordner in Dateien.
+• Kamera-RAW-Dateien werden in der Schnelloptimierung jetzt komprimiert. Bisher wurden sie angezeigt und dann kommentarlos übersprungen. TIFF, BMP, GIF und AVIF werden ebenfalls verarbeitet, und was nicht optimiert werden kann, nennt nun den Grund.
+• Wähle HEIF, JPEG und weitere Formate, mit 10-Bit-Farbe für RAW. Die RAW-Komprimierung braucht viel weniger Speicher.
 
 ## whats_new_macos
-• Wenn du ein Foto oder Video erneut in einem Enter Space-Ordner sichern möchtest, bleibt die Anzeige nicht mehr bei „Überprüfen“ hängen.
-• Das Komprimieren einer Mediathek mit Live Photos bleibt nicht mehr bei „Kodieren“ hängen.
-• Wenn du eine Aufgabe abbrichst und erneut startest, flackert die Anzeige nicht mehr zwischen dem alten Fortschritt und „Scannen“, und der abgebrochene Durchlauf läuft nicht mehr neben dem neuen weiter.
+• Kamera-RAW-Dateien werden in der Schnelloptimierung jetzt komprimiert. Bisher wurden sie angezeigt und dann kommentarlos übersprungen. TIFF, BMP, GIF und AVIF werden ebenfalls verarbeitet, und was nicht optimiert werden kann, nennt nun den Grund.
+• Wähle HEIF, JPEG und weitere Formate, mit 10-Bit-Farbe für RAW. Die RAW-Komprimierung braucht viel weniger Speicher.
+• Sichere Ergebnisse in deiner Fotomediathek oder in einem Ordner deiner Wahl. Vorhandene Dateien werden nie überschrieben.
+• Behoben: Sichern von Ergebnissen, deren Dateityp sich beim Optimieren geändert hat.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

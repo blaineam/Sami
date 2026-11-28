@@ -97,14 +97,16 @@ comprimere foto,ottimizzare video,comprimi pdf,libera spazio,ridurre foto,pulizi
 Recupera gigabyte di spazio con l'ottimizzazione intelligente dei media. Confronta ogni modifica prima di applicarla. Automatizza con Shortcuts.
 
 ## whats_new
-• Eseguire di nuovo il backup di una foto o di un video in una cartella Enter Space non resta più bloccato su "Verifica".
-• Comprimere una libreria con Live Photos non si blocca più su "Codifica".
-• Annullare un'attività e riavviarla non fa più sfarfallare l'indicatore tra il vecchio avanzamento e "Scansione", e l'esecuzione annullata non prosegue più accanto a quella nuova.
+• Condividi con Sami da qualsiasi punto: invia foto, file RAW, video, audio e PDF da Foto, File e altre app, poi scegli come ottimizzarli.
+• Salva i risultati nella libreria di Foto o in qualsiasi cartella di File.
+• I file RAW ora vengono compressi nell’ottimizzazione rapida. Prima comparivano nell’elenco e venivano saltati senza alcun avviso. Sono gestiti anche TIFF, BMP, GIF e AVIF, e ciò che non può essere ottimizzato ora spiega il motivo.
+• Scegli HEIF, JPEG e altri formati, con colore a 10 bit per i RAW. La compressione RAW usa molta meno memoria.
 
 ## whats_new_macos
-• Eseguire di nuovo il backup di una foto o di un video in una cartella Enter Space non resta più bloccato su "Verifica".
-• Comprimere una libreria con Live Photos non si blocca più su "Codifica".
-• Annullare un'attività e riavviarla non fa più sfarfallare l'indicatore tra il vecchio avanzamento e "Scansione", e l'esecuzione annullata non prosegue più accanto a quella nuova.
+• I file RAW ora vengono compressi nell’ottimizzazione rapida. Prima comparivano nell’elenco e venivano saltati senza alcun avviso. Sono gestiti anche TIFF, BMP, GIF e AVIF, e ciò che non può essere ottimizzato ora spiega il motivo.
+• Scegli HEIF, JPEG e altri formati, con colore a 10 bit per i RAW. La compressione RAW usa molta meno memoria.
+• Salva i risultati nella libreria di Foto o in una cartella a tua scelta. I file già presenti non vengono mai sovrascritti.
+• Risolto il salvataggio dei risultati il cui tipo di file cambiava con l’ottimizzazione.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

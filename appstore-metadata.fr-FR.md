@@ -97,14 +97,16 @@ compression photo,compresser vidéo,réduire pdf,nettoyage stockage,optimiser m�
 Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des médias. Comparez chaque modification avant de valider. Automatisez avec Shortcuts.
 
 ## whats_new
-• Sauvegarder à nouveau une photo ou une vidéo dans un dossier Enter Space ne reste plus bloqué sur « Vérification ».
-• La compression d'une bibliothèque contenant des Live Photos ne se fige plus sur « Encodage ».
-• Annuler une tâche puis la relancer ne fait plus osciller l'affichage entre l'ancienne progression et « Analyse », et l'exécution annulée ne se poursuit plus en parallèle de la nouvelle.
+• Partagez vers Sami depuis n’importe où : envoyez des photos, des fichiers RAW, des vidéos, de l’audio et des PDF depuis Photos, Fichiers et d’autres apps, puis choisissez comment les optimiser.
+• Enregistrez les résultats dans votre photothèque ou dans n’importe quel dossier de Fichiers.
+• Les fichiers RAW sont désormais compressés dans l’optimisation rapide. Auparavant, ils étaient listés puis ignorés sans explication. Les TIFF, BMP, GIF et AVIF sont aussi pris en charge, et tout fichier impossible à optimiser indique pourquoi.
+• Choisissez HEIF, JPEG et d’autres formats, avec les couleurs 10 bits pour le RAW. La compression RAW utilise beaucoup moins de mémoire.
 
 ## whats_new_macos
-• Sauvegarder à nouveau une photo ou une vidéo dans un dossier Enter Space ne reste plus bloqué sur « Vérification ».
-• La compression d'une bibliothèque contenant des Live Photos ne se fige plus sur « Encodage ».
-• Annuler une tâche puis la relancer ne fait plus osciller l'affichage entre l'ancienne progression et « Analyse », et l'exécution annulée ne se poursuit plus en parallèle de la nouvelle.
+• Les fichiers RAW sont désormais compressés dans l’optimisation rapide. Auparavant, ils étaient listés puis ignorés sans explication. Les TIFF, BMP, GIF et AVIF sont aussi pris en charge, et tout fichier impossible à optimiser indique pourquoi.
+• Choisissez HEIF, JPEG et d’autres formats, avec les couleurs 10 bits pour le RAW. La compression RAW utilise beaucoup moins de mémoire.
+• Enregistrez les résultats dans votre photothèque ou dans le dossier de votre choix. Aucun fichier existant n’est écrasé.
+• Correction de l’enregistrement des résultats dont le type de fichier changeait à l’optimisation.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

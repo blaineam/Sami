@@ -18,6 +18,7 @@ import { makeToken, asc } from '../../../_shared/rocket/lib/asc.mjs';
 const PROFILES = [
   // [bundle id, profile name, profile type]
   ['com.blainemiller.Sami', 'Sami App Store iOS', 'IOS_APP_STORE'],
+  ['com.blainemiller.Sami.ShareExtension', 'Sami Share App Store iOS', 'IOS_APP_STORE'],
   ['com.blainemiller.Sami', 'Sami App Store macOS', 'MAC_APP_STORE'],
 ];
 

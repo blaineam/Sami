@@ -368,6 +368,103 @@ actor ImageOptimizer {
         }
     }
 
+    // MARK: - RAW from a file
+
+    /// A RAW file developed from disk, in the configured format.
+    ///
+    /// `settings.imageQuality` is the quality here — the one the person set —
+    /// unless visually lossless picks its own.
+    ///
+    /// From a URL because the same development from `Data` holds several
+    /// uncompressed copies of the picture at once: a 32 MP CR3 peaked at about
+    /// 2.4 GB that way and about 0.7 GB through `CIRAWFilter(imageURL:)` with a
+    /// tiled encode. The first is enough to have iOS end the app.
+    func optimizeRAW(at url: URL, settings: OptimizationSettings) async throws -> Output {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami-raw-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let format = settings.rawOutputFormat.isAvailable ? settings.rawOutputFormat : .heifMax
+
+        func develop(quality: Double) async throws -> Output {
+            switch format {
+            case .heifMax, .heifHigh, .jpeg:
+                return Output(
+                    data: try developRAW(at: url, into: scratch, format: format,
+                                         quality: quality, tenBit: settings.preserveImageHDR),
+                    format: format)
+            case .webp, .avif:
+                // Neither encoder takes Core Image's tiles, so they are fed a
+                // full-quality development of the picture.
+                let developed = try developRAW(at: url, into: scratch, format: .heifMax,
+                                               quality: 1, tenBit: false)
+                if format == .webp {
+                    return Output(data: try await LatheWebP.encode(data: developed, quality: quality),
+                                  format: .webp)
+                }
+                return Output(data: try encodeAVIF(data: developed, quality: quality), format: .avif)
+            }
+        }
+
+        guard settings.visuallyLosslessImages else {
+            return try await develop(quality: settings.imageQuality)
+        }
+        let reference = try developRAW(at: url, into: scratch, format: .heifMax,
+                                       quality: 1, tenBit: settings.preserveImageHDR)
+        let prepared = try VisualComparison.Reference(data: reference)
+        let outcome = try await Self.visuallyLosslessSearch.run { quality in
+            let output = try await develop(quality: quality)
+            return (output, try prepared.similarity(ofImageData: output.data))
+        }
+        if let output = outcome.output { return output }
+        return Output(data: try Data(contentsOf: url, options: .mappedIfSafe),
+                      fileExtension: url.pathExtension.lowercased())
+    }
+
+    private func developRAW(
+        at url: URL, into scratch: URL, format: OutputFormat, quality: Double, tenBit: Bool
+    ) throws -> Data {
+        try autoreleasepool {
+            guard let filter = CIRAWFilter(imageURL: url), let image = filter.outputImage else {
+                throw ImageOptimizerError.rawUnsupported
+            }
+            let renderer = CIContext(options: [.cacheIntermediates: false, .memoryTarget: 64])
+
+            // The pixels come out upright, so the tags must say so too.
+            var properties = image.properties
+            properties[kCGImagePropertyOrientation as String] = 1
+            if var tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+                tiff[kCGImagePropertyTIFFOrientation as String] = 1
+                properties[kCGImagePropertyTIFFDictionary as String] = tiff
+            }
+            // Where it was taken is in the file's own properties.
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let own = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+               let gps = own[kCGImagePropertyGPSDictionary as String] {
+                properties[kCGImagePropertyGPSDictionary as String] = gps
+            }
+            let tagged = image.settingProperties(properties)
+
+            let destination = scratch.appendingPathComponent(UUID().uuidString)
+            let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+            let options = [
+                CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): quality
+            ]
+            if format == .jpeg {
+                try renderer.writeJPEGRepresentation(
+                    of: tagged, to: destination, colorSpace: colorSpace, options: options)
+            } else if tenBit {
+                try renderer.writeHEIF10Representation(
+                    of: tagged, to: destination, colorSpace: colorSpace, options: options)
+            } else {
+                try renderer.writeHEIFRepresentation(
+                    of: tagged, to: destination, format: .RGBA8, colorSpace: colorSpace, options: options)
+            }
+            return try Data(contentsOf: destination)
+        }
+    }
+
     // MARK: - JPEG Optimization
 
     /// Re-encode JPEG with optimized quality settings
@@ -841,6 +938,7 @@ actor ImageOptimizer {
 
 enum ImageOptimizerError: LocalizedError {
     case unsupportedFormat
+    case rawUnsupported
     case loadFailed
     case destinationCreationFailed
     case renderFailed
@@ -851,6 +949,8 @@ enum ImageOptimizerError: LocalizedError {
         switch self {
         case .unsupportedFormat:
             return String(localized: "Image format is not supported for optimization")
+        case .rawUnsupported:
+            return String(localized: "This camera's RAW format can't be read on this device.")
         case .loadFailed:
             return String(localized: "Failed to load image data")
         case .destinationCreationFailed:

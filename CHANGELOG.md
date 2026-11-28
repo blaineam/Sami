@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.3.0
+
+### Added
+- **A share extension on iPhone and iPad.** Photos, camera RAW files, video, audio and PDFs
+  can be sent to Sami from the share sheet of any app. The extension only takes the files in
+  (an App Group inbox) and opens Sami, which does the work: developing a RAW needs far more
+  memory than iOS gives an extension. If the app can't be opened from the sheet, the files
+  wait and Sami picks them up the next time it comes forward.
+- **Quick Optimization chooses where results go:** Save to Photos, Save to Files (Save to
+  Folder on the Mac) or Share. It also has a Format picker, and a 10-bit switch for RAW.
+
+### Fixed
+- **A camera RAW handed to Quick Optimization is compressed.** It was accepted and listed,
+  then dropped without a word, because the Optimize loop matched only JPEG, PNG, HEIF and
+  WebP. TIFF, BMP, GIF and AVIF went the same way. Every file now ends as a smaller file,
+  "already optimized", or an error that says why.
+- **Results whose file type changed can be saved.** The results list kept the input's name,
+  which no longer existed (a JPEG that became HEIF, for one). Two inputs that wanted the
+  same output name no longer overwrite each other.
+- **Quick Optimization develops RAW from the file,** which took peak memory for a 32 MP CR3
+  from about 2.4 GB to about 0.7 GB (measured on a Mac).
+- **Saving to a folder on the Mac no longer deletes a file of the same name** already there.
+- Videos over 2 GB are no longer left out of a quick task, and files still in iCloud are
+  downloaded when opened.
+
 ## v2.2.3
 
 ### Fixed

@@ -33,6 +33,8 @@ struct QuickTaskView: View {
 
     // Quality settings
     @State private var imageQuality: Double = 0.85
+    @State private var imageFormat: OutputFormat = .heifMax
+    @State private var keepTenBit = true
     @State private var visuallyLosslessImages = false
     @State private var videoCodec: VideoCodec = .hevc
     @State private var maxVideoResolution: VideoResolution = .fhd1080
@@ -174,28 +176,16 @@ struct QuickTaskView: View {
     }
 
     // Detect file types
-    /// The stills the Optimize mode handles itself.
-    private static let optimizableImageExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "heic", "heif", "webp",
-    ]
-
-    private var hasImages: Bool {
-        appState.temporaryFiles.contains {
-            Self.optimizableImageExtensions.contains($0.pathExtension.lowercased())
-        }
+    private func holds(_ kinds: QuickOptimizer.Kind...) -> Bool {
+        appState.temporaryFiles.contains { kinds.contains(QuickOptimizer.kind(of: $0)) }
     }
 
-    private var hasVideos: Bool {
-        appState.temporaryFiles.contains { url in
-            ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased())
-        }
-    }
-
-    private var hasPDFs: Bool {
-        appState.temporaryFiles.contains { url in
-            url.pathExtension.lowercased() == "pdf"
-        }
-    }
+    private var hasImages: Bool { holds(.raw, .still, .png, .webp) }
+    private var hasVideos: Bool { holds(.video) }
+    private var hasPDFs: Bool { holds(.pdf) }
+    private var hasRAW: Bool { holds(.raw) }
+    /// The formats a RAW or ordinary still can be written in.
+    private var hasFormatChoice: Bool { holds(.raw, .still) }
 
     /// Segments while they fit; a wrapping row of buttons once they would
     /// not. Seven modes with translated labels ran off the edge of the
@@ -451,6 +441,7 @@ struct QuickTaskView: View {
 
             // Quality Settings - only show relevant settings
             if mode == .optimize, hasImages || hasVideos || hasPDFs {
+                FittingScroll {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Quality Settings")
                         .font(.subheadline.weight(.medium))
@@ -458,6 +449,28 @@ struct QuickTaskView: View {
 
                     if hasImages {
                         VStack(alignment: .leading, spacing: 8) {
+                            if hasFormatChoice {
+                                HStack {
+                                    Text("Format")
+                                    Spacer()
+                                    Picker("", selection: $imageFormat) {
+                                        ForEach(OutputFormat.allCases.filter {
+                                            // The two HEIF presets differ only in
+                                            // quality, which the slider sets here.
+                                            $0.isAvailable && $0 != .heifHigh
+                                        }) { format in
+                                            Text(format == .heifMax ? "HEIF" : format.rawValue).tag(format)
+                                        }
+                                    }
+                                    .labelsHidden()
+                                    .accessibilityIdentifier("quick.imageFormat")
+                                    .frame(maxWidth: 200, alignment: .trailing)
+                                }
+                            }
+                            if hasRAW, imageFormat == .heifMax {
+                                Toggle("Keep 10-bit color from RAW", isOn: $keepTenBit)
+                                    .accessibilityIdentifier("quick.tenBit")
+                            }
                             VisuallyLosslessToggle(isOn: $visuallyLosslessImages, kind: .images)
                             Group {
                                 HStack {
@@ -540,6 +553,7 @@ struct QuickTaskView: View {
                 }
                 .padding()
                 .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+                }
             }
 
             // File list. Combine shows its own, in output order.
@@ -650,6 +664,10 @@ struct QuickTaskView: View {
         .padding()
         .onAppear {
             syncCombineOrder()
+            // Sound has one thing to be done to it here; start on it.
+            if appState.temporaryFiles.allSatisfy(MediaTypes.isAudio), !audioFiles.isEmpty {
+                mode = .convertAudio
+            }
             if appState.quickTaskPrefersCombine, canCombine { mode = .combine }
             appState.quickTaskPrefersCombine = false
         }
@@ -990,13 +1008,11 @@ struct QuickTaskView: View {
         print("🚀 Starting quick optimization for \(appState.temporaryFiles.count) files")
         #endif
 
-        let imageOptimizer = ImageOptimizer()
-        let videoOptimizer = VideoOptimizer()
-        let pdfOptimizer = PDFOptimizer()
-
         // User settings
         var settings = OptimizationSettings()
         settings.imageQuality = imageQuality
+        settings.rawOutputFormat = imageFormat
+        settings.preserveImageHDR = keepTenBit
         settings.maxVideoResolution = maxVideoResolution
         settings.videoCodec = videoCodec
         settings.videoQuality = videoQuality
@@ -1025,136 +1041,42 @@ struct QuickTaskView: View {
             }
 
             do {
-                let originalSize = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                #if DEBUG
-                print("🔄 Optimizing: \(fileURL.lastPathComponent) (\(ByteCountFormatter.string(fromByteCount: Int64(originalSize), countStyle: .file)))")
-                #endif
+                if settings.videoCodec == .av1, QuickOptimizer.kind(of: fileURL) == .video {
+                    optimizeNote = "AV1 is encoded on the CPU, so this can take several minutes."
+                }
+                let progress = optimizeProgress
+                let outcome = try await QuickOptimizer.optimize(
+                    fileURL, settings: settings,
+                    progress: { fraction in
+                        Task { @MainActor in progress.fraction = min(max(fraction, 0), 1) }
+                    })
 
-                // Skip files too large to load into memory (2GB cap)
-                guard originalSize < 2_000_000_000 else {
-                    #if DEBUG
-                    print("⚠️ File too large, skipping: \(fileURL.lastPathComponent)")
-                    #endif
+                switch outcome {
+                case .notSmaller(let candidateSize, let originalSize):
                     skippedFiles.append(fileURL)
-                    continue
+                    if QuickOptimizer.kind(of: fileURL) == .video {
+                        skipNotes.append(
+                            "\(fileURL.lastPathComponent): the \(settings.videoCodec.rawValue) version was "
+                            + ByteCountFormatter.string(fromByteCount: candidateSize, countStyle: .file)
+                            + ", not smaller than the original's "
+                            + ByteCountFormatter.string(fromByteCount: originalSize, countStyle: .file)
+                            + ", so the original was kept.")
+                    }
+
+                case .optimized(let output, let originalSize, let newSize):
+                    // The list follows the file to its new name.
+                    if let position = appState.temporaryFiles.firstIndex(of: fileURL) {
+                        appState.temporaryFiles[position] = output
+                    }
+                    await CloudStatsService.record(
+                        original: Int(originalSize), optimized: Int(newSize),
+                        filename: output.lastPathComponent)
+                    totalSavings += originalSize - newSize
+                    completedFiles.append(output)
+
+                    // Track successful optimization for app review prompting
+                    AppStoreRatingManager.shared.incrementSignificantActionCount()
                 }
-
-                // Determine file type and optimize
-                let pathExtension = fileURL.pathExtension.lowercased()
-
-                if Self.optimizableImageExtensions.contains(pathExtension) {
-                    let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-                    let resourceType: MediaResourceType
-                    switch pathExtension {
-                    case "png": resourceType = .png
-                    // Stays WebP; an animated one comes back unchanged and is
-                    // reported as already optimized below.
-                    case "webp": resourceType = .webp
-                    default: resourceType = .jpeg
-                    }
-                    let optimized = try await imageOptimizer.optimize(
-                        data: data,
-                        sourceType: resourceType,
-                        settings: settings
-                    )
-                    let optimizedData = optimized.data
-
-                    // Only write if smaller than original
-                    if optimizedData.count < originalSize {
-                        // The bytes are rarely the source's format any more —
-                        // a JPEG optimized to HEIF kept a .jpg name before
-                        // this, which every other program then believed.
-                        let outURL = fileURL.pathExtension.lowercased() == optimized.fileExtension
-                            ? fileURL
-                            : fileURL.deletingPathExtension()
-                                .appendingPathExtension(optimized.fileExtension)
-                        try optimizedData.write(to: outURL)
-                        if outURL != fileURL {
-                            try? FileManager.default.removeItem(at: fileURL)
-                        }
-                    } else {
-                        #if DEBUG
-                        print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")
-                        #endif
-                        skippedFiles.append(fileURL)
-                        continue  // Skip - already optimized
-                    }
-
-                } else if ["mov", "mp4", "m4v"].contains(pathExtension) {
-                    if settings.videoCodec == .av1 {
-                        optimizeNote = "AV1 is encoded on the CPU, so this can take several minutes."
-                    }
-                    let progress = optimizeProgress
-                    let outputURL = try await videoOptimizer.optimizeVideo(
-                        at: fileURL,
-                        settings: settings,
-                        outputDirectory: fileURL.deletingLastPathComponent(),
-                        progressCallback: { fraction in
-                            Task { @MainActor in progress.fraction = min(max(fraction, 0), 1) }
-                        }
-                    )
-
-                    // Check if optimized version is smaller
-                    let optimizedSize = try fileURL.deletingLastPathComponent()
-                        .appendingPathComponent(outputURL.lastPathComponent)
-                        .resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-
-                    if outputURL != fileURL {
-                        if optimizedSize < originalSize {
-                            try FileManager.default.removeItem(at: fileURL)
-                            try FileManager.default.moveItem(at: outputURL, to: fileURL)
-                        } else {
-                            #if DEBUG
-                            print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedSize), countStyle: .file))) >= original, skipping")
-                            #endif
-                            try? FileManager.default.removeItem(at: outputURL)
-                            skippedFiles.append(fileURL)
-                            skipNotes.append(
-                                "\(fileURL.lastPathComponent): the \(settings.videoCodec.rawValue) version was "
-                                + ByteCountFormatter.string(fromByteCount: Int64(optimizedSize), countStyle: .file)
-                                + ", not smaller than the original's "
-                                + ByteCountFormatter.string(fromByteCount: Int64(originalSize), countStyle: .file)
-                                + ", so the original was kept.")
-                            continue  // Skip - already optimized
-                        }
-                    }
-
-                } else if pathExtension == "pdf" {
-                    let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-                    let optimizedData = try await pdfOptimizer.optimizePDF(data: data, quality: settings.pdfImageQuality)
-
-                    // Only write if smaller than original
-                    if optimizedData.count < originalSize {
-                        try optimizedData.write(to: fileURL)
-                    } else {
-                        #if DEBUG
-                        print("⚠️ Optimized size (\(ByteCountFormatter.string(fromByteCount: Int64(optimizedData.count), countStyle: .file))) >= original, skipping")
-                        #endif
-                        skippedFiles.append(fileURL)
-                        continue  // Skip - already optimized
-                    }
-
-                } else {
-                    #if DEBUG
-                    print("⚠️ Unsupported file type: \(pathExtension)")
-                    #endif
-                    continue
-                }
-
-                let newSize = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                let savings = Int64(originalSize - newSize)
-                await CloudStatsService.record(
-                    original: originalSize, optimized: newSize, filename: fileURL.lastPathComponent)
-                totalSavings += savings
-
-                #if DEBUG
-                print("✅ Optimized: \(fileURL.lastPathComponent) - saved \(ByteCountFormatter.string(fromByteCount: savings, countStyle: .file))")
-                #endif
-                completedFiles.append(fileURL)
-
-                // Track successful optimization for app review prompting
-                AppStoreRatingManager.shared.incrementSignificantActionCount()
-
             } catch {
                 failures.append("\(fileURL.lastPathComponent): \(error.localizedDescription)")
             }
@@ -1310,17 +1232,10 @@ struct ExportCompletionView: View {
 
                 Spacer()
 
-                // Actions
+                // Actions: where the results go.
                 VStack(spacing: 12) {
                     if !completedFiles.isEmpty {
-                        Button {
-                            showingShareSheet = true
-                        } label: {
-                            Label("Save Files", systemImage: "square.and.arrow.down")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("export.save")
+                        SaveDestinationButtons(files: completedFiles)
                     }
 
                     Button("Done") {
@@ -1335,19 +1250,20 @@ struct ExportCompletionView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            #if os(iOS)
-            .sheet(isPresented: $showingShareSheet) {
-                ShareSheet(items: completedFiles)
-            }
-            #else
-            .sheet(isPresented: $showingShareSheet) {
-                FileExportView(files: completedFiles, onDismiss: { onDismiss() })
-            }
-            #endif
         }
     }
+}
 
+/// Lays its content out as drawn when it fits, and scrolls it when it doesn't.
+struct FittingScroll<Content: View>: View {
+    @ViewBuilder let content: Content
 
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+    }
 }
 
 #if os(iOS)
@@ -1366,7 +1282,6 @@ struct ShareSheet: UIViewControllerRepresentable {
 struct FileExportView: View {
     let files: [URL]
     let onDismiss: () -> Void
-    @State private var selectedFolder: URL?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -1381,9 +1296,9 @@ struct FileExportView: View {
                 panel.canCreateDirectories = true
                 panel.allowsMultipleSelection = false
 
-                if panel.runModal() == .OK {
-                    selectedFolder = panel.url
-                    exportFiles()
+                if panel.runModal() == .OK, let folder = panel.url {
+                    _ = QuickSave.copy(files, into: folder)
+                    onDismiss()
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -1395,23 +1310,6 @@ struct FileExportView: View {
         }
         .padding()
         .frame(width: 400, height: 200)
-    }
-
-    private func exportFiles() {
-        guard let folder = selectedFolder else { return }
-
-        for fileURL in files {
-            let destination = folder.appendingPathComponent(fileURL.lastPathComponent)
-
-            // Remove existing file if it exists to allow overwriting
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try? FileManager.default.removeItem(at: destination)
-            }
-
-            try? FileManager.default.copyItem(at: fileURL, to: destination)
-        }
-
-        onDismiss()
     }
 }
 #endif
