@@ -13,16 +13,13 @@ import AppKit
 
 /// Service for optimizing images (HEIF conversion, JPEG/PNG compression, GIF optimization)
 actor ImageOptimizer {
-    private let context: CIContext
+    private let softwareRendering: Bool
 
     /// - Parameter softwareRendering: render RAW on the CPU. An iPhone may not
     ///   submit GPU work while Sami is in the background, so a background run
     ///   asks for this; it is slower, and it is allowed.
     init(softwareRendering: Bool = false) {
-        context = CIContext(options: [
-            .useSoftwareRenderer: softwareRendering,
-            .highQualityDownsample: true
-        ])
+        self.softwareRendering = softwareRendering
     }
 
     // MARK: - Main Optimization Entry Point
@@ -78,14 +75,18 @@ actor ImageOptimizer {
         sourceType: MediaResourceType,
         settings: OptimizationSettings
     ) async throws -> Output {
+        // RAW is only ever developed from a file: see `optimizeRAW(at:settings:quality:)`.
+        if sourceType == .raw {
+            return try await optimizeRAW(data: data, settings: settings)
+        }
         if settings.visuallyLosslessImages, Self.canSearchQuality(data: data, sourceType: sourceType) {
             return try await optimizeVisuallyLossless(data: data, sourceType: sourceType, settings: settings)
         }
         return try await optimize(data: data, sourceType: sourceType, settings: settings, quality: nil)
     }
 
-    /// The pipeline at one quality. `quality` replaces both the image quality
-    /// and a RAW format's fixed one; `nil` uses the settings.
+    /// The pipeline at one quality. `quality` replaces the image quality; `nil`
+    /// uses the settings. RAW never comes through here.
     private func optimize(
         data: Data,
         sourceType: MediaResourceType,
@@ -93,10 +94,6 @@ actor ImageOptimizer {
         quality: Double?
     ) async throws -> Output {
         switch sourceType {
-        case .raw:
-            return try await encodeStill(
-                data: data, quality: quality ?? settings.rawOutputFormat.quality, settings: settings,
-                fallback: { try await self.convertRAWToHEIF(data: data, settings: settings, quality: quality) })
         case .jpeg, .heif:
             // HEIF arrives here only as the still of a Live Photo; a plain
             // HEIF photo is already as small as this would make it.
@@ -158,12 +155,7 @@ actor ImageOptimizer {
         sourceType: MediaResourceType,
         settings: OptimizationSettings
     ) async throws -> Output {
-        // A RAW file's pixels depend on how it is developed, so it is compared
-        // with its own development at full quality rather than with ImageIO's.
-        let reference = sourceType == .raw
-            ? try await optimize(data: data, sourceType: sourceType, settings: settings, quality: 1).data
-            : data
-        let prepared = try VisualComparison.Reference(data: reference)
+        let prepared = try VisualComparison.Reference(data: data)
         let outcome = try await Self.visuallyLosslessSearch.run { quality in
             let output = try await self.optimize(
                 data: data, sourceType: sourceType, settings: settings, quality: quality)
@@ -306,83 +298,37 @@ actor ImageOptimizer {
         }
     }
 
-    // MARK: - RAW to HEIF Conversion
+    // MARK: - RAW
 
-    /// Convert RAW image data to HEIF with HDR preservation
-    func convertRAWToHEIF(
-        data: Data, settings: OptimizationSettings, quality: Double? = nil
-    ) async throws -> Data {
-        // RAW decoding yields a full uncompressed bitmap that easily runs tens of MB
-        // per image. Wrap the entire encode pipeline in an autoreleasepool so the
-        // CIImage/CGImage pair is dropped the instant we return, rather than lingering
-        // until the next async suspension drains the surrounding pool.
-        try autoreleasepool {
-            guard let ciImage = CIImage(data: data, options: [
-                .applyOrientationProperty: true
-            ]) else {
-                throw ImageOptimizerError.loadFailed
-            }
-
-            let source = CGImageSourceCreateWithData(data as CFData, nil)
-            let isHDR = isHDRImage(ciImage)
-            let outputData = NSMutableData()
-
-            guard let destination = CGImageDestinationCreateWithData(
-                outputData as CFMutableData,
-                UTType.heic.identifier as CFString,
-                1,
-                nil
-            ) else {
-                throw ImageOptimizerError.destinationCreationFailed
-            }
-
-            guard let cgImage = context.createCGImage(
-                ciImage,
-                from: ciImage.extent,
-                format: isHDR ? .RGBA16 : .RGBA8,
-                colorSpace: isHDR ? (CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()) : CGColorSpaceCreateDeviceRGB()
-            ) else {
-                throw ImageOptimizerError.renderFailed
-            }
-
-            var options: [CFString: Any] = [
-                kCGImageDestinationLossyCompressionQuality: quality ?? settings.rawOutputFormat.quality
-            ]
-
-            // CIImage with .applyOrientationProperty already rotates the pixel data to
-            // the correct orientation, so we write orientation = .up (1) to avoid
-            // double-rotation.
-            options[kCGImagePropertyOrientation] = CGImagePropertyOrientation.up.rawValue
-
-            if let source = source {
-                mergeSourceMetadata(from: source, into: &options)
-            }
-
-            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
-
-            guard CGImageDestinationFinalize(destination) else {
-                throw ImageOptimizerError.finalizeFailed
-            }
-
-            return outputData as Data
-        }
+    /// A RAW held as bytes — a Photos item, a Shortcuts input — spooled to a
+    /// file and developed from there, at the output format's own quality.
+    private func optimizeRAW(data: Data, settings: OptimizationSettings) async throws -> Output {
+        let scratch = try Self.makeRAWScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        // Core Image picks its decoder by the name's extension.
+        let type = CGImageSourceCreateWithData(data as CFData, nil)
+            .flatMap(CGImageSourceGetType)
+            .flatMap { UTType($0 as String) }
+        let file = scratch.appendingPathComponent("source")
+            .appendingPathExtension(type?.preferredFilenameExtension ?? "dng")
+        try data.write(to: file)
+        return try await optimizeRAW(at: file, settings: settings, quality: settings.rawOutputFormat.quality)
     }
-
-    // MARK: - RAW from a file
 
     /// A RAW file developed from disk, in the configured format.
     ///
-    /// `settings.imageQuality` is the quality here — the one the person set —
-    /// unless visually lossless picks its own.
+    /// Quality is `quality` when given (tasks and Shortcuts use the output
+    /// format's own), else `settings.imageQuality` — the one set in Quick
+    /// Optimization. Visually lossless picks its own over either.
     ///
     /// From a URL because the same development from `Data` holds several
     /// uncompressed copies of the picture at once: a 32 MP CR3 peaked at about
-    /// 2.4 GB that way and about 0.7 GB through `CIRAWFilter(imageURL:)` with a
+    /// 2.5 GB that way and under 1 GB through `CIRAWFilter(imageURL:)` with a
     /// tiled encode. The first is enough to have iOS end the app.
-    func optimizeRAW(at url: URL, settings: OptimizationSettings) async throws -> Output {
-        let scratch = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sami-raw-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+    func optimizeRAW(
+        at url: URL, settings: OptimizationSettings, quality fixedQuality: Double? = nil
+    ) async throws -> Output {
+        let scratch = try Self.makeRAWScratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratch) }
 
         let format = settings.rawOutputFormat.isAvailable ? settings.rawOutputFormat : .heifMax
@@ -408,8 +354,10 @@ actor ImageOptimizer {
         }
 
         guard settings.visuallyLosslessImages else {
-            return try await develop(quality: settings.imageQuality)
+            return try await develop(quality: fixedQuality ?? settings.imageQuality)
         }
+        // A RAW file's pixels depend on how it is developed, so it is compared
+        // with its own development at full quality rather than with ImageIO's.
         let reference = try developRAW(at: url, into: scratch, format: .heifMax,
                                        quality: 1, tenBit: settings.preserveImageHDR)
         let prepared = try VisualComparison.Reference(data: reference)
@@ -417,32 +365,69 @@ actor ImageOptimizer {
             let output = try await develop(quality: quality)
             return (output, try prepared.similarity(ofImageData: output.data))
         }
-        if let output = outcome.output { return output }
+        if let output = outcome.output {
+            Self.logger.info(
+                "visually lossless at \(outcome.value ?? 0, privacy: .public) after \(outcome.attempts.count) tries")
+            return output
+        }
         return Output(data: try Data(contentsOf: url, options: .mappedIfSafe),
                       fileExtension: url.pathExtension.lowercased())
+    }
+
+    private static func makeRAWScratchDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sami-raw-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// The upright, full-size picture in a file handed over as RAW.
+    ///
+    /// A camera RAW is developed by the RAW engine or not at all: ImageIO will
+    /// often open one it cannot develop and hand back the small embedded
+    /// preview, and a task would put that in the original's place. A file that
+    /// is not a RAW — an edited RAW in Photos arrives as its rendering — is
+    /// read as the picture it is.
+    private static func rawPicture(at url: URL) throws -> CIImage {
+        let type = CGImageSourceCreateWithURL(url as CFURL, nil)
+            .flatMap(CGImageSourceGetType)
+            .flatMap { UTType($0 as String) }
+        let image: CIImage?
+        if let type, !type.conforms(to: .rawImage) {
+            image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true])
+        } else {
+            image = CIRAWFilter(imageURL: url)?.outputImage
+        }
+        // Handed nonsense, the RAW engine answers with an empty picture.
+        guard let image, !image.extent.isEmpty, !image.extent.isInfinite else {
+            throw ImageOptimizerError.rawUnsupported
+        }
+        return image
     }
 
     private func developRAW(
         at url: URL, into scratch: URL, format: OutputFormat, quality: Double, tenBit: Bool
     ) throws -> Data {
         try autoreleasepool {
-            guard let filter = CIRAWFilter(imageURL: url), let image = filter.outputImage else {
-                throw ImageOptimizerError.rawUnsupported
-            }
-            let renderer = CIContext(options: [.cacheIntermediates: false, .memoryTarget: 64])
+            let image = try Self.rawPicture(at: url)
+            // Its own context, so nothing is kept between pictures.
+            let renderer = CIContext(options: [
+                .useSoftwareRenderer: softwareRendering,
+                .cacheIntermediates: false, .memoryTarget: 64
+            ])
 
-            // The pixels come out upright, so the tags must say so too.
+            // Everything the file says about itself — camera, dates, location —
+            // over what Core Image carried through.
             var properties = image.properties
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let own = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] {
+                properties.merge(own) { _, theirs in theirs }
+            }
+            // The pixels come out upright, so the tags must say so too.
             properties[kCGImagePropertyOrientation as String] = 1
             if var tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
                 tiff[kCGImagePropertyTIFFOrientation as String] = 1
                 properties[kCGImagePropertyTIFFDictionary as String] = tiff
-            }
-            // Where it was taken is in the file's own properties.
-            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-               let own = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
-               let gps = own[kCGImagePropertyGPSDictionary as String] {
-                properties[kCGImagePropertyGPSDictionary as String] = gps
             }
             let tagged = image.settingProperties(properties)
 
@@ -855,52 +840,6 @@ actor ImageOptimizer {
         }
 
         return outputData as Data
-    }
-
-    // MARK: - HDR Detection
-
-    /// Check if an image has HDR color properties
-    func isHDRImage(_ ciImage: CIImage) -> Bool {
-        if let colorSpace = ciImage.colorSpace {
-            let colorSpaceName = colorSpace.name as? String ?? ""
-
-            // Check for wide gamut / HDR color spaces
-            if colorSpaceName.contains("P3") ||
-               colorSpaceName.contains("2020") ||
-               colorSpaceName.contains("HDR") {
-                return true
-            }
-        }
-
-        // Check for extended range values in properties
-        let properties = ciImage.properties
-        if properties["HDRGainMap"] != nil {
-            return true
-        }
-
-        return false
-    }
-
-    /// Check if raw image data is HDR
-    func isHDRImageData(_ data: Data) -> Bool {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
-            return false
-        }
-
-        // Check for HDR-related metadata
-        if properties[kCGImagePropertyProfileName as String] as? String == "Display P3" {
-            return true
-        }
-
-        if let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
-            // Check for HDR indicators in EXIF
-            if exif["CustomRendered"] as? Int == 6 { // HDR
-                return true
-            }
-        }
-
-        return false
     }
 
     // MARK: - Estimation

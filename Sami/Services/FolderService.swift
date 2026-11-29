@@ -517,12 +517,19 @@ actor FolderService {
             // Memory-mapped read: the kernel pages bytes in on demand and evicts under
             // pressure, so the file's raw payload doesn't count against our dirty
             // memory footprint — critical on iOS where there's no swap to fall back on.
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            let optimized = try await imageOptimizer.optimize(
-                data: data,
-                sourceType: fileAsset.resourceType,
-                settings: settings
-            )
+            let optimized: ImageOptimizer.Output
+            if fileAsset.resourceType == .raw {
+                // Developed from the file itself, which takes far less memory.
+                optimized = try await imageOptimizer.optimizeRAW(
+                    at: url, settings: settings, quality: settings.rawOutputFormat.quality)
+            } else {
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                optimized = try await imageOptimizer.optimize(
+                    data: data,
+                    sourceType: fileAsset.resourceType,
+                    settings: settings
+                )
+            }
             let optimizedData = optimized.data
 
             // Only proceed if optimized version is smaller

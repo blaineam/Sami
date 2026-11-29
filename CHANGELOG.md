@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Library tasks, folder tasks and Shortcuts develop RAW from a file too,** like Quick
+  Optimization since 2.3.0. On a 32 MP CR3, peak memory went from about 2.5 GB to about
+  0.9 GB (measured on a Mac), with the same size, color, camera data and quality. Previews
+  and background runs use the same path; background runs still render on the CPU.
+- With Preserve HDR off, these routes now write 8-bit HEIF from a RAW, as Quick
+  Optimization does. Before, the setting was not read.
+
 ## v2.3.0
 
 ### Added
