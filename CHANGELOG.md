@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v2.3.1
+
+2.3.0 was replaced by this version while waiting for review, so everything below under
+v2.3.0 ships in 2.3.1.
 
 ### Fixed
 - **Library tasks, folder tasks and Shortcuts develop RAW from a file too,** like Quick

@@ -101,12 +101,14 @@ Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des m�
 • Enregistrez les résultats dans votre photothèque ou dans n’importe quel dossier de Fichiers.
 • Les fichiers RAW sont désormais compressés dans l’optimisation rapide. Auparavant, ils étaient listés puis ignorés sans explication. Les TIFF, BMP, GIF et AVIF sont aussi pris en charge, et tout fichier impossible à optimiser indique pourquoi.
 • Choisissez HEIF, JPEG et d’autres formats, avec les couleurs 10 bits pour le RAW. La compression RAW utilise beaucoup moins de mémoire.
+• Les tâches sur la photothèque et les dossiers, ainsi que Raccourcis, utilisent elles aussi beaucoup moins de mémoire pour les fichiers RAW.
 
 ## whats_new_macos
 • Les fichiers RAW sont désormais compressés dans l’optimisation rapide. Auparavant, ils étaient listés puis ignorés sans explication. Les TIFF, BMP, GIF et AVIF sont aussi pris en charge, et tout fichier impossible à optimiser indique pourquoi.
 • Choisissez HEIF, JPEG et d’autres formats, avec les couleurs 10 bits pour le RAW. La compression RAW utilise beaucoup moins de mémoire.
 • Enregistrez les résultats dans votre photothèque ou dans le dossier de votre choix. Aucun fichier existant n’est écrasé.
 • Correction de l’enregistrement des résultats dont le type de fichier changeait à l’optimisation.
+• Les tâches sur la photothèque et les dossiers, ainsi que Raccourcis, utilisent elles aussi beaucoup moins de mémoire pour les fichiers RAW.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

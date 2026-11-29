@@ -101,12 +101,14 @@ Recupere gigabytes com otimização inteligente de mídia. Veja cada mudança la
 • Salve os resultados na fototeca ou em qualquer pasta do Arquivos.
 • Arquivos RAW de câmera agora são comprimidos na otimização rápida. Antes, eles apareciam na lista e eram ignorados sem aviso. TIFF, BMP, GIF e AVIF também são processados, e o que não pode ser otimizado agora explica o motivo.
 • Escolha HEIF, JPEG e outros formatos, com cor de 10 bits para RAW. A compressão de RAW usa muito menos memória.
+• Tarefas da fototeca e de pastas, além dos Atalhos, agora também usam muito menos memória com arquivos RAW de câmera.
 
 ## whats_new_macos
 • Arquivos RAW de câmera agora são comprimidos na otimização rápida. Antes, eles apareciam na lista e eram ignorados sem aviso. TIFF, BMP, GIF e AVIF também são processados, e o que não pode ser otimizado agora explica o motivo.
 • Escolha HEIF, JPEG e outros formatos, com cor de 10 bits para RAW. A compressão de RAW usa muito menos memória.
 • Salve os resultados na fototeca ou em uma pasta à sua escolha. Arquivos existentes nunca são sobrescritos.
 • Corrigido o salvamento de resultados cujo tipo de arquivo mudava na otimização.
+• Tarefas da fototeca e de pastas, além dos Atalhos, agora também usam muito menos memória com arquivos RAW de câmera.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

@@ -101,12 +101,14 @@ Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Dire
 • Sichere die Ergebnisse in deiner Fotomediathek oder in einem beliebigen Ordner in Dateien.
 • Kamera-RAW-Dateien werden in der Schnelloptimierung jetzt komprimiert. Bisher wurden sie angezeigt und dann kommentarlos übersprungen. TIFF, BMP, GIF und AVIF werden ebenfalls verarbeitet, und was nicht optimiert werden kann, nennt nun den Grund.
 • Wähle HEIF, JPEG und weitere Formate, mit 10-Bit-Farbe für RAW. Die RAW-Komprimierung braucht viel weniger Speicher.
+• Auch Aufgaben für Fotomediathek und Ordner sowie Kurzbefehle brauchen für Kamera-RAW-Dateien jetzt viel weniger Speicher.
 
 ## whats_new_macos
 • Kamera-RAW-Dateien werden in der Schnelloptimierung jetzt komprimiert. Bisher wurden sie angezeigt und dann kommentarlos übersprungen. TIFF, BMP, GIF und AVIF werden ebenfalls verarbeitet, und was nicht optimiert werden kann, nennt nun den Grund.
 • Wähle HEIF, JPEG und weitere Formate, mit 10-Bit-Farbe für RAW. Die RAW-Komprimierung braucht viel weniger Speicher.
 • Sichere Ergebnisse in deiner Fotomediathek oder in einem Ordner deiner Wahl. Vorhandene Dateien werden nie überschrieben.
 • Behoben: Sichern von Ergebnissen, deren Dateityp sich beim Optimieren geändert hat.
+• Auch Aufgaben für Fotomediathek und Ordner sowie Kurzbefehle brauchen für Kamera-RAW-Dateien jetzt viel weniger Speicher.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

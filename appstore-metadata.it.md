@@ -101,12 +101,14 @@ Recupera gigabyte di spazio con l'ottimizzazione intelligente dei media. Confron
 • Salva i risultati nella libreria di Foto o in qualsiasi cartella di File.
 • I file RAW ora vengono compressi nell’ottimizzazione rapida. Prima comparivano nell’elenco e venivano saltati senza alcun avviso. Sono gestiti anche TIFF, BMP, GIF e AVIF, e ciò che non può essere ottimizzato ora spiega il motivo.
 • Scegli HEIF, JPEG e altri formati, con colore a 10 bit per i RAW. La compressione RAW usa molta meno memoria.
+• Anche le attività su libreria di Foto e cartelle, e i Comandi Rapidi, ora usano molta meno memoria con i file RAW.
 
 ## whats_new_macos
 • I file RAW ora vengono compressi nell’ottimizzazione rapida. Prima comparivano nell’elenco e venivano saltati senza alcun avviso. Sono gestiti anche TIFF, BMP, GIF e AVIF, e ciò che non può essere ottimizzato ora spiega il motivo.
 • Scegli HEIF, JPEG e altri formati, con colore a 10 bit per i RAW. La compressione RAW usa molta meno memoria.
 • Salva i risultati nella libreria di Foto o in una cartella a tua scelta. I file già presenti non vengono mai sovrascritti.
 • Risolto il salvataggio dei risultati il cui tipo di file cambiava con l’ottimizzazione.
+• Anche le attività su libreria di Foto e cartelle, e i Comandi Rapidi, ora usano molta meno memoria con i file RAW.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

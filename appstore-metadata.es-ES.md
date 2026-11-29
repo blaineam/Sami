@@ -101,12 +101,14 @@ Recupera gigas de almacenamiento con optimización inteligente. Compara cada cam
 • Guarda los resultados en tu fototeca o en cualquier carpeta de Archivos.
 • Los archivos RAW de cámara ya se comprimen en la optimización rápida. Antes aparecían en la lista y se omitían sin avisar. También se procesan TIFF, BMP, GIF y AVIF, y lo que no se puede optimizar ahora explica por qué.
 • Elige HEIF, JPEG y otros formatos, con color de 10 bits para RAW. Comprimir RAW usa mucha menos memoria.
+• Las tareas de la fototeca y de carpetas, y los atajos, ahora también usan mucha menos memoria con los archivos RAW de cámara.
 
 ## whats_new_macos
 • Los archivos RAW de cámara ya se comprimen en la optimización rápida. Antes aparecían en la lista y se omitían sin avisar. También se procesan TIFF, BMP, GIF y AVIF, y lo que no se puede optimizar ahora explica por qué.
 • Elige HEIF, JPEG y otros formatos, con color de 10 bits para RAW. Comprimir RAW usa mucha menos memoria.
 • Guarda los resultados en tu fototeca o en la carpeta que elijas. Nunca se sobrescribe un archivo existente.
 • Corregido el guardado de resultados cuyo tipo de archivo cambiaba al optimizar.
+• Las tareas de la fototeca y de carpetas, y los atajos, ahora también usan mucha menos memoria con los archivos RAW de cámara.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
