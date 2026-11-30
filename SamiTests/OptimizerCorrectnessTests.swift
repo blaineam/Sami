@@ -203,14 +203,25 @@ struct ImageOptimizerCorrectnessTests {
     // MARK: HDR
 
     /// An SDR HEIC carrying an Apple HDR gain map, as an iPhone writes it.
+    /// Written with ImageIO: on the iOS 27.2 Simulator, Core Image's
+    /// `heifRepresentation(options: [.hdrGainMapImage:])` leaves the map out.
     private static func gainMapHEIC() throws -> Data? {
-        let base = CIImage(cgImage: try MediaFixtures.noise(width: 256, height: 192, seed: 8))
-        let gain = CIImage(cgImage: try MediaFixtures.image(width: 128, height: 96, seed: 3))
-        let context = CIContext()
-        return context.heifRepresentation(
-            of: base, format: .RGBA8,
-            colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!,
-            options: [.hdrGainMapImage: gain])
+        let base = try MediaFixtures.noise(width: 256, height: 192, seed: 8)
+        let (width, height) = (128, 96)
+        let gain = Data((0..<width * height).map { UInt8($0 % 251) })
+        let info: [CFString: Any] = [
+            kCGImageAuxiliaryDataInfoData: gain,
+            kCGImageAuxiliaryDataInfoDataDescription: [
+                "Width": width, "Height": height, "BytesPerRow": width,
+                "PixelFormat": Int(kCVPixelFormatType_OneComponent8),
+            ],
+        ]
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output, UTType.heic.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, base, nil)
+        CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeHDRGainMap, info as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 
     private static func hasGainMap(_ data: Data) -> Bool {
