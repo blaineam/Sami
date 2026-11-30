@@ -1012,7 +1012,7 @@ struct QuickTaskView: View {
         var settings = OptimizationSettings()
         settings.imageQuality = imageQuality
         settings.rawOutputFormat = imageFormat
-        settings.preserveImageHDR = keepTenBit
+        settings.tenBitRAWOverride = keepTenBit
         settings.maxVideoResolution = maxVideoResolution
         settings.videoCodec = videoCodec
         settings.videoQuality = videoQuality

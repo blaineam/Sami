@@ -345,18 +345,19 @@ enum LivePhotoService {
 
         let type = CGImageSourceGetType(imageSource)
             ?? UTType.heic.identifier as CFString
-        guard let imageDestination = CGImageDestinationCreateWithURL(
-            destination as CFURL, type, 1, nil)
-        else { throw Failure.cannotWriteStill }
-
         var properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil)
             as? [CFString: Any] ?? [:]
         properties[kCGImagePropertyMakerAppleDictionary] =
             makerAppleDictionary(mergingInto: properties, identifier: identifier)
 
-        CGImageDestinationAddImageFromSource(
-            imageDestination, imageSource, 0, properties as CFDictionary)
-        guard CGImageDestinationFinalize(imageDestination) else {
+        // The gain maps are not carried by `AddImageFromSource`. Whether an
+        // optimized still has any was already settled by Preserve HDR.
+        do {
+            try GainMaps(source: imageSource).encode(as: type) {
+                CGImageDestinationAddImageFromSource(
+                    $0, imageSource, 0, properties as CFDictionary)
+            }.write(to: destination)
+        } catch is GainMaps.WriteError {
             throw Failure.cannotWriteStill
         }
     }

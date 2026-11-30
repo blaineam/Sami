@@ -22,7 +22,13 @@ nonisolated struct OptimizationSettings: Codable, Equatable, Sendable {
     // MARK: - Image Settings
     var rawOutputFormat: OutputFormat = .heifMax
     var imageQuality: Double = 0.85  // 0.5 - 1.0
+    /// Keep a photo's HDR: its gain maps in an optimized still, and 10-bit
+    /// color in HEIF developed from a RAW.
     var preserveImageHDR: Bool = true
+    /// Quick Optimization's own choice of 10-bit for RAW, which must not also
+    /// decide the gain maps of the other photos in the run. Not saved.
+    var tenBitRAWOverride: Bool?
+    nonisolated var tenBitRAW: Bool { tenBitRAWOverride ?? preserveImageHDR }
     /// Stored as optional so settings saved before this existed still decode.
     var visuallyLosslessImagesStored: Bool?
     /// Pick each picture's quality by eye instead of `imageQuality`: the

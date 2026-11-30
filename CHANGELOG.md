@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Compressing a photo keeps its HDR.** An HDR photo carries a gain map, a second small
+  image that brightens it on an HDR display. Every still came out without it, whatever
+  Preserve HDR said. With the setting on (the default), the Apple and ISO gain maps now go
+  with the photo into HEIF, JPEG and AVIF, turned with the picture when AVIF output has to
+  be rotated upright or cropped to even dimensions. This covers Quick Optimization, library
+  and folder tasks, Shortcuts, previews and an edited RAW's rendering. With the setting off,
+  the maps are left out. Files that keep a map are somewhat larger.
+- **Re-pairing a Live Photo keeps the still's gain map.**
+- WebP output is still SDR: Sami's WebP encoder writes a single picture.
+- Turning off "Keep 10-bit color from RAW" in Quick Optimization applies to RAW only; the
+  other photos in the run keep their HDR.
+
 ## v2.3.1
 
 2.3.0 was replaced by this version while waiting for review, so everything below under

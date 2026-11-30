@@ -199,56 +199,442 @@ struct ImageOptimizerCorrectnessTests {
             _ = try await ImageOptimizer().optimize(data: Data([1, 2, 3]), sourceType: .video, settings: Self.settings())
         }
     }
+}
 
-    // MARK: HDR
+// MARK: - HDR gain maps
 
-    /// An SDR HEIC carrying an Apple HDR gain map, as an iPhone writes it.
-    /// Written with ImageIO: on the iOS 27.2 Simulator, Core Image's
-    /// `heifRepresentation(options: [.hdrGainMapImage:])` leaves the map out.
-    private static func gainMapHEIC() throws -> Data? {
-        let base = try MediaFixtures.noise(width: 256, height: 192, seed: 8)
-        let (width, height) = (128, 96)
-        let gain = Data((0..<width * height).map { UInt8($0 % 251) })
-        let info: [CFString: Any] = [
-            kCGImageAuxiliaryDataInfoData: gain,
+/// Preserve HDR on a still: the gain maps follow the picture into every format
+/// that can hold them, and are left out with the setting off.
+@MainActor
+@Suite("Image optimizer — HDR gain maps")
+struct ImageOptimizerGainMapTests {
+
+    nonisolated enum Kind: String, CaseIterable, Sendable {
+        case apple, iso
+
+        var type: CFString {
+            self == .apple ? kCGImageAuxiliaryDataTypeHDRGainMap : kCGImageAuxiliaryDataTypeISOGainMap
+        }
+    }
+
+    nonisolated struct Source: Sendable, CustomTestStringConvertible {
+        let kind: Kind
+        let container: String
+        var testDescription: String { "\(kind.rawValue) map in \(container)" }
+
+        var type: UTType { container == "jpeg" ? .jpeg : .heic }
+        var sourceType: MediaResourceType { container == "jpeg" ? .jpeg : .heif }
+    }
+
+    /// Whether this system writes an ISO map. The iOS 27.0 and 27.2
+    /// Simulators do not: finalizing fails. macOS 27.2 does, so the ISO cases
+    /// run in the macos-unit suite. What the app does where it cannot is
+    /// `isoMapOnAnySystem`, which runs everywhere.
+    nonisolated static let writesISOMaps: Bool = {
+        guard let source = CGImageSourceCreateWithData(macISOPhoto as CFData, nil) else { return false }
+        let output = NSMutableData()
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let info = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeISOGainMap),
+              let destination = CGImageDestinationCreateWithData(output, UTType.heic.identifier as CFString, 1, nil)
+        else { return false }
+        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeISOGainMap, info)
+        return CGImageDestinationFinalize(destination)
+    }()
+
+    nonisolated static let sources = Kind.allCases
+        .filter { $0 == .apple || writesISOMaps }
+        .flatMap { kind in ["heic", "jpeg"].map { Source(kind: kind, container: $0) } }
+
+    /// The outputs that can hold a gain map, as far as this system can write them.
+    nonisolated static var holdingFormats: [OutputFormat] {
+        [OutputFormat.heifMax, .heifHigh, .jpeg, .avif].filter(\.isAvailable)
+    }
+
+    private static func settings(_ format: OutputFormat = .heifMax, preserve: Bool = true) -> OptimizationSettings {
+        var settings = OptimizationSettings()
+        settings.imageQuality = 0.6
+        settings.rawOutputFormat = format
+        settings.visuallyLosslessImagesStored = false
+        settings.preserveImageHDR = preserve
+        return settings
+    }
+
+    /// An HDR photo with a gain map, written with ImageIO: on the iOS 27.2
+    /// Simulator, Core Image's `heifRepresentation(options: [.hdrGainMapImage:])`
+    /// leaves the map out.
+    ///
+    /// Either map is attached to an SDR picture as auxiliary data. The map's
+    /// first stored corner is bright and the one beside it half as bright, so a
+    /// test can tell where each ended up.
+    private static func photo(
+        _ source: Source, width: Int = 256, height: Int = 192,
+        orientation: CGImagePropertyOrientation = .up
+    ) throws -> Data {
+        let output = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(
+            output, source.type.identifier as CFString, 1, nil))
+        let (mapWidth, mapHeight) = (width / 2, height / 2)
+        var info: [CFString: Any] = [
+            kCGImageAuxiliaryDataInfoData: markedMap(width: mapWidth, height: mapHeight),
             kCGImageAuxiliaryDataInfoDataDescription: [
-                "Width": width, "Height": height, "BytesPerRow": width,
+                "Width": mapWidth, "Height": mapHeight, "BytesPerRow": mapWidth,
                 "PixelFormat": Int(kCVPixelFormatType_OneComponent8),
             ],
         ]
-        let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(
-            output, UTType.heic.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, base, nil)
-        CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeHDRGainMap, info as CFDictionary)
-        return CGImageDestinationFinalize(destination) ? output as Data : nil
+        var properties: [CFString: Any] = [kCGImagePropertyOrientation: orientation.rawValue]
+        switch source.kind {
+        case .apple:
+            let metadata = CGImageMetadataCreateMutable()
+            CGImageMetadataRegisterNamespaceForPrefix(
+                metadata, "http://ns.apple.com/HDRGainMap/1.0/" as CFString, "HDRGainMap" as CFString, nil)
+            CGImageMetadataSetValueWithPath(
+                metadata, nil, "HDRGainMap:HDRGainMapVersion" as CFString, 65536 as CFNumber)
+            info[kCGImageAuxiliaryDataInfoMetadata] = metadata
+            // The headroom an iPhone records beside its map.
+            properties[kCGImagePropertyMakerAppleDictionary] = ["33": 1.0, "48": 0.5]
+        case .iso:
+            info[kCGImageAuxiliaryDataInfoMetadata] = CGImageMetadataCreateFromXMPData(Data(isoToneMap.utf8) as CFData) as Any
+            info[kCGImageAuxiliaryDataInfoColorSpace] = CGColorSpace(name: CGColorSpace.itur_2100_PQ) as Any
+        }
+        CGImageDestinationAddImage(
+            destination, try MediaFixtures.noise(width: width, height: height, seed: 8),
+            properties as CFDictionary)
+        CGImageDestinationAddAuxiliaryDataInfo(destination, source.kind.type, info as CFDictionary)
+        try #require(CGImageDestinationFinalize(destination))
+        let data = output as Data
+        try #require(map(in: data, source.kind) != nil, "the fixture has no gain map")
+        try #require(headroom(of: data) > 1, "the fixture does not show as HDR")
+        return data
+    }
+
+    /// The tone map ImageIO writes beside an ISO 21496-1 map, two stops of
+    /// headroom, as read back from a file it encoded on macOS 27.2.
+    nonisolated private static let isoToneMap = """
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:HDRToneMap="http://ns.apple.com/HDRToneMap/1.0/">
+              <HDRToneMap:Version>1</HDRToneMap:Version>
+              <HDRToneMap:BaseHeadroom>0.000000</HDRToneMap:BaseHeadroom>
+              <HDRToneMap:AlternateHeadroom>2.000000</HDRToneMap:AlternateHeadroom>
+              <HDRToneMap:ChannelMetadata>
+                <rdf:Seq>
+                  <rdf:li rdf:parseType="Resource">
+                    <HDRToneMap:GainMapMin>0.000000</HDRToneMap:GainMapMin>
+                    <HDRToneMap:GainMapMax>2.000000</HDRToneMap:GainMapMax>
+                    <HDRToneMap:Gamma>1.000000</HDRToneMap:Gamma>
+                    <HDRToneMap:BaseOffset>0.000100</HDRToneMap:BaseOffset>
+                    <HDRToneMap:AlternateOffset>0.000100</HDRToneMap:AlternateOffset>
+                  </rdf:li>
+                </rdf:Seq>
+              </HDRToneMap:ChannelMetadata>
+              <HDRToneMap:BaseColorIsWorkingColor>True</HDRToneMap:BaseColorIsWorkingColor>
+            </rdf:Description>
+          </rdf:RDF>
+        </x:xmpmeta>
+        """
+
+    /// A 64 × 48 HEIC with an ISO map, encoded by ImageIO on macOS 27.2 from
+    /// an HDR picture: a real one, even where this system cannot make its own.
+    nonisolated private static let macISOPhoto = Data(base64Encoded: """
+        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\
+        2N+OdrMv2slVOtpcCuuP8nJ5SFyP
+        """)!
+
+    private static func markedMap(width: Int, height: Int) -> Data {
+        var bytes = [UInt8](repeating: 20, count: width * height)
+        for y in 0..<height / 4 {
+            for x in 0..<width / 4 {
+                bytes[y * width + x] = 240
+                bytes[y * width + (width - 1 - x)] = 130
+            }
+        }
+        return Data(bytes)
+    }
+
+    private struct Map {
+        let width: Int
+        let height: Int
+        let bytesPerRow: Int
+        let bytes: [UInt8]
+
+        /// The middle of a corner patch: 0 top left, 1 top right, 2 bottom
+        /// right, 3 bottom left, as stored.
+        func corner(_ index: Int) -> Int {
+            let x = index == 1 || index == 2 ? width - 1 - width / 8 : width / 8
+            let y = index >= 2 ? height - 1 - height / 8 : height / 8
+            return Int(bytes[y * bytesPerRow + x])
+        }
+    }
+
+    private static func map(in data: Data, _ kind: Kind) -> Map? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let info = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kind.type) as? [CFString: Any],
+              let description = info[kCGImageAuxiliaryDataInfoDataDescription] as? [String: Any],
+              let width = description["Width"] as? Int,
+              let height = description["Height"] as? Int,
+              let bytesPerRow = description["BytesPerRow"] as? Int,
+              let bytes = info[kCGImageAuxiliaryDataInfoData] as? Data
+        else { return nil }
+        return Map(width: width, height: height, bytesPerRow: bytesPerRow, bytes: [UInt8](bytes))
     }
 
     private static func hasGainMap(_ data: Data) -> Bool {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
-        return CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
-            || CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeISOGainMap) != nil
+        Kind.allCases.contains { map(in: data, $0) != nil }
     }
 
-    @Test("With Preserve HDR on, a photo's HDR gain map survives compression")
-    func gainMapPreserved() async throws {
-        guard let source = try Self.gainMapHEIC(), Self.hasGainMap(source) else {
-            Issue.record("could not build a gain-map fixture on this system")
+    private static func geometry(of data: Data) throws -> (width: Int, height: Int, orientation: UInt32) {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        return (try #require(properties[kCGImagePropertyPixelWidth] as? Int),
+                try #require(properties[kCGImagePropertyPixelHeight] as? Int),
+                (properties[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1)
+    }
+
+    /// How much brighter than SDR the system says the picture can be shown.
+    private static func headroom(of data: Data) -> Float {
+        CIImage(data: data, options: [.expandToHDR: true])?.contentHeadroom ?? 0
+    }
+
+    @Test("With Preserve HDR on, the gain map survives every format that can hold it", arguments: sources)
+    func gainMapPreserved(source: Source) async throws {
+        let data = try Self.photo(source)
+        for format in Self.holdingFormats {
+            let output = try await ImageOptimizer().optimize(
+                data: data, sourceType: source.sourceType, settings: Self.settings(format))
+
+            #expect(output.format == format)
+            let map = try #require(Self.map(in: output.data, source.kind), "\(format.rawValue) lost the map")
+            #expect(map.width == 128 && map.height == 96, "\(format.rawValue)")
+            #expect(Self.headroom(of: output.data) > 1, "\(format.rawValue) no longer shows as HDR")
+        }
+    }
+
+    @Test("With Preserve HDR off, the gain map is left out", arguments: sources)
+    func gainMapDropped(source: Source) async throws {
+        let data = try Self.photo(source, orientation: .right)
+        for format in Self.holdingFormats {
+            let output = try await ImageOptimizer().optimize(
+                data: data, sourceType: source.sourceType, settings: Self.settings(format, preserve: false))
+
+            #expect(output.format == format)
+            #expect(!Self.hasGainMap(output.data), "\(format.rawValue) kept the map")
+        }
+    }
+
+    @Test("A rotated photo keeps its orientation, and the map still lies on the picture",
+          arguments: sources, [CGImagePropertyOrientation.down, .right, .left])
+    func rotatedPhoto(source: Source, orientation: CGImagePropertyOrientation) async throws {
+        let data = try Self.photo(source, orientation: orientation)
+        for format in Self.holdingFormats {
+            let output = try await ImageOptimizer().optimize(
+                data: data, sourceType: source.sourceType, settings: Self.settings(format))
+
+            let geometry = try Self.geometry(of: output.data)
+            let map = try #require(Self.map(in: output.data, source.kind), "\(format.rawValue) lost the map")
+            // AVIF cannot keep the tag, so its pixels are turned upright.
+            let turned = format == .avif && (orientation == .right || orientation == .left)
+            #expect(geometry.orientation == (format == .avif ? 1 : orientation.rawValue), "\(format.rawValue)")
+            #expect(geometry.width == (turned ? 192 : 256), "\(format.rawValue)")
+            #expect(map.width == (turned ? 96 : 128), "\(format.rawValue) map does not match the picture")
+            #expect(map.height == (turned ? 128 : 96), "\(format.rawValue)")
+            let (bright, half) = format == .avif ? Self.landing(orientation) : (0, 1)
+            #expect(abs(map.corner(bright) - 240) < 25, "\(format.rawValue)")
+            #expect(abs(map.corner(half) - 130) < 25, "\(format.rawValue)")
+        }
+    }
+
+    /// Where the stored top-left and top-right corners are shown, from the EXIF
+    /// definition of each orientation. Corners as in `Map.corner`.
+    nonisolated private static func landing(_ orientation: CGImagePropertyOrientation) -> (Int, Int) {
+        switch orientation {
+        case .up: (0, 1)
+        case .upMirrored: (1, 0)
+        case .down: (2, 3)
+        case .downMirrored: (3, 2)
+        case .leftMirrored: (0, 3)
+        case .right: (1, 2)
+        case .rightMirrored: (2, 1)
+        case .left: (3, 0)
+        }
+    }
+
+    @Test("A map turned upright lands where each EXIF orientation puts it", arguments: 1...8)
+    func mapTurning(rawOrientation: Int) async throws {
+        let orientation = try #require(CGImagePropertyOrientation(rawValue: UInt32(rawOrientation)))
+        let data = try Self.photo(Source(kind: .apple, container: "heic"))
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        let maps = try #require(GainMaps(source: source).transformed(for: orientation))
+
+        let swaps = rawOrientation >= 5
+        let picture = try MediaFixtures.noise(
+            width: swaps ? 192 : 256, height: swaps ? 256 : 192, seed: 8)
+        let output = try maps.encode(as: UTType.heic.identifier as CFString) {
+            CGImageDestinationAddImage($0, picture, nil)
+        }
+
+        let map = try #require(Self.map(in: output, .apple))
+        #expect(map.width == (swaps ? 96 : 128) && map.height == (swaps ? 128 : 96))
+        let (bright, half) = Self.landing(orientation)
+        #expect(abs(map.corner(bright) - 240) < 25)
+        #expect(abs(map.corner(half) - 130) < 25)
+    }
+
+    @Test("An odd-sized photo cropped for AVIF keeps its gain map at even dimensions",
+          .enabled(if: OutputFormat.avif.isAvailable),
+          arguments: [CGImagePropertyOrientation.up, .right])
+    func oddSizedAVIF(orientation: CGImagePropertyOrientation) async throws {
+        // Map 127 × 95: odd, like the picture.
+        let data = try Self.photo(
+            Source(kind: .apple, container: "heic"), width: 255, height: 191, orientation: orientation)
+
+        let output = try await ImageOptimizer().optimize(
+            data: data, sourceType: .heif, settings: Self.settings(.avif))
+
+        let geometry = try Self.geometry(of: output.data)
+        let turned = orientation == .right
+        #expect(output.format == .avif)
+        #expect(geometry.width == (turned ? 190 : 254))
+        #expect(geometry.height == (turned ? 254 : 190))
+        #expect(geometry.orientation == 1)
+        let map = try #require(Self.map(in: output.data, .apple))
+        #expect(map.width == (turned ? 94 : 126))
+        #expect(map.height == (turned ? 126 : 94))
+        #expect(Self.headroom(of: output.data) > 1)
+    }
+
+    @Test("A photo with only an ISO map comes out with its HDR, or not at all")
+    func isoMapOnAnySystem() async throws {
+        for format in Self.holdingFormats {
+            let output = try await ImageOptimizer().optimize(
+                data: Self.macISOPhoto, sourceType: .heif, settings: Self.settings(format))
+
+            if Self.writesISOMaps {
+                #expect(Self.map(in: output.data, .iso) != nil, "\(format.rawValue) lost the map")
+            } else {
+                // Never an SDR copy, and not an error either: the original.
+                #expect(output.data == Self.macISOPhoto, "\(format.rawValue)")
+                #expect(output.fileExtension == "heic")
+            }
+        }
+        let sdr = try await ImageOptimizer().optimize(
+            data: Self.macISOPhoto, sourceType: .heif, settings: Self.settings(preserve: false))
+        #expect(sdr.data != Self.macISOPhoto)
+        #expect(!Self.hasGainMap(sdr.data))
+    }
+
+    @Test("A photo with both maps keeps its HDR through whichever this system writes")
+    func bothMaps() async throws {
+        let apple = try Self.photo(Source(kind: .apple, container: "heic"))
+        let appleSource = try #require(CGImageSourceCreateWithData(apple as CFData, nil))
+        let isoSource = try #require(CGImageSourceCreateWithData(Self.macISOPhoto as CFData, nil))
+        let picture = try #require(CGImageSourceCreateImageAtIndex(appleSource, 0, nil))
+        // Both attached by hand: where ISO cannot be written, the source itself
+        // cannot be made either.
+        let output = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(
+            output, UTType.heic.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, picture, nil)
+        for (source, kind) in [(appleSource, Kind.apple), (isoSource, Kind.iso)] {
+            let info = try #require(CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kind.type))
+            CGImageDestinationAddAuxiliaryDataInfo(destination, kind.type, info)
+        }
+        guard CGImageDestinationFinalize(destination) else {
+            #expect(!Self.writesISOMaps)
             return
         }
-        var settings = Self.settings()
-        settings.preserveImageHDR = true
 
-        // The Live Photo still path sends HEIF through the JPEG/HEIF encoder.
-        let output = try await ImageOptimizer().optimize(data: source, sourceType: .heif, settings: settings)
+        let result = try await ImageOptimizer().optimize(
+            data: output as Data, sourceType: .heif, settings: Self.settings())
 
-        withKnownIssue("""
-            ImageOptimizer never reads preserveImageHDR: stills are re-encoded from \
-            CGImageSourceCreateImageAtIndex with no auxiliary data, so an iPhone photo's \
-            HDR gain map is dropped whatever the setting says.
-            """) {
-            #expect(Self.hasGainMap(output.data))
+        #expect(Self.hasGainMap(result.data))
+    }
+
+    @Test("Visually lossless keeps the gain map too")
+    func visuallyLossless() async throws {
+        var settings = Self.settings(.jpeg)
+        settings.visuallyLosslessImages = true
+        let data = try Self.photo(Source(kind: .apple, container: "heic"))
+
+        let output = try await ImageOptimizer().optimize(data: data, sourceType: .heif, settings: settings)
+
+        #expect(Self.hasGainMap(output.data))
+    }
+
+    @Test("WebP cannot hold a gain map, and is still written as WebP",
+          .enabled(if: OutputFormat.webp.isAvailable))
+    func webPIsSDR() async throws {
+        let output = try await ImageOptimizer().optimize(
+            data: try Self.photo(Source(kind: .apple, container: "jpeg")),
+            sourceType: .jpeg, settings: Self.settings(.webp))
+
+        #expect(output.fileExtension == "webp")
+        #expect(!Self.hasGainMap(output.data))
+    }
+
+    @Test("A rendering handed over as RAW keeps its gain map only with Preserve HDR on",
+          arguments: [true, false])
+    func renderingOnTheRAWRoute(preserve: Bool) async throws {
+        let directory = try MediaFixtures.directory("gain-map-rendering")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("edited.heic")
+        try Self.photo(Source(kind: .apple, container: "heic"), orientation: .right).write(to: url)
+        for format in Self.holdingFormats {
+            let output = try await ImageOptimizer().optimizeRAW(
+                at: url, settings: Self.settings(format, preserve: preserve))
+
+            #expect(output.format == format)
+            #expect(Self.hasGainMap(output.data) == preserve, "\(format.rawValue)")
         }
+    }
+
+    @Test("Turning off 10-bit RAW in Quick Optimization leaves other photos their HDR")
+    func tenBitChoiceIsOnlyForRAW() async throws {
+        var settings = Self.settings()
+        settings.tenBitRAWOverride = false
+        #expect(!settings.tenBitRAW)
+
+        let output = try await ImageOptimizer().optimize(
+            data: try Self.photo(Source(kind: .apple, container: "jpeg")),
+            sourceType: .jpeg, settings: settings)
+
+        #expect(Self.hasGainMap(output.data))
+    }
+
+    @Test("Re-pairing a Live Photo keeps the still's gain map", arguments: sources)
+    func livePhotoStill(source: Source) throws {
+        let directory = try MediaFixtures.directory("gain-map-live")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("still." + source.container)
+        let paired = directory.appendingPathComponent("paired." + source.container)
+        try Self.photo(source, orientation: .right).write(to: original)
+
+        try LivePhotoService.writeStill(copying: original, to: paired, identifier: "SAMI-TEST")
+
+        let data = try Data(contentsOf: paired)
+        #expect(Self.map(in: data, source.kind) != nil)
+        #expect(try Self.geometry(of: data).orientation == CGImagePropertyOrientation.right.rawValue)
+        #expect(Self.headroom(of: data) > 1)
     }
 }
 

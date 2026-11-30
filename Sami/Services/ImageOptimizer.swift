@@ -79,10 +79,17 @@ actor ImageOptimizer {
         if sourceType == .raw {
             return try await optimizeRAW(data: data, settings: settings)
         }
-        if settings.visuallyLosslessImages, Self.canSearchQuality(data: data, sourceType: sourceType) {
-            return try await optimizeVisuallyLossless(data: data, sourceType: sourceType, settings: settings)
+        do {
+            if settings.visuallyLosslessImages, Self.canSearchQuality(data: data, sourceType: sourceType) {
+                return try await optimizeVisuallyLossless(data: data, sourceType: sourceType, settings: settings)
+            }
+            return try await optimize(data: data, sourceType: sourceType, settings: settings, quality: nil)
+        } catch GainMaps.WriteError.mapNotWritable {
+            // Preserve HDR is on and the HDR cannot be written, so the photo
+            // stays as it is: unchanged bytes are "not smaller" to every caller.
+            Self.logger.notice("left unchanged: this system would not write the photo's gain map")
+            return Output(data: data, fileExtension: Self.unchangedExtension(for: sourceType))
         }
-        return try await optimize(data: data, sourceType: sourceType, settings: settings, quality: nil)
     }
 
     /// The pipeline at one quality. `quality` replaces the image quality; `nil`
@@ -100,7 +107,10 @@ actor ImageOptimizer {
             let quality = quality ?? settings.imageQuality
             return try await encodeStill(
                 data: data, quality: quality, settings: settings,
-                fallback: { try self.optimizeJPEG(data: data, quality: quality) })
+                fallback: {
+                    try self.optimizeJPEG(
+                        data: data, quality: quality, keepGainMaps: settings.preserveImageHDR)
+                })
         case .png:
             // Alpha and animation both have to survive, and neither WebP (this
             // build encodes stills only) nor the HEIF path can promise that —
@@ -181,6 +191,9 @@ actor ImageOptimizer {
 
     /// Writes a single still in the configured format.
     ///
+    /// With Preserve HDR on, a photo's gain maps go with it into HEIF, JPEG and
+    /// AVIF. WebP cannot hold one here, so WebP output is SDR.
+    ///
     /// `fallback` is the format-agnostic HEIF path that was here before, used
     /// whenever the chosen format is a HEIF flavour or cannot be produced on
     /// this system. An unavailable format degrades to HEIF rather than
@@ -208,10 +221,81 @@ actor ImageOptimizer {
                 format: .webp)
         case .jpeg:
             return Output(
-                data: try reencode(data: data, as: format, quality: quality),
+                data: try reencode(
+                    data: data, as: format, quality: quality,
+                    keepGainMaps: settings.preserveImageHDR),
                 format: format)
         case .avif:
+            if settings.preserveImageHDR, let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                let maps = GainMaps(source: source)
+                if !maps.isEmpty {
+                    if let avif = try encodeAVIF(source: source, keeping: maps, quality: quality) {
+                        return Output(data: avif, format: format)
+                    }
+                    // A map that cannot be turned to match the picture: HEIF
+                    // keeps both as they are stored.
+                    return Output(data: try await fallback(), format: .heifMax)
+                }
+            }
             return Output(data: try encodeAVIF(data: data, quality: quality), format: format)
+        }
+    }
+
+    /// AVIF with its gain maps, which Lathe's encoder does not carry.
+    ///
+    /// ImageIO writes this one, under the two rules that make Lathe's output
+    /// readable everywhere: even dimensions, and a rotated photo turned upright
+    /// (ImageIO's AVIF does not keep the orientation tag). The crop is the same
+    /// one — the shown picture's last column or row — and the maps are turned
+    /// with the pixels. Nil when a map cannot be.
+    private func encodeAVIF(
+        source: CGImageSource, keeping maps: GainMaps, quality: Double
+    ) throws -> Data? {
+        try autoreleasepool {
+            guard var cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw ImageOptimizerError.loadFailed
+            }
+            var properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+                as? [CFString: Any] ?? [:]
+            let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)
+                .flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
+            guard let turnedMaps = maps.transformed(for: orientation) else { return nil }
+
+            if orientation != .up {
+                let turned = CIImage(cgImage: cgImage).oriented(orientation)
+                let colorSpace = cgImage.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+                    ?? CGColorSpace(name: CGColorSpace.sRGB)!
+                let renderer = CIContext(options: [
+                    .useSoftwareRenderer: softwareRendering, .cacheIntermediates: false
+                ])
+                guard let rendered = renderer.createCGImage(
+                    turned, from: turned.extent, format: .RGBA8, colorSpace: colorSpace)
+                else { throw ImageOptimizerError.renderFailed }
+                cgImage = rendered
+                properties[kCGImagePropertyOrientation] = 1
+                if var tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+                    tiff[kCGImagePropertyTIFFOrientation] = 1
+                    properties[kCGImagePropertyTIFFDictionary] = tiff
+                }
+            }
+            let even = CGRect(x: 0, y: 0, width: cgImage.width & ~1, height: cgImage.height & ~1)
+            if Int(even.width) != cgImage.width || Int(even.height) != cgImage.height {
+                // `cropping(to:)` is in top-left coordinates.
+                guard let cropped = cgImage.cropping(to: even) else {
+                    throw ImageOptimizerError.renderFailed
+                }
+                cgImage = cropped
+            }
+
+            guard let identifier = EncodeSupport.shared.destinationTypeIdentifier(
+                for: OutputFormat.avif.latheFormat) else {
+                throw ImageOptimizerError.destinationCreationFailed
+            }
+            // ImageIO's AVIF encoder refuses a lossy quality of exactly 1.
+            properties[kCGImageDestinationLossyCompressionQuality] = min(quality, 0.99)
+            return try write(turnedMaps, as: identifier as CFString) {
+                CGImageDestinationAddImage($0, cgImage, properties as CFDictionary)
+            }
         }
     }
 
@@ -239,37 +323,56 @@ actor ImageOptimizer {
 
     /// An ImageIO re-encode into a named type, preserving what metadata the
     /// destination will take.
-    private func reencode(data: Data, as format: OutputFormat, quality: Double) throws -> Data {
+    private func reencode(
+        data: Data, as format: OutputFormat, quality: Double, keepGainMaps: Bool
+    ) throws -> Data {
+        // Asked of Lathe rather than spelled out here, because AVIF has no
+        // UTType constant in any SDK and can only be named by its raw
+        // identifier.
+        guard let identifier = EncodeSupport.shared.destinationTypeIdentifier(for: format.latheFormat) else {
+            throw ImageOptimizerError.destinationCreationFailed
+        }
+        return try recompress(data, as: identifier as CFString, quality: quality, keepGainMaps: keepGainMaps)
+    }
+
+    /// The first picture of `data` as `type`, with its metadata and, when
+    /// asked, its gain maps.
+    private func recompress(
+        _ data: Data, as type: CFString, quality: Double?, keepGainMaps: Bool
+    ) throws -> Data {
+        // CGImageSource, CGImage, and NSMutableData are all ObjC-backed and hold large
+        // uncompressed pixel buffers. Draining an autoreleasepool around the encode
+        // keeps peak memory at ~one image's decoded bitmap instead of letting it
+        // accumulate across files in a batch.
         try autoreleasepool {
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
                 throw ImageOptimizerError.loadFailed
             }
 
-            // Asked of Lathe rather than spelled out here, because AVIF has no
-            // UTType constant in any SDK and can only be named by its raw
-            // identifier.
-            guard let identifier = EncodeSupport.shared.destinationTypeIdentifier(for: format.latheFormat) else {
-                throw ImageOptimizerError.destinationCreationFailed
-            }
-
-            let outputData = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(
-                outputData as CFMutableData, identifier as CFString, 1, nil
-            ) else {
-                throw ImageOptimizerError.destinationCreationFailed
-            }
-
-            var options: [CFString: Any] = [
-                kCGImageDestinationLossyCompressionQuality: quality
-            ]
+            var options: [CFString: Any] = [:]
+            if let quality { options[kCGImageDestinationLossyCompressionQuality] = quality }
+            // Preserve all metadata (EXIF, TIFF, GPS, IPTC, orientation, etc.)
             mergeSourceMetadata(from: source, into: &options)
-            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
 
-            guard CGImageDestinationFinalize(destination) else {
-                throw ImageOptimizerError.finalizeFailed
+            let maps = keepGainMaps ? GainMaps(source: source) : .noMaps
+            return try write(maps, as: type) {
+                CGImageDestinationAddImage($0, cgImage, options as CFDictionary)
             }
-            return outputData as Data
+        }
+    }
+
+    /// ``GainMaps/encode(as:addPicture:)``, in this optimizer's errors. A map
+    /// that cannot be written is left to the entry point to deal with.
+    private func write(
+        _ maps: GainMaps, as type: CFString, addPicture: (CGImageDestination) -> Void
+    ) throws -> Data {
+        do {
+            return try maps.encode(as: type, addPicture: addPicture)
+        } catch GainMaps.WriteError.noDestination {
+            throw ImageOptimizerError.destinationCreationFailed
+        } catch GainMaps.WriteError.finalizeFailed {
+            throw ImageOptimizerError.finalizeFailed
         }
     }
 
@@ -333,12 +436,24 @@ actor ImageOptimizer {
 
         let format = settings.rawOutputFormat.isAvailable ? settings.rawOutputFormat : .heifMax
 
+        // A file that is already a picture with a gain map — an edited RAW's
+        // rendering — is re-encoded like any still. Developing it through Core
+        // Image would leave the map behind.
+        if settings.preserveImageHDR, format != .webp, let type = Self.gainMapStillType(at: url) {
+            var still = settings
+            still.rawOutputFormat = format
+            still.imageQuality = fixedQuality ?? settings.imageQuality
+            return try await optimize(
+                data: try Data(contentsOf: url, options: .mappedIfSafe),
+                sourceType: type, settings: still)
+        }
+
         func develop(quality: Double) async throws -> Output {
             switch format {
             case .heifMax, .heifHigh, .jpeg:
                 return Output(
                     data: try developRAW(at: url, into: scratch, format: format,
-                                         quality: quality, tenBit: settings.preserveImageHDR),
+                                         quality: quality, tenBit: settings.tenBitRAW),
                     format: format)
             case .webp, .avif:
                 // Neither encoder takes Core Image's tiles, so they are fed a
@@ -359,7 +474,7 @@ actor ImageOptimizer {
         // A RAW file's pixels depend on how it is developed, so it is compared
         // with its own development at full quality rather than with ImageIO's.
         let reference = try developRAW(at: url, into: scratch, format: .heifMax,
-                                       quality: 1, tenBit: settings.preserveImageHDR)
+                                       quality: 1, tenBit: settings.tenBitRAW)
         let prepared = try VisualComparison.Reference(data: reference)
         let outcome = try await Self.visuallyLosslessSearch.run { quality in
             let output = try await develop(quality: quality)
@@ -372,6 +487,17 @@ actor ImageOptimizer {
         }
         return Output(data: try Data(contentsOf: url, options: .mappedIfSafe),
                       fileExtension: url.pathExtension.lowercased())
+    }
+
+    /// The still type of a file that is not a camera RAW and carries a gain
+    /// map; nil for anything else.
+    private static func gainMapStillType(at url: URL) -> MediaResourceType? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
+              !type.conforms(to: .rawImage),
+              !GainMaps(source: source).isEmpty
+        else { return nil }
+        return type.conforms(to: .jpeg) ? .jpeg : .heif
     }
 
     private static func makeRAWScratchDirectory() throws -> URL {
@@ -452,46 +578,12 @@ actor ImageOptimizer {
 
     // MARK: - JPEG Optimization
 
-    /// Re-encode JPEG with optimized quality settings
-    func optimizeJPEG(data: Data, quality: Double) throws -> Data {
-        // CGImageSource, CGImage, and NSMutableData are all ObjC-backed and hold large
-        // uncompressed pixel buffers. Draining an autoreleasepool around the encode
-        // keeps peak memory at ~one image's decoded bitmap instead of letting it
-        // accumulate across files in a batch.
-        try autoreleasepool {
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-                throw ImageOptimizerError.loadFailed
-            }
-
-            // Determine if we should convert to HEIF for better compression
-            // HEIF provides better quality at same file size
-            let outputData = NSMutableData()
-
-            guard let destination = CGImageDestinationCreateWithData(
-                outputData as CFMutableData,
-                UTType.heic.identifier as CFString,
-                1,
-                nil
-            ) else {
-                throw ImageOptimizerError.destinationCreationFailed
-            }
-
-            var options: [CFString: Any] = [
-                kCGImageDestinationLossyCompressionQuality: quality
-            ]
-
-            // Preserve all metadata (EXIF, TIFF, GPS, IPTC, orientation, etc.)
-            mergeSourceMetadata(from: source, into: &options)
-
-            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
-
-            guard CGImageDestinationFinalize(destination) else {
-                throw ImageOptimizerError.finalizeFailed
-            }
-
-            return outputData as Data
-        }
+    /// Re-encode JPEG with optimized quality settings. HEIF comes out: better
+    /// quality at the same file size.
+    func optimizeJPEG(data: Data, quality: Double, keepGainMaps: Bool = true) throws -> Data {
+        try recompress(
+            data, as: UTType.heic.identifier as CFString, quality: quality,
+            keepGainMaps: keepGainMaps)
     }
 
     // MARK: - PNG Optimization
@@ -534,26 +626,11 @@ actor ImageOptimizer {
                     fileExtension: "png")
             }
 
-            let outputData = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(
-                outputData as CFMutableData,
-                UTType.heic.identifier as CFString,
-                1,
-                nil
-            ) else {
-                throw ImageOptimizerError.destinationCreationFailed
-            }
-
-            var options: [CFString: Any] = [
-                kCGImageDestinationLossyCompressionQuality: settings.imageQuality
-            ]
-            mergeSourceMetadata(from: source, into: &options)
-            CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
-
-            guard CGImageDestinationFinalize(destination) else {
-                throw ImageOptimizerError.finalizeFailed
-            }
-            return Output(data: outputData as Data, format: .heifMax)
+            return Output(
+                data: try recompress(
+                    data, as: UTType.heic.identifier as CFString,
+                    quality: settings.imageQuality, keepGainMaps: settings.preserveImageHDR),
+                format: .heifMax)
         }
     }
 
