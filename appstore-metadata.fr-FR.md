@@ -97,6 +97,11 @@ compression photo,compresser vidéo,réduire pdf,nettoyage stockage,optimiser m�
 Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des médias. Comparez chaque modification avant de valider. Automatisez avec Shortcuts.
 
 ## whats_new
+• Partagez vers Sami depuis n’importe où : envoyez des photos, des fichiers RAW, des vidéos, de l’audio et des PDF depuis Photos, Fichiers et d’autres apps, puis choisissez comment les optimiser.
+• Enregistrez les résultats dans votre photothèque ou dans n’importe quel dossier de Fichiers.
+• Les fichiers RAW sont désormais compressés dans l’optimisation rapide. Auparavant, ils étaient listés puis ignorés sans explication. Les TIFF, BMP, GIF et AVIF sont aussi pris en charge, et tout fichier impossible à optimiser indique pourquoi.
+• Choisissez HEIF, JPEG et d’autres formats, avec les couleurs 10 bits pour le RAW. La compression RAW utilise beaucoup moins de mémoire.
+• Les tâches sur la photothèque et les dossiers, ainsi que Raccourcis, utilisent elles aussi beaucoup moins de mémoire pour les fichiers RAW.
 • Compression vidéo plus sûre dans les tâches sur les dossiers : une vidéo n’est plus remplacée si la copie devait perdre des pistes audio, le son surround, des sous-titres, des chapitres ou la 3D. Chaque vidéo terminée est aussi vérifiée avant de remplacer l’original.
 • Les tâches de photothèque sans sauvegarde effectuent les mêmes vérifications.
 • La compression n’écrase plus un autre fichier portant déjà le nouveau nom, et les vidéos renommées reçoivent la bonne extension.
