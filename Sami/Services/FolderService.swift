@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import UniformTypeIdentifiers
 import Security
@@ -452,6 +453,29 @@ actor FolderService {
         let fileAsset = try FileAsset(url: url)
         let originalSize = fileAsset.fileSize
 
+        // A video that is bound to lose something is turned away before the
+        // backup and the encode, which can each take a long time.
+        var videoName: URL?
+        if fileAsset.resourceType == .video {
+            let container = VideoOptimizer.replacementExtension(
+                for: url.pathExtension, codec: settings.videoCodec)
+            let name = container == url.pathExtension.lowercased()
+                ? url : url.deletingPathExtension().appendingPathExtension(container)
+            do {
+                if name != url, FileManager.default.fileExists(atPath: name.path) {
+                    throw FolderServiceError.nameTaken(name.lastPathComponent)
+                }
+                try await VideoReplacementCheck.requireEncodable(
+                    AVURLAsset(url: url), codec: settings.videoCodec)
+            } catch let reason as VideoReplacementCheck.Failure {
+                return .failure(
+                    assetIdentifier: url.path, fileName: fileAsset.fileName,
+                    resourceType: .video, originalSize: originalSize,
+                    error: reason.localizedDescription)
+            }
+            videoName = name
+        }
+
         // Create backup if requested
         var backupPath: String? = nil
         #if DEBUG
@@ -584,11 +608,13 @@ actor FolderService {
             let tempDir = try Self.makeReplacementDirectory(near: url)
             defer { try? FileManager.default.removeItem(at: tempDir) }
 
+            let finalURL = videoName ?? url
             let tempOptimizedURL = try await videoOptimizer.optimizeVideo(
                 at: url,
                 settings: settings,
                 outputDirectory: tempDir,
-                progressCallback: progressCallback
+                progressCallback: progressCallback,
+                containerExtension: finalURL.pathExtension.lowercased()
             )
 
             let optimizedSize = try tempOptimizedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
@@ -608,8 +634,18 @@ actor FolderService {
                 )
             }
 
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: tempOptimizedURL)
-            optimizedURL = url
+            do {
+                try await VideoReplacementCheck.verify(
+                    tempOptimizedURL, replaces: AVURLAsset(url: url))
+            } catch let reason as VideoReplacementCheck.Failure {
+                return .failure(
+                    assetIdentifier: url.path, fileName: fileAsset.fileName,
+                    resourceType: .video, originalSize: originalSize,
+                    error: reason.localizedDescription)
+            }
+
+            try Self.replace(url, with: tempOptimizedURL, at: finalURL)
+            optimizedURL = finalURL
             optimizedType = .video
 
         case .pdf:
@@ -683,7 +719,9 @@ actor FolderService {
             originalSize: originalSize,
             optimizedSize: Int64(optimizedSize),
             success: true,
-            backupPath: backupPath
+            backupPath: backupPath,
+            renamedPath: fileAsset.resourceType == .video && optimizedURL.path != url.path
+                ? optimizedURL.path : nil
         )
     }
 
@@ -753,6 +791,26 @@ actor FolderService {
         }
     }
 
+    /// Puts the staged file in `original`'s place, under `finalURL`. Under a
+    /// new name, it never lands on a file that is already there.
+    static func replace(_ original: URL, with staged: URL, at finalURL: URL) throws {
+        let fm = FileManager.default
+        guard finalURL != original else {
+            _ = try fm.replaceItemAt(original, withItemAt: staged)
+            return
+        }
+        guard !fm.fileExists(atPath: finalURL.path) else {
+            throw FolderServiceError.nameTaken(finalURL.lastPathComponent)
+        }
+        try fm.moveItem(at: staged, to: finalURL)
+        do {
+            try fm.removeItem(at: original)
+        } catch {
+            try? fm.removeItem(at: finalURL)
+            throw error
+        }
+    }
+
     /// Atomically replace the file at `finalURL` with the given data, using a volume-local
     /// staging directory so the swap survives cross-device and sandbox constraints.
     ///
@@ -762,6 +820,16 @@ actor FolderService {
     ///   - finalURL: Destination path for the optimized data.
     ///   - data: The optimized payload to write.
     static func atomicReplace(at originalURL: URL, finalURL: URL, writing data: Data) throws {
+        // "IMG.jpg" becoming "IMG.heic" must not overwrite an "IMG.heic" that
+        // is a different file. Names that differ only in case are one file on
+        // most volumes, so that is a rewrite in place.
+        var finalURL = finalURL
+        if originalURL.path.lowercased() == finalURL.path.lowercased() {
+            finalURL = originalURL
+        } else if FileManager.default.fileExists(atPath: finalURL.path) {
+            throw FolderServiceError.nameTaken(finalURL.lastPathComponent)
+        }
+
         let stagingDir = try makeReplacementDirectory(near: finalURL)
         defer { try? FileManager.default.removeItem(at: stagingDir) }
 
@@ -847,6 +915,7 @@ enum FolderServiceError: LocalizedError {
     case scanFailed
     case unsupportedType
     case optimizationFailed
+    case nameTaken(String)
     case writeBlockedByVolume(path: String, underlying: Error)
 
     var errorDescription: String? {
@@ -857,6 +926,8 @@ enum FolderServiceError: LocalizedError {
             return String(localized: "Failed to scan the folder contents.")
         case .unsupportedType:
             return String(localized: "File type is not supported for optimization.")
+        case .nameTaken(let name):
+            return String(localized: "Original kept. Another file is already named \(name).")
         case .optimizationFailed:
             return String(localized: "Failed to optimize the file.")
         case .writeBlockedByVolume(let path, let underlying):

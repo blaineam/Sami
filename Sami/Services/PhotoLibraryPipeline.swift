@@ -174,6 +174,11 @@ struct PhotoLibraryPipeline {
         guard let source = try await photosService.requestAVAsset(for: asset.phAsset) else {
             throw PhotosServiceError.noVideoURL
         }
+        // With a verified backup the original survives whatever the copy
+        // leaves out. Without one, the copy is all that remains.
+        if archive == nil {
+            try await VideoReplacementCheck.requireEncodable(source, codec: settings.videoCodec)
+        }
         progress(.encoding, 0.2)
         let reporter: @Sendable (Double) -> Void = { fraction in
             Task { @MainActor in progress(.encoding, 0.2 + fraction * 0.5) }
@@ -182,6 +187,10 @@ struct PhotoLibraryPipeline {
             asset: source, settings: settings, outputDirectory: work,
             progressCallback: reporter)
         let size = Self.fileSize(encoded)
+        // A result that isn't smaller is discarded, so there is nothing to check.
+        if archive == nil, size < asset.fileSize {
+            try await VideoReplacementCheck.verify(encoded, replaces: source)
+        }
         let named = work.appendingPathComponent(
             Self.stem(of: asset) + "." + encoded.pathExtension)
         try FileManager.default.moveItem(at: encoded, to: named)

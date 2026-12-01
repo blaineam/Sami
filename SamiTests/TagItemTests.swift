@@ -4,6 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import Testing
 import Lathe
+import LatheLookup
 import LatheMeta
 @testable import Sami
 
@@ -33,6 +34,69 @@ struct TagItemTests {
         CGImageDestinationAddImage(destination, image, nil)
         #expect(CGImageDestinationFinalize(destination))
         return url
+    }
+
+    // MARK: - Choosing a match
+
+    @Test("a show found by name is asked about the episode on the form")
+    func showMatchAsksForTheEpisode() async throws {
+        let url = try sampleFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let model = TagItem()
+        await model.open(url)
+        let show = MetadataMatch(provider: "tmdb", providerID: "1", title: "Some Show", kind: .tvShow)
+
+        let request = model.detailsRequest(for: show)
+
+        #expect(request.season == 2)
+        #expect(request.episode == 4)
+        let film = MetadataMatch(provider: "tmdb", providerID: "2", title: "A Film", kind: .movie)
+        #expect(model.detailsRequest(for: film).season == nil)
+    }
+
+    @Test("what a match does not say is left on the form")
+    func partialMatchKeepsFields() async throws {
+        let url = try sampleFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let model = TagItem()
+        await model.open(url)
+        model.creators = "A Director"
+
+        var details = MediaMetadata()
+        details.title = "Some Show"
+        details.kind = .tvShow
+        details.show = ShowInfo(seriesName: "Some Show", network: "A Network")
+        model.apply(details)
+
+        #expect(model.season == "2")
+        #expect(model.episode == "4")
+        #expect(model.creators == "A Director")
+        #expect(model.edited.show?.network == "A Network")
+    }
+
+    @Test("a match's date and IDs are part of what is saved")
+    func matchDateAndIDsAreKept() async throws {
+        let url = try sampleFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let model = TagItem()
+        await model.open(url)
+        let date = Date(timeIntervalSince1970: 1_000_000_000)
+
+        var details = MediaMetadata()
+        details.title = "A Film"
+        details.kind = .movie
+        details.date = date
+        details.identifiers = ["tmdb": "2", "imdb": "tt0000002"]
+        model.apply(details)
+
+        #expect(model.edited.date == date)
+        #expect(model.edited.identifiers["tmdb"] == "2")
+        #expect(model.edited.identifiers["imdb"] == "tt0000002")
+        #expect(model.edited.show == nil, "a film has no show")
+
+        model.revert()
+        #expect(model.edited.date == nil)
+        #expect(model.edited.identifiers.isEmpty)
     }
 
     // MARK: - Opening

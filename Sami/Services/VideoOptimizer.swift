@@ -18,10 +18,10 @@ actor VideoOptimizer {
         asset: AVAsset,
         settings: OptimizationSettings,
         outputDirectory: URL,
-        progressCallback: (@Sendable (Double) -> Void)? = nil
+        progressCallback: (@Sendable (Double) -> Void)? = nil,
+        containerExtension: String? = nil
     ) async throws -> URL {
-        // AV1 has a standard home in MP4 and none in QuickTime.
-        let fileExtension = settings.videoCodec == .hevc ? "mov" : "mp4"
+        let fileExtension = containerExtension ?? Self.defaultExtension(for: settings.videoCodec)
         let outputURL = outputDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(fileExtension)
@@ -95,6 +95,22 @@ actor VideoOptimizer {
             progressCallback: encodeProgress)
 
         return outputURL
+    }
+
+    // MARK: - Containers
+
+    /// AV1 has a standard home in MP4 and none in QuickTime.
+    nonisolated static func defaultExtension(for codec: VideoCodec) -> String {
+        codec == .hevc ? "mov" : "mp4"
+    }
+
+    /// The container for a result that takes over a file's name: the file's
+    /// own when it can hold the codec, so the name stays true, and otherwise
+    /// the codec's usual one.
+    nonisolated static func replacementExtension(for original: String, codec: VideoCodec) -> String {
+        let original = original.lowercased()
+        let usable: Set<String> = codec == .av1 ? ["mp4"] : ["mp4", "m4v", "mov"]
+        return usable.contains(original) ? original : defaultExtension(for: codec)
     }
 
     /// One encode at a fixed bitrate: SVT-AV1 through Lathe (no Apple device
@@ -181,14 +197,16 @@ actor VideoOptimizer {
         at url: URL,
         settings: OptimizationSettings,
         outputDirectory: URL,
-        progressCallback: (@Sendable (Double) -> Void)? = nil
+        progressCallback: (@Sendable (Double) -> Void)? = nil,
+        containerExtension: String? = nil
     ) async throws -> URL {
         let asset = AVURLAsset(url: url)
         return try await optimizeVideo(
             asset: asset,
             settings: settings,
             outputDirectory: outputDirectory,
-            progressCallback: progressCallback
+            progressCallback: progressCallback,
+            containerExtension: containerExtension
         )
     }
 
@@ -340,7 +358,12 @@ actor VideoOptimizer {
         }
 
         // Set up writer
-        let fileType: AVFileType = codec == .h264 ? .mp4 : .mov
+        let fileType: AVFileType
+        switch outputURL.pathExtension.lowercased() {
+        case "mp4": fileType = .mp4
+        case "m4v": fileType = .m4v
+        default: fileType = .mov
+        }
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
         // The recording's own metadata goes with it: when and where it was
         // shot. Without it, a folder video re-encoded in place was dated by
@@ -543,6 +566,13 @@ actor VideoOptimizer {
 
             // Wait for completion
             dispatchGroup.notify(queue: .global()) {
+                // A reader that fails partway just stops handing out samples,
+                // and the writer would finish a cut-off file without complaint.
+                guard assetReader.status != .failed, assetReader.status != .cancelled else {
+                    assetWriter.cancelWriting()
+                    continuation.resume(throwing: assetReader.error ?? VideoOptimizerError.exportFailed)
+                    return
+                }
                 progressCallback?(0.95)
 
                 assetWriter.finishWriting {

@@ -12,6 +12,8 @@ struct OptimizationResult: Identifiable, Equatable, Sendable {
     let success: Bool
     let errorMessage: String?
     let backupPath: String?
+    /// Where a video went, when it could not keep the original's name.
+    let renamedPath: String?
 
     nonisolated var bytesSaved: Int64 {
         success ? originalSize - optimizedSize : 0
@@ -47,7 +49,8 @@ struct OptimizationResult: Identifiable, Equatable, Sendable {
         optimizedSize: Int64,
         success: Bool = true,
         errorMessage: String? = nil,
-        backupPath: String? = nil
+        backupPath: String? = nil,
+        renamedPath: String? = nil
     ) {
         self.id = UUID()
         self.assetIdentifier = assetIdentifier
@@ -59,9 +62,10 @@ struct OptimizationResult: Identifiable, Equatable, Sendable {
         self.success = success
         self.errorMessage = errorMessage
         self.backupPath = backupPath
+        self.renamedPath = renamedPath
     }
 
-    static func failure(
+    nonisolated static func failure(
         assetIdentifier: String,
         fileName: String,
         resourceType: MediaResourceType,

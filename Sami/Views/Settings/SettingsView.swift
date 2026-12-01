@@ -812,6 +812,23 @@ struct SettingsView: View {
                         // to point at.
                         VStack(alignment: .leading, spacing: 12) {
                             AboutRows(app: .sami)
+                            // TMDB's API terms require their logo and this
+                            // notice. The logo is theirs, unmodified, and has
+                            // to stay less prominent than Sami's own mark.
+                            VStack(alignment: .leading, spacing: 4) {
+                                Image("TMDBLogo")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(height: 12)
+                                    .accessibilityLabel(Text(verbatim: "TMDB"))
+                                Text("This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Link("themoviedb.org", destination: URL(string: "https://www.themoviedb.org")!)
+                                    .font(.caption)
+                            }
+                            .accessibilityIdentifier("settings.tmdb-attribution")
                             // The open-source code inside the app. Required,
                             // not courtesy: LAME's licence in particular asks
                             // that users be told it can be replaced, and where

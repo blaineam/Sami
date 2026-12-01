@@ -773,9 +773,11 @@ final class TaskExecutor {
                 }
 
                 // Record optimization in store
+                // Under the new name when it has one, so the next run
+                // doesn't compress a renamed result a second time.
                 if result.success {
                     try await store.recordOptimization(
-                        assetIdentifier: fileAsset.url.path,
+                        assetIdentifier: result.renamedPath ?? fileAsset.url.path,
                         originalSize: result.originalSize,
                         optimizedSize: result.optimizedSize,
                         compressionType: result.resourceType,

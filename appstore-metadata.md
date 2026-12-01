@@ -95,18 +95,18 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-• Share to Sami from anywhere: send photos, camera RAW files, videos, audio and PDFs from Photos, Files and other apps, then choose how to optimize them.
-• Save the results to your Photos library or to any folder in Files.
-• Camera RAW files shared or opened in Quick Optimization are now compressed. Before, they were listed and then skipped without a word. TIFF, BMP, GIF and AVIF are handled too, and anything that can't be optimized now says why.
-• Choose HEIF, JPEG and other formats, with 10-bit color for RAW. RAW compression uses far less memory.
-• Photo library tasks, folder tasks and Shortcuts now use much less memory for camera RAW files too.
+• Safer video compression in folder tasks: a video is no longer replaced if the copy would lose audio tracks, surround sound, subtitles, chapters or 3D. Each finished video is also checked before it replaces the original.
+• Library tasks without a backup run the same video checks.
+• Compressing no longer overwrites a different file that already has the new name, and renamed videos get the right file extension.
+• HDR photos keep their HDR brightness when Preserve HDR is on (HEIF, JPEG and AVIF; not WebP).
+• Edit Tags: choosing a TV show keeps your season and episode, and the release date is now saved.
 
 ## whats_new_macos
-• Camera RAW files in Quick Optimization are now compressed. Before, they were listed and then skipped without a word. TIFF, BMP, GIF and AVIF are handled too, and anything that can't be optimized now says why.
-• Choose HEIF, JPEG and other formats, with 10-bit color for RAW. RAW compression uses far less memory.
-• Save results to your Photos library or to a folder you choose. Saving never overwrites a file already there.
-• Fixed saving results whose file type changed during optimization.
-• Photo library tasks, folder tasks and Shortcuts now use much less memory for camera RAW files too.
+• Safer video compression in folder tasks: a video is no longer replaced if the copy would lose audio tracks, surround sound, subtitles, chapters or 3D. Each finished video is also checked before it replaces the original.
+• Library tasks without a backup run the same video checks.
+• Compressing no longer overwrites a different file that already has the new name, and renamed videos get the right file extension.
+• HDR photos keep their HDR brightness when Preserve HDR is on (HEIF, JPEG and AVIF; not WebP).
+• Edit Tags: choosing a TV show keeps your season and episode, and the release date is now saved.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

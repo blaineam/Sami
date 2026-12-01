@@ -1,8 +1,29 @@
 # Changelog
 
-## Unreleased
+## v2.3.2
 
 ### Fixed
+- **Folder tasks no longer replace a video with a copy that has lost something.** The
+  encoders keep one video track and one audio track, and H.264 and HEVC write stereo. A
+  video that was only "smaller" replaced its original even if that came from dropping extra
+  audio tracks, surround sound, subtitles or chapters. Such videos (and 3D video) are now
+  left alone before any encoding, and the run says why. Every finished encode must also run
+  as long as the original and decode before it replaces it. Where a device cannot decode
+  AV1, only the tracks and length of an AV1 result are checked. Library tasks that don't
+  back up apply the same checks; tasks with a verified backup still compress these videos,
+  and the backup keeps the original. HDR is not covered by these checks.
+- **A read error partway through an H.264 or HEVC encode now fails the encode** instead of
+  being able to finish a cut-off file.
+- **Replaced videos have names that match their contents.** MP4, M4V and MOV files keep
+  their container where the codec allows it. Others are renamed (for example `.avi` to
+  `.mov`).
+- **A folder task no longer overwrites a different file when the new name is taken,** for
+  example `IMG.jpg` becoming `IMG.heic` beside an existing `IMG.heic`.
+- **Choosing a TV show in Edit Tags keeps the season and episode** and looks up that
+  episode. Fields a match doesn't have, such as creators, are no longer blanked.
+- **Saving a match now includes its release date and database IDs.** IDs are stored in MP3
+  files only; the tag library doesn't yet write them to MP4-family files.
+- **Settings › About shows the TMDB logo and notice** its API terms require.
 - **Compressing a photo keeps its HDR.** An HDR photo carries a gain map, a second small
   image that brightens it on an HDR display. Every still came out without it, whatever
   Preserve HDR said. With the setting on (the default), the Apple and ISO gain maps now go

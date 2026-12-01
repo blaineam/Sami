@@ -97,18 +97,18 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-• Von überall mit Sami teilen: Sende Fotos, Kamera-RAW-Dateien, Videos, Audio und PDFs aus Fotos, Dateien und anderen Apps und wähle, wie sie optimiert werden.
-• Sichere die Ergebnisse in deiner Fotomediathek oder in einem beliebigen Ordner in Dateien.
-• Kamera-RAW-Dateien werden in der Schnelloptimierung jetzt komprimiert. Bisher wurden sie angezeigt und dann kommentarlos übersprungen. TIFF, BMP, GIF und AVIF werden ebenfalls verarbeitet, und was nicht optimiert werden kann, nennt nun den Grund.
-• Wähle HEIF, JPEG und weitere Formate, mit 10-Bit-Farbe für RAW. Die RAW-Komprimierung braucht viel weniger Speicher.
-• Auch Aufgaben für Fotomediathek und Ordner sowie Kurzbefehle brauchen für Kamera-RAW-Dateien jetzt viel weniger Speicher.
+• Sicherere Videokomprimierung in Ordneraufgaben: Ein Video wird nicht mehr ersetzt, wenn der Kopie Tonspuren, Surround-Sound, Untertitel, Kapitel oder 3D fehlen würden. Jedes fertige Video wird außerdem geprüft, bevor es das Original ersetzt.
+• Mediathek-Aufgaben ohne Backup prüfen Videos genauso.
+• Beim Komprimieren wird keine andere Datei mehr überschrieben, die schon den neuen Namen trägt, und umbenannte Videos bekommen die passende Dateiendung.
+• HDR-Fotos behalten ihre HDR-Helligkeit, wenn „HDR beibehalten“ aktiviert ist (HEIF, JPEG und AVIF; nicht WebP).
+• Tags bearbeiten: Bei der Auswahl einer Serie bleiben Staffel und Folge erhalten, und das Veröffentlichungsdatum wird jetzt gespeichert.
 
 ## whats_new_macos
-• Kamera-RAW-Dateien werden in der Schnelloptimierung jetzt komprimiert. Bisher wurden sie angezeigt und dann kommentarlos übersprungen. TIFF, BMP, GIF und AVIF werden ebenfalls verarbeitet, und was nicht optimiert werden kann, nennt nun den Grund.
-• Wähle HEIF, JPEG und weitere Formate, mit 10-Bit-Farbe für RAW. Die RAW-Komprimierung braucht viel weniger Speicher.
-• Sichere Ergebnisse in deiner Fotomediathek oder in einem Ordner deiner Wahl. Vorhandene Dateien werden nie überschrieben.
-• Behoben: Sichern von Ergebnissen, deren Dateityp sich beim Optimieren geändert hat.
-• Auch Aufgaben für Fotomediathek und Ordner sowie Kurzbefehle brauchen für Kamera-RAW-Dateien jetzt viel weniger Speicher.
+• Sicherere Videokomprimierung in Ordneraufgaben: Ein Video wird nicht mehr ersetzt, wenn der Kopie Tonspuren, Surround-Sound, Untertitel, Kapitel oder 3D fehlen würden. Jedes fertige Video wird außerdem geprüft, bevor es das Original ersetzt.
+• Mediathek-Aufgaben ohne Backup prüfen Videos genauso.
+• Beim Komprimieren wird keine andere Datei mehr überschrieben, die schon den neuen Namen trägt, und umbenannte Videos bekommen die passende Dateiendung.
+• HDR-Fotos behalten ihre HDR-Helligkeit, wenn „HDR beibehalten“ aktiviert ist (HEIF, JPEG und AVIF; nicht WebP).
+• Tags bearbeiten: Bei der Auswahl einer Serie bleiben Staffel und Folge erhalten, und das Veröffentlichungsdatum wird jetzt gespeichert.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

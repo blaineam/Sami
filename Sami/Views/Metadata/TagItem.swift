@@ -106,6 +106,10 @@ final class TagItem: Identifiable {
     /// whether anything has actually changed.
     private(set) var original: MediaMetadata?
 
+    /// What the chosen match said, until it is saved or undone. The form has
+    /// no boxes for a release date or a database ID, so these come from here.
+    private(set) var matched: MediaMetadata?
+
     // MARK: - The edited copy
 
     var title = ""
@@ -252,6 +256,7 @@ final class TagItem: Identifiable {
         defer { isLoading = false }
 
         url = fileURL
+        matched = nil
         let name = fileURL.deletingPathExtension().lastPathComponent
         searchText = name
         parsed = MediaTitleParser().parse(name)
@@ -318,6 +323,7 @@ final class TagItem: Identifiable {
         originalChapters = []
         chapters = []
         original = nil
+        matched = nil
         candidates = []
         thumbnails = [:]
         selectedCandidate = nil
@@ -389,12 +395,49 @@ final class TagItem: Identifiable {
         defer { isLoading = false }
 
         do {
-            let details = try await LatheMetadata.details(for: match)
+            let details = try await LatheMetadata.details(for: detailsRequest(for: match))
             selectedCandidate = match
-            fill(from: details)
+            apply(details)
         } catch {
             problem = error.localizedDescription
         }
+    }
+
+    /// A search for a show by name finds the show, not an episode. The
+    /// season and episode on the form say which episode to ask about.
+    func detailsRequest(for match: MetadataMatch) -> MetadataMatch {
+        guard match.kind == .tvShow, match.season == nil || match.episode == nil,
+              let season = Int(self.season.trimmingCharacters(in: .whitespaces)),
+              let episode = Int(self.episode.trimmingCharacters(in: .whitespaces))
+        else { return match }
+        var request = match
+        request.season = season
+        request.episode = episode
+        return request
+    }
+
+    /// Takes a match's details into the form. What the match does not say is
+    /// left as it was: a database has no creators for an episode, and show
+    /// details carry no episode number. A film does clear the show fields.
+    func apply(_ details: MediaMetadata) {
+        matched = details
+        if let value = details.title { title = value }
+        if let value = details.summary { summary = value }
+        if let value = details.longDescription { longDescription = value }
+        if let value = details.genre { genre = value }
+        if !details.creators.isEmpty { creators = details.creators.joined(separator: ", ") }
+        if let value = details.kind { kind = value }
+        if let art = details.artwork.first { artwork = art }
+        if details.kind == .movie {
+            seriesName = ""
+            season = ""
+            episode = ""
+        } else {
+            if let value = details.show?.seriesName { seriesName = value }
+            if let value = details.show?.seasonNumber { season = String(value) }
+            if let value = details.show?.episodeNumber { episode = String(value) }
+        }
+        saved = false
     }
 
     // MARK: - Doing it automatically
@@ -500,6 +543,7 @@ final class TagItem: Identifiable {
             // sent to it.
             let written = (try? await LatheMetadata.read(url)) ?? metadata
             original = written
+            matched = nil
             fill(from: written)
             await loadChapters(from: url)
             saved = true
@@ -592,6 +636,7 @@ final class TagItem: Identifiable {
 
     func revert() {
         guard let original else { return }
+        matched = nil
         fill(from: original)
         chapters = originalChapters
         selectedCandidate = nil
@@ -615,12 +660,36 @@ final class TagItem: Identifiable {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
 
+        var episodeID = original?.show?.episodeID
+        var network = original?.show?.network
+        let episodeNumber = Int(episode.trimmingCharacters(in: .whitespaces))
+        if let matched {
+            if let date = matched.date { metadata.date = date }
+            if !matched.identifiers.isEmpty {
+                // The old match's IDs go together, so none is left pointing
+                // at a different title.
+                metadata.identifiers["tmdb"] = nil
+                metadata.identifiers["imdb"] = nil
+                metadata.identifiers.merge(matched.identifiers) { _, new in new }
+            }
+            if matched.kind == .movie {
+                episodeID = nil
+                network = nil
+            } else {
+                network = matched.show?.network ?? network
+                // The match's episode ID stands only for its own episode.
+                if let id = matched.show?.episodeID {
+                    episodeID = matched.show?.episodeNumber == episodeNumber ? id : nil
+                }
+            }
+        }
+
         let show = ShowInfo(
             seriesName: trimmedOrNil(seriesName),
             seasonNumber: Int(season.trimmingCharacters(in: .whitespaces)),
-            episodeNumber: Int(episode.trimmingCharacters(in: .whitespaces)),
-            episodeID: original?.show?.episodeID,
-            network: original?.show?.network)
+            episodeNumber: episodeNumber,
+            episodeID: episodeID,
+            network: network)
         // An entirely empty ShowInfo is not the same as no show at all — the
         // second is what a film should have.
         metadata.show = (show.seriesName == nil && show.seasonNumber == nil
