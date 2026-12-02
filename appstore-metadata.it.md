@@ -97,18 +97,10 @@ comprimere foto,ottimizzare video,comprimi pdf,libera spazio,ridurre foto,pulizi
 Recupera gigabyte di spazio con l'ottimizzazione intelligente dei media. Confronta ogni modifica prima di applicarla. Automatizza con Shortcuts.
 
 ## whats_new
-• Condividi con Sami da qualsiasi punto: invia foto, file RAW, video, audio e PDF da Foto, File e altre app, poi scegli come ottimizzarli.
-• Salva i risultati nella libreria di Foto o in qualsiasi cartella di File.
-• I file RAW ora vengono compressi nell’ottimizzazione rapida. Prima comparivano nell’elenco e venivano saltati senza alcun avviso. Sono gestiti anche TIFF, BMP, GIF e AVIF, e ciò che non può essere ottimizzato ora spiega il motivo.
-• Scegli HEIF, JPEG e altri formati, con colore a 10 bit per i RAW. La compressione RAW usa molta meno memoria.
-• Anche le attività su libreria di Foto e cartelle, e i Comandi Rapidi, ora usano molta meno memoria con i file RAW.
-• Compressione video più sicura nelle attività sulle cartelle: un video non viene più sostituito se la copia perderebbe tracce audio, audio surround, sottotitoli, capitoli o 3D. Ogni video completato viene inoltre controllato prima di sostituire l’originale.
-• Le attività sulla libreria senza backup eseguono gli stessi controlli.
-• La compressione non sovrascrive più un altro file che ha già il nuovo nome, e i video rinominati ricevono l’estensione corretta.
-• Le foto HDR mantengono la luminosità HDR quando la conservazione dell’HDR è attiva (HEIF, JPEG e AVIF; non WebP).
-• Modifica tag: scegliendo una serie, stagione ed episodio restano, e ora viene salvata la data di uscita.
+• Modifica tag ora conserva gli ID TMDB e IMDb quando salva file MP4 e M4A.
 
 ## whats_new_macos
+• Modifica tag ora conserva gli ID TMDB e IMDb quando salva file MP4 e M4A.
 • Compressione video più sicura nelle attività sulle cartelle: un video non viene più sostituito se la copia perderebbe tracce audio, audio surround, sottotitoli, capitoli o 3D. Ogni video completato viene inoltre controllato prima di sostituire l’originale.
 • Le attività sulla libreria senza backup eseguono gli stessi controlli.
 • La compressione non sovrascrive più un altro file che ha già il nuovo nome, e i video rinominati ricevono l’estensione corretta.

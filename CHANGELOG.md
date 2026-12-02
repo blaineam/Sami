@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.3.3
+
+### Fixed
+- **Edit Tags keeps TMDB and IMDb IDs in MP4 and M4A files.** The IDs were saved for MP3 but
+  lost when an MP4 or M4A was written. Lathe 1.4.4 stores them in the file, and Sami now
+  requires that version.
+
 ## v2.3.2
 
 ### Fixed

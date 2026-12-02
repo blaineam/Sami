@@ -97,18 +97,10 @@ comprimir foto,otimizar vídeo,comprimir pdf,liberar espaço,reduzir imagem,comp
 Recupere gigabytes com otimização inteligente de mídia. Veja cada mudança lado a lado antes de aplicar. Automatize com o Shortcuts.
 
 ## whats_new
-• Compartilhe com o Sami de qualquer lugar: envie fotos, arquivos RAW de câmera, vídeos, áudio e PDFs do Fotos, do Arquivos e de outros apps e escolha como otimizá-los.
-• Salve os resultados na fototeca ou em qualquer pasta do Arquivos.
-• Arquivos RAW de câmera agora são comprimidos na otimização rápida. Antes, eles apareciam na lista e eram ignorados sem aviso. TIFF, BMP, GIF e AVIF também são processados, e o que não pode ser otimizado agora explica o motivo.
-• Escolha HEIF, JPEG e outros formatos, com cor de 10 bits para RAW. A compressão de RAW usa muito menos memória.
-• Tarefas da fototeca e de pastas, além dos Atalhos, agora também usam muito menos memória com arquivos RAW de câmera.
-• Compressão de vídeo mais segura nas tarefas de pastas: um vídeo não é mais substituído se a cópia for perder faixas de áudio, som surround, legendas, capítulos ou 3D. Cada vídeo concluído também é verificado antes de substituir o original.
-• Tarefas da biblioteca sem backup fazem as mesmas verificações.
-• A compressão não sobrescreve mais outro arquivo que já tenha o novo nome, e vídeos renomeados recebem a extensão correta.
-• Fotos HDR mantêm o brilho HDR com a opção de preservar HDR ativada (HEIF, JPEG e AVIF; WebP não).
-• Editar tags: ao escolher uma série, a temporada e o episódio são mantidos, e a data de lançamento agora é salva.
+• Editar tags agora mantém os IDs do TMDB e do IMDb ao salvar arquivos MP4 e M4A.
 
 ## whats_new_macos
+• Editar tags agora mantém os IDs do TMDB e do IMDb ao salvar arquivos MP4 e M4A.
 • Compressão de vídeo mais segura nas tarefas de pastas: um vídeo não é mais substituído se a cópia for perder faixas de áudio, som surround, legendas, capítulos ou 3D. Cada vídeo concluído também é verificado antes de substituir o original.
 • Tarefas da biblioteca sem backup fazem as mesmas verificações.
 • A compressão não sobrescreve mais outro arquivo que já tenha o novo nome, e vídeos renomeados recebem a extensão correta.
