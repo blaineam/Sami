@@ -97,15 +97,10 @@ compression photo,compresser vidéo,réduire pdf,nettoyage stockage,optimiser m�
 Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des médias. Comparez chaque modification avant de valider. Automatisez avec Shortcuts.
 
 ## whats_new
-• Modifier les tags conserve désormais les identifiants TMDB et IMDb lors de l'enregistrement des fichiers MP4 et M4A.
+Sécurité et stabilité : lors d’une restauration depuis une sauvegarde, toute entrée pointant hors du dossier de sauvegarde est ignorée, si bien qu’une sauvegarde modifiée ou partagée ne peut plus introduire d’autres fichiers.
 
 ## whats_new_macos
-• Modifier les tags conserve désormais les identifiants TMDB et IMDb lors de l'enregistrement des fichiers MP4 et M4A.
-• Compression vidéo plus sûre dans les tâches sur les dossiers : une vidéo n’est plus remplacée si la copie devait perdre des pistes audio, le son surround, des sous-titres, des chapitres ou la 3D. Chaque vidéo terminée est aussi vérifiée avant de remplacer l’original.
-• Les tâches de photothèque sans sauvegarde effectuent les mêmes vérifications.
-• La compression n’écrase plus un autre fichier portant déjà le nouveau nom, et les vidéos renommées reçoivent la bonne extension.
-• Les photos HDR gardent leur luminosité HDR lorsque la conservation du HDR est activée (HEIF, JPEG et AVIF ; pas WebP).
-• Modification des tags : choisir une série conserve la saison et l’épisode, et la date de sortie est désormais enregistrée.
+Sécurité et stabilité : lors d’une restauration depuis une sauvegarde, toute entrée pointant hors du dossier de sauvegarde est ignorée, si bien qu’une sauvegarde modifiée ou partagée ne peut plus introduire d’autres fichiers. Sami vérifie aussi que l’assistant de suppression auquel il parle est bien signé par nous avant de l’utiliser.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

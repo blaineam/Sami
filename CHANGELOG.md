@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.3.4
 
 ### Security
 - Restoring from a backup: a manifest (`.sami.json`) on the backup destination that names a
@@ -597,7 +597,7 @@ Device-QA round 2 of the build-35 `BGContinuedProcessingTask` integration — th
 ### Developer
 - Everything is testable without BGTaskScheduler: `LongEncodePolicy` (pure decision function), `ContinuedProcessingScheduling`/`ContinuedProcessingTaskHandle` seams (production wraps `BGTaskScheduler`/`BGContinuedProcessingTask`, iOS-only), `ContinuedOptimizationRunner` with injected optimizer/board/notifier/store/requeue, new `SamiIntentServices` hooks (`continuedProcessingSupported`, `startContinuedOptimization`, `jobActivity`), and `OneOffShortcutJobFactory.makeStagedJob`/`discardStagedJob` (staging split from queueing; rejected submissions roll the staged job back). New `ContinuedProcessingTests` suite — 22 tests covering the policy matrix, the activity board (ordering, clamping, bounding, change notifications), the intent's long-conversion dispatch (foreground hop, declined hop, rejected submission, unsupported platform), the runner (success with real-progress mapping, multi-file titles, encoder failure, expiration requeue, rejected submission), and Get Job Status activity reporting. SamiTests: 34 → 56 tests, all hermetic.
 
-## Unreleased (build 34)
+## v2.3.4 (build 34)
 
 ### Fixed
 - **Optimize Media (Shortcuts) no longer times out on videos.** The intent previously only advanced its progress once per *file*, so a multi-minute video encode looked stalled and Shortcuts killed the intent. It now pipes the real encoder progress (AVAssetWriter / SVT-AV1 fraction from `VideoOptimizer`) into the intent's `ProgressReportingIntent` progress — 100 sub-units per file, monotonic, throttled to whole-percent updates — so Shortcuts sees steady forward movement for the entire encode. Images and PDFs still advance one step per file.

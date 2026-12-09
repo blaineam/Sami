@@ -97,15 +97,10 @@ comprimir fotos,optimizar video,comprimir pdf,liberar espacio,reducir fotos,limp
 Recupera gigas de almacenamiento con optimización inteligente. Compara cada cambio antes de aplicarlo. Automatízalo con Shortcuts.
 
 ## whats_new
-• Editar etiquetas ahora conserva los ID de TMDB e IMDb al guardar archivos MP4 y M4A.
+Seguridad y estabilidad: al restaurar desde una copia, se omite cualquier entrada que apunte fuera de la carpeta de la copia, así que una copia manipulada o compartida ya no puede introducir otros archivos.
 
 ## whats_new_macos
-• Editar etiquetas ahora conserva los ID de TMDB e IMDb al guardar archivos MP4 y M4A.
-• Compresión de vídeo más segura en las tareas de carpetas: un vídeo ya no se sustituye si la copia fuera a perder pistas de audio, sonido envolvente, subtítulos, capítulos o 3D. Además, cada vídeo terminado se comprueba antes de sustituir al original.
-• Las tareas de la fototeca sin copia de seguridad hacen las mismas comprobaciones.
-• Al comprimir ya no se sobrescribe otro archivo que tenga el nombre nuevo, y los vídeos renombrados reciben la extensión correcta.
-• Las fotos HDR conservan su brillo HDR con la opción de conservar HDR activada (HEIF, JPEG y AVIF; no WebP).
-• Editar etiquetas: al elegir una serie se mantienen la temporada y el episodio, y ahora se guarda la fecha de estreno.
+Seguridad y estabilidad: al restaurar desde una copia, se omite cualquier entrada que apunte fuera de la carpeta de la copia, así que una copia manipulada o compartida ya no puede introducir otros archivos. Sami también comprueba que el ayudante de borrado con el que habla esté realmente firmado por nosotros antes de usarlo.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

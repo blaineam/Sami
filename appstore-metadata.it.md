@@ -97,15 +97,10 @@ comprimere foto,ottimizzare video,comprimi pdf,libera spazio,ridurre foto,pulizi
 Recupera gigabyte di spazio con l'ottimizzazione intelligente dei media. Confronta ogni modifica prima di applicarla. Automatizza con Shortcuts.
 
 ## whats_new
-• Modifica tag ora conserva gli ID TMDB e IMDb quando salva file MP4 e M4A.
+Sicurezza e stabilità: durante il ripristino da un backup viene ignorata ogni voce che punta fuori dalla cartella del backup, così un backup manomesso o condiviso non può più introdurre altri file.
 
 ## whats_new_macos
-• Modifica tag ora conserva gli ID TMDB e IMDb quando salva file MP4 e M4A.
-• Compressione video più sicura nelle attività sulle cartelle: un video non viene più sostituito se la copia perderebbe tracce audio, audio surround, sottotitoli, capitoli o 3D. Ogni video completato viene inoltre controllato prima di sostituire l’originale.
-• Le attività sulla libreria senza backup eseguono gli stessi controlli.
-• La compressione non sovrascrive più un altro file che ha già il nuovo nome, e i video rinominati ricevono l’estensione corretta.
-• Le foto HDR mantengono la luminosità HDR quando la conservazione dell’HDR è attiva (HEIF, JPEG e AVIF; non WebP).
-• Modifica tag: scegliendo una serie, stagione ed episodio restano, e ora viene salvata la data di uscita.
+Sicurezza e stabilità: durante il ripristino da un backup viene ignorata ogni voce che punta fuori dalla cartella del backup, così un backup manomesso o condiviso non può più introdurre altri file. Sami verifica inoltre che l’assistente di eliminazione con cui comunica sia davvero firmato da noi prima di usarlo.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

@@ -97,15 +97,10 @@ fotos,video,pdf,komprimieren,verkleinern,speicherplatz,aufräumen,bilder,medien,
 Speicher freimachen dank smarter Medienoptimierung. Jede Änderung vorab im Direktvergleich prüfen. Per Shortcuts automatisieren.
 
 ## whats_new
-• Tags bearbeiten behält jetzt TMDB- und IMDb-IDs, wenn MP4- und M4A-Dateien gespeichert werden.
+Sicherheit und Stabilität: Beim Wiederherstellen aus einem Backup werden Einträge übersprungen, die außerhalb des Backup-Ordners liegen, sodass ein manipuliertes oder geteiltes Backup keine anderen Dateien mehr einschleusen kann.
 
 ## whats_new_macos
-• Tags bearbeiten behält jetzt TMDB- und IMDb-IDs, wenn MP4- und M4A-Dateien gespeichert werden.
-• Sicherere Videokomprimierung in Ordneraufgaben: Ein Video wird nicht mehr ersetzt, wenn der Kopie Tonspuren, Surround-Sound, Untertitel, Kapitel oder 3D fehlen würden. Jedes fertige Video wird außerdem geprüft, bevor es das Original ersetzt.
-• Mediathek-Aufgaben ohne Backup prüfen Videos genauso.
-• Beim Komprimieren wird keine andere Datei mehr überschrieben, die schon den neuen Namen trägt, und umbenannte Videos bekommen die passende Dateiendung.
-• HDR-Fotos behalten ihre HDR-Helligkeit, wenn „HDR beibehalten“ aktiviert ist (HEIF, JPEG und AVIF; nicht WebP).
-• Tags bearbeiten: Bei der Auswahl einer Serie bleiben Staffel und Folge erhalten, und das Veröffentlichungsdatum wird jetzt gespeichert.
+Sicherheit und Stabilität: Beim Wiederherstellen aus einem Backup werden Einträge übersprungen, die außerhalb des Backup-Ordners liegen, sodass ein manipuliertes oder geteiltes Backup keine anderen Dateien mehr einschleusen kann. Sami prüft außerdem, ob der Löschhelfer, mit dem es spricht, tatsächlich von uns signiert ist, bevor es ihn verwendet.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

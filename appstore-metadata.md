@@ -95,15 +95,10 @@ photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shri
 Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
 
 ## whats_new
-• Edit Tags now keeps TMDB and IMDb IDs when it saves MP4 and M4A files.
+Security and stability: restoring from a backup now skips any entry that points outside the backup folder, so a tampered or shared backup can no longer pull in other files.
 
 ## whats_new_macos
-• Edit Tags now keeps TMDB and IMDb IDs when it saves MP4 and M4A files.
-• Safer video compression in folder tasks: a video is no longer replaced if the copy would lose audio tracks, surround sound, subtitles, chapters or 3D. Each finished video is also checked before it replaces the original.
-• Library tasks without a backup run the same video checks.
-• Compressing no longer overwrites a different file that already has the new name, and renamed videos get the right file extension.
-• HDR photos keep their HDR brightness when Preserve HDR is on (HEIF, JPEG and AVIF; not WebP).
-• Edit Tags: choosing a TV show keeps your season and episode, and the release date is now saved.
+Security and stability: restoring from a backup now skips any entry that points outside the backup folder, so a tampered or shared backup can no longer pull in other files. Sami now also checks that the Delete Helper it talks to is genuinely signed by us before using it.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
