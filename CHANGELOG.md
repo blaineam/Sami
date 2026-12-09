@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- Share Extension hand-off: a batch manifest naming `.`, an empty name or a symlink is now
+  ignored, so a planted link in the shared container cannot make Sami copy a file from
+  elsewhere. Regression test added.
+- Delete Helper: its log file is now created owner-only (0600).
+- Repo hygiene: Xcode user-state files and local agent settings are no longer tracked, and
+  `.gitignore` covers keys, certificates and env files. See SECURITY-AUDIT.md.
+
 ## v2.3.3
 
 ### Fixed

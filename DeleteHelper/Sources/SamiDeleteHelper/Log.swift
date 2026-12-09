@@ -18,6 +18,8 @@ enum Log {
             try? handle.close()
         } else {
             try? Data(stamped.utf8).write(to: url)
+            // Owner-only: the log records which deletions were covered.
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
     }
 

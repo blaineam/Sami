@@ -151,7 +151,9 @@ struct ShareInboxTests {
         try Data("a".utf8).write(to: source)
         let batch = try inbox.makeBatchDirectory()
         #expect(try ShareInbox.add(source, named: "../../.escape.jpg", to: batch) == "escape.jpg")
-        try inbox.finish(batch, files: ["escape.jpg", "../outside", ".."])
+        try inbox.finish(batch, files: ["escape.jpg", "../outside", "..", ".", "", "link.jpg"])
+        try FileManager.default.createSymbolicLink(
+            at: batch.appendingPathComponent("link.jpg"), withDestinationURL: source)
         #expect(inbox.pendingBatches()[0].files.map(\.lastPathComponent) == ["escape.jpg"])
     }
 

@@ -43,8 +43,14 @@ nonisolated struct ShareInbox: Sendable {
         var files: [URL] {
             // A manifest names files in its own folder and nowhere else.
             manifest.files
-                .filter { $0 == ($0 as NSString).lastPathComponent && $0 != ".." }
+                .filter {
+                    !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\0")
+                        && $0 == ($0 as NSString).lastPathComponent
+                }
                 .map { directory.appendingPathComponent($0) }
+                // A symlink planted in the shared container must not make the
+                // app copy a file from outside the batch.
+                .filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true }
         }
     }
 
