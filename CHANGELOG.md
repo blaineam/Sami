@@ -3,6 +3,16 @@
 ## Unreleased
 
 ### Security
+- Restoring from a backup: a manifest (`.sami.json`) on the backup destination that names a
+  file or preview outside its own folder (`../`, an absolute path, a path separator) is now
+  skipped, so a tampered or shared backup folder cannot make a restore read some other file
+  and add it to Photos. Regression tests added.
+- The Sami Delete Helper connection now requires the helper's own code signature (its bundle ID
+  signed by this Team ID), so another process that registers the same Mach name cannot stand in
+  for it.
+- The TMDb API key and folder bookmarks are now kept in the Keychain "this device only", out of
+  backups that restore onto another device. An existing key is converted the first time it is read.
+- Flash player: messages from the page are accepted from its main frame only.
 - Share Extension hand-off: a batch manifest naming `.`, an empty name or a symlink is now
   ignored, so a planted link in the shared container cannot make Sami copy a file from
   elsewhere. Regression test added.

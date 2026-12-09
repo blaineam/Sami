@@ -197,6 +197,52 @@ struct PhotoArchiveFileTests {
         #expect(parts.year == 2019 && parts.month == 7 && parts.day == 14)
     }
 
+    @Test("A manifest that names a file outside its folder is never followed")
+    func catalogRefusesEscapingManifestNames() throws {
+        let root = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let day = root.appendingPathComponent("2019/07/14", isDirectory: true)
+        try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        // Something readable that is not part of this backup folder.
+        try Data("secret".utf8).write(to: root.appendingPathComponent("secret.HEIC"))
+        try Data("still".utf8).write(to: day.appendingPathComponent("IMG_1.HEIC"))
+
+        func manifest(photo: String, thumbnail: String?) -> Data {
+            let thumb = thumbnail.map { #","thumbnail":"\#($0)""# } ?? ""
+            return Data("""
+            {"version":1,"archivedAt":"2026-10-04T12:00:00Z","original":{"localIdentifier":"A"},
+             "kind":"photo","isFavorite":false,"isHidden":false,
+             "pixelWidth":10,"pixelHeight":10,"duration":0,"albums":[]\(thumb),
+             "files":[{"role":"photo","name":"\(photo)","originalFilename":"IMG_1.HEIC",
+                       "uniformTypeIdentifier":"public.heic","size":5,"sha256":"x"}]}
+            """.utf8)
+        }
+
+        // Control: plain names are listed, so the checks below are about the names.
+        try manifest(photo: "IMG_1.HEIC", thumbnail: nil).write(to: day.appendingPathComponent("ok.sami.json"))
+        #expect(try ArchiveCatalog.scan(root: root).filter { $0.manifest != nil }.count == 1)
+
+        for (index, bad) in ["../../secret.HEIC", "/etc/hosts", "sub/IMG_1.HEIC", "..", "a\\\\b.HEIC"].enumerated() {
+            let file = day.appendingPathComponent("bad\(index).sami.json")
+            try manifest(photo: bad, thumbnail: nil).write(to: file)
+            try manifest(photo: "IMG_1.HEIC", thumbnail: "../../secret.HEIC")
+                .write(to: day.appendingPathComponent("thumb\(index).sami.json"))
+        }
+        let listed = try ArchiveCatalog.scan(root: root).filter { $0.manifest != nil }
+        #expect(listed.count == 1)
+        #expect(listed.allSatisfy { $0.primaryURL.deletingLastPathComponent().standardizedFileURL == day.standardizedFileURL })
+    }
+
+    @Test("Only a single plain file name is one a manifest may list")
+    func plainFileNames() {
+        for good in ["IMG_1.HEIC", "a b (2).mov", "..hidden", "x.sami.jpg"] {
+            #expect(ArchiveManifest.isPlainFileName(good), "\(good)")
+        }
+        for bad in ["", ".", "..", "../x", "a/b", "/abs", "a\\b", "a\u{0}b"] {
+            #expect(!ArchiveManifest.isPlainFileName(bad), "\(bad)")
+        }
+    }
+
     @Test("A task saved before these settings existed still decodes, with safe defaults")
     @MainActor
     func oldTaskConfigDecodes() throws {

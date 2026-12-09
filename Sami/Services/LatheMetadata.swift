@@ -119,6 +119,13 @@ enum LatheMetadata {
                   let key = String(data: data, encoding: .utf8),
                   !key.isEmpty
             else { return nil }
+            // A key saved by an earlier version was allowed into backups that restore
+            // onto other devices. Closed here, once per launch, when it is first read.
+            SecItemUpdate(
+                [kSecClass as String: kSecClassGenericPassword,
+                 kSecAttrService as String: keychainService,
+                 kSecAttrAccount as String: keychainAccount] as CFDictionary,
+                [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary)
             return key
         }
     }
@@ -140,7 +147,7 @@ enum LatheMetadata {
             add[kSecValueData as String] = data
             // This device only. A key synced to iCloud is a key on every
             // machine the account touches, which is more than was asked for.
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             SecItemAdd(add as CFDictionary, nil)
         }
     }

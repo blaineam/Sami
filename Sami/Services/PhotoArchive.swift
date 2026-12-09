@@ -440,6 +440,23 @@ nonisolated struct ArchiveManifest: Codable, Sendable, Equatable {
         var title: String?
     }
 
+    /// Whether `name` is one plain file name, as a manifest must list its files.
+    ///
+    /// A manifest is read back from the backup destination, which can be a
+    /// share, a synced folder or a drive someone else wrote to, so what it
+    /// names is untrusted. A name that is not a single path component would
+    /// make a restore read a file from outside the backup folder.
+    static func isPlainFileName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("\0")
+            && !name.contains("/") && !name.contains("\\")
+    }
+
+    /// Every file name the manifest asks the reader to open is a plain one.
+    var namesArePlain: Bool {
+        files.allSatisfy { Self.isPlainFileName($0.name) }
+            && (thumbnail.map(Self.isPlainFileName) ?? true)
+    }
+
     nonisolated struct File: Codable, Sendable, Equatable {
         var role: Role
         /// The file's name beside the manifest.

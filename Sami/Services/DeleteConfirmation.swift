@@ -85,6 +85,10 @@ nonisolated enum DeleteConfirmation {
 nonisolated final class DeleteHelperXPCTransport: DeleteHelperTransport, @unchecked Sendable {
     static let shared = DeleteHelperXPCTransport()
     static let machService = "group.com.blainemiller.ReSpace.uploadledger.sami-delete-helper"
+    /// The helper's identity: its bundle ID, signed by this app's Team ID. Mirrors the
+    /// requirement the helper applies to Sami (DeleteHelper/Sources/SamiDeleteHelper/main.swift).
+    static let helperRequirement =
+        "anchor apple generic and identifier \"com.blainemiller.sami.deletehelper\" and certificate leaf[subject.OU] = \"8ZVSPZYSVF\""
 
     private let lock = NSLock()
     private var connection: NSXPCConnection?
@@ -94,6 +98,9 @@ nonisolated final class DeleteHelperXPCTransport: DeleteHelperTransport, @unchec
         if let connection { return connection }
         let c = NSXPCConnection(machServiceName: Self.machService, options: [])
         c.remoteObjectInterface = NSXPCInterface(with: SamiDeleteHelperXPC.self)
+        // Talk only to the real helper. The Mach name alone is not proof: another
+        // process could register it first and answer "armed" to every call.
+        c.setCodeSigningRequirement(Self.helperRequirement)
         c.invalidationHandler = { [weak self] in self?.reset() }
         c.interruptionHandler = { [weak self] in self?.reset() }
         c.resume()

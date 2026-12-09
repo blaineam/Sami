@@ -79,7 +79,9 @@ nonisolated enum ArchiveCatalog {
 
         for manifestURL in files where manifestURL.lastPathComponent.hasSuffix(ArchiveManifest.fileSuffix) {
             guard let data = try? Data(contentsOf: manifestURL),
-                  let manifest = try? ArchiveManifest.decoder.decode(ArchiveManifest.self, from: data)
+                  let manifest = try? ArchiveManifest.decoder.decode(ArchiveManifest.self, from: data),
+                  // Names that lead out of this folder are never followed.
+                  manifest.namesArePlain
             else { continue }
             claimed.insert(manifestURL.lastPathComponent)
             manifest.files.forEach { claimed.insert($0.name) }
@@ -235,6 +237,9 @@ nonisolated enum ArchiveRestorer {
             var resources: [PhotosService.NewResource] = []
             for role in roles {
                 guard let file = manifest.file(role) else { continue }
+                guard ArchiveManifest.isPlainFileName(file.name) else {
+                    throw ArchiveError.missingFile(file.name)
+                }
                 let source = item.folder.appendingPathComponent(file.name)
                 guard FileManager.default.fileExists(atPath: source.path) else {
                     throw ArchiveError.missingFile(file.name)

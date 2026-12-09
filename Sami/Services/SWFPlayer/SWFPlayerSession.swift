@@ -451,6 +451,9 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     init(_ session: SWFPlayerSession) { self.session = session }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        // Only the player page itself speaks for the recorder. A frame inside it, which
+        // is where anything the movie managed to embed would run, is not heard.
+        guard message.frameInfo.isMainFrame else { return }
         MainActor.assumeIsolated {
             session?.receive(message.body)
         }

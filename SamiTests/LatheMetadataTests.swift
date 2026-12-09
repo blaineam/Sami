@@ -16,6 +16,7 @@ import Lathe
 import ImageIO
 import LatheImage
 import LatheMeta
+import Security
 import Testing
 
 @testable import Sami
@@ -83,6 +84,31 @@ struct LatheMetadataTests {
         #expect(LatheMetadata.apiKey == nil)
         #expect(!LatheMetadata.hasAPIKey)
     }
+
+    /// The key must not travel in a backup to another device: stored as readable after the
+    /// first unlock *on this device only*, which is what the code's own comment promises.
+    #if os(iOS)
+    // iOS only: the Mac's file-based keychain does not record an accessibility class.
+    @Test("the API key stays on this device")
+    func keyIsDeviceOnly() throws {
+        let original = LatheMetadata.apiKey
+        defer { LatheMetadata.apiKey = original }
+        LatheMetadata.apiKey = "device-only-key"
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.blainemiller.Sami.tmdb.unit-tests",
+            kSecAttrAccount as String: "api-key",
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ] as CFDictionary, &result)
+        #expect(status == errSecSuccess)
+        let attributes = try #require(result as? [String: Any])
+        #expect(attributes[kSecAttrAccessible as String] as? String
+            == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+    }
+    #endif
 
     @Test("an empty key is the same as no key")
     func emptyKeyIsNoKey() {

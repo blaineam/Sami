@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import Security
 import Testing
 
 @testable import Sami
@@ -118,4 +119,18 @@ private nonisolated struct Boom: Error {}
         defer { defaults.removePersistentDomain(forName: suite) }
         #expect(defaults.bool(forKey: DeleteConfirmation.defaultsKey) == false)
     }
+    #if os(macOS)
+    /// A requirement that does not parse is refused by the system at connection time, so the
+    /// helper would never be reachable. Parse it here, and check it names the helper's
+    /// identity, so a typo shows up in this suite and not as a silently missing helper.
+    @Test func theHelperIsPinnedToItsOwnSignature() throws {
+        let text = DeleteHelperXPCTransport.helperRequirement
+        var requirement: SecRequirement?
+        #expect(SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess)
+        #expect(requirement != nil)
+        #expect(text.contains("identifier \"com.blainemiller.sami.deletehelper\""))
+        #expect(text.contains("certificate leaf[subject.OU] = \"8ZVSPZYSVF\""))
+        #expect(text.hasPrefix("anchor apple generic"))
+    }
+    #endif
 }
