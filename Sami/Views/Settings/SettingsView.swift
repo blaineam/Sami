@@ -39,6 +39,8 @@ struct SettingsView: View {
     // had the same defect; they're SupportDisclosure rows now and need no
     // expansion state at all.)
     @State private var isAboutExpanded = false
+    @State private var isSuiteExpanded = false
+    @ObservedObject private var suite = SamiSuite.shared
 
     var body: some View {
         NavigationStack {
@@ -795,6 +797,18 @@ struct SettingsView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                    }
+
+                    // Miller Suite: the optional unlock for Sami's power tools.
+                    CollapsibleSection(
+                        title: "Miller Suite",
+                        icon: "lock.open",
+                        isExpanded: $isSuiteExpanded,
+                        summary: suite.isPro
+                            ? String(localized: "You have Sami Pro")
+                            : String(localized: "One subscription for every app, plus a one-time unlock for Sami")
+                    ) {
+                        SamiSuiteSettingsContent()
                     }
 
                     // About Section
