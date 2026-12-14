@@ -461,7 +461,7 @@ struct TaskListView: View {
             },
             .init(id: "tags", title: String(localized: "Edit Tags"),
                   detail: String(localized: "Tag films and whole seasons at once — artwork, chapters and TMDb lookup."),
-                  symbol: "tag", tint: .orange, feature: .tagEditor) {
+                  symbol: "tag", tint: .pink, feature: .tagEditor) {
                 #if os(macOS)
                 openWindow(id: "tag-editor")
                 #else
@@ -470,7 +470,7 @@ struct TaskListView: View {
             },
             .init(id: "live", title: String(localized: "Live Photos"),
                   detail: String(localized: "Make Live Photos from videos and animations, or turn them back."),
-                  symbol: "livephoto", tint: .yellow, feature: .livePhotoStudio) {
+                  symbol: "livephoto", tint: .teal, feature: .livePhotoStudio) {
                 showingLivePhotos = true
             },
             .init(id: "swf", title: String(localized: "Flash Movies"),
@@ -990,10 +990,10 @@ struct TaskRowView: View {
             let title: LocalizedStringKey = isPausing ? "Pausing…" : "Paused"
             Label(title, systemImage: "pause.fill")
                 .font(.caption2)
-                .foregroundStyle(.yellow)
+                .foregroundStyle(.indigo)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(.yellow.opacity(0.15), in: Capsule())
+                .background(.indigo.opacity(0.15), in: Capsule())
         case .completed:
             Label("Done", systemImage: "checkmark.circle.fill")
                 .font(.caption2)

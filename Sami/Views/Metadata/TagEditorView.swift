@@ -412,7 +412,7 @@ struct TagEditorView: View {
             }
         }
         .padding(12)
-        .background(.yellow.opacity(0.12))
+        .background(.indigo.opacity(0.12))
     }
 
     private var progressBar: some View {

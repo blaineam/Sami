@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Accent colours: the Edit Tags and Live Photos tool tints, the paused badge, the AV1 caption and the tag editor banner no longer use yellow or orange.
+
 ## v2.3.4
 
 ### Security

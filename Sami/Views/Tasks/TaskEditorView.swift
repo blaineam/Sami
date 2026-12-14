@@ -393,7 +393,7 @@ struct TaskEditorView: View {
 
                     mediaTypeToggle(
                         icon: "doc.richtext.fill",
-                        iconColor: .orange,
+                        iconColor: .pink,
                         title: "PDFs",
                         subtitle: String(localized: "Compress PDF document images"),
                         isOn: $includePDFs
@@ -706,7 +706,7 @@ struct TaskEditorView: View {
 
                         Text(videoCodec.description)
                             .font(.caption)
-                            .foregroundStyle(videoCodec == .av1 ? .orange : .secondary)
+                            .foregroundStyle(videoCodec == .av1 ? .indigo : .secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         HStack {
