@@ -27,7 +27,12 @@ struct SWFPlayerView: View {
     @State private var thumbnailMovies: [URL] = []
     @State private var showingThumbnails = false
 
+    /// Miller Suite: a power tool, so a person without the unlock sees the lock panel instead.
     var body: some View {
+        ungatedBody.requiresSamiPro(.swfStudio)
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 stage

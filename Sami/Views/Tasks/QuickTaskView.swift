@@ -37,6 +37,7 @@ struct QuickTaskView: View {
     @State private var keepTenBit = true
     @State private var visuallyLosslessImages = false
     @State private var videoCodec: VideoCodec = .hevc
+    @ObservedObject private var suite = SamiSuite.shared
     @State private var maxVideoResolution: VideoResolution = .fhd1080
     @State private var videoQuality: Double = 0.7
     @State private var visuallyLosslessVideo = false
@@ -229,6 +230,10 @@ struct QuickTaskView: View {
     }
 
     var body: some View {
+        ungatedBody.samiSuitePaywallHost()
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         VStack(spacing: 20) {
             // Header
             HStack {
@@ -463,6 +468,10 @@ struct QuickTaskView: View {
                                         }
                                     }
                                     .labelsHidden()
+                                    // WebP output is a Miller Suite feature: the choice goes back and the paywall opens.
+                                    .onChange(of: imageFormat) { old, new in
+                                        if suite.isLocked(new) { imageFormat = old; _ = suite.require(.webpOutput) }
+                                    }
                                     .accessibilityIdentifier("quick.imageFormat")
                                     .frame(maxWidth: 200, alignment: .trailing)
                                 }
@@ -500,6 +509,10 @@ struct QuickTaskView: View {
                                 }
                                 .pickerStyle(.segmented)
                                 .frame(maxWidth: 220)
+                                // AV1 is a Miller Suite feature: the choice goes back and the paywall opens.
+                                .onChange(of: videoCodec) { old, new in
+                                    if suite.isLocked(new) { videoCodec = old; _ = suite.require(.av1Video) }
+                                }
                                 .accessibilityIdentifier("quick.codec")
                             }
 
@@ -641,9 +654,10 @@ struct QuickTaskView: View {
                         case .optimize: await optimizeFiles()
                         case .frames, .audio: await extractFromVideos()
                         case .convertAudio: await convertAudio()
-                        case .livePhoto: await makeLivePhotos()
-                        case .animate: await makeAnimations()
-                        case .combine: await combineImages()
+                        // Live Photo making and combining are Miller Suite features.
+                        case .livePhoto: if suite.require(.livePhotoStudio) { await makeLivePhotos() }
+                        case .animate: if suite.require(.livePhotoStudio) { await makeAnimations() }
+                        case .combine: if suite.require(.combineImages) { await combineImages() }
                         }
                     }
                 }

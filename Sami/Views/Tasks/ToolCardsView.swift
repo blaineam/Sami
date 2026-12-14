@@ -15,12 +15,15 @@ struct ToolCardsView: View {
         let detail: String
         let symbol: String
         let tint: Color
+        /// A Miller Suite power tool: the card carries the lock chip until the person is entitled.
+        var feature: SamiFeature? = nil
         let action: () -> Void
     }
 
     let tools: [Tool]
 
     @State private var width: CGFloat = 0
+    @ObservedObject private var suite = SamiSuite.shared
 
     /// Below this, a row of four is too tight to read.
     static let minimumCardWidth: CGFloat = 200
@@ -72,8 +75,11 @@ struct ToolCardsView: View {
                 .frame(width: 32, height: 32)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(tool.title)
-                    .font(.headline)
+                HStack(spacing: 6) {
+                    Text(tool.title)
+                        .font(.headline)
+                    if tool.feature != nil, !suite.isPro { SamiLockChip() }
+                }
                 Text(tool.detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)

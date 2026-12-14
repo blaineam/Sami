@@ -176,13 +176,18 @@ final class SamiSuite: ObservableObject {
         let stores: [SuiteEntitlementStore] = [keychain]
         #else
         // CKContainer traps when the container is not provisioned for the running build: never in tests or screenshots.
-        let stores: [SuiteEntitlementStore] = SamiDeterministic.isActive
+        let stores: [SuiteEntitlementStore] = Self.skipsLaunchServices
             ? [keychain]
             : [keychain, CloudKitEntitlementStore(containerID: SamiSuiteConfig.cloudContainer)]
         #endif
 
         access = SuiteAccess(verifier: verifier, stores: stores,
                              own: StoreKitSuiteSource(bundleID: SamiSuiteConfig.bundleID), catalog: catalog)
+    }
+
+    /// UI tests, screenshot captures and unit-test hosts never touch CloudKit.
+    private static var skipsLaunchServices: Bool {
+        SamiDeterministic.isActive || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
     // MARK: Refresh
@@ -236,6 +241,8 @@ final class SamiSuite: ObservableObject {
         let info = ProcessInfo.processInfo
         if info.environment["SAMI_SUITE_FORCE_PRO"] == "1" { return true }
         if info.arguments.contains("-SAMI_SUITE_FORCE_PRO") { return true }
+        // Unit-test hosts exercise the gated paths directly.
+        if info.environment["XCTestConfigurationFilePath"] != nil { return true }
         return SamiDeterministic.isActive
     }
     #endif
@@ -256,6 +263,10 @@ final class SamiSuite: ObservableObject {
         if !hasRefreshed { await refresh() }
         return isPro
     }
+
+    /// Picker helpers: WebP output and AV1 video are Miller Suite features, everything else stays free.
+    func isLocked(_ format: OutputFormat) -> Bool { !isPro && format == .webp }
+    func isLocked(_ codec: VideoCodec) -> Bool { !isPro && codec == .av1 }
 
     /// For App Intents, scheduled and watched runs and encoders: throws `SamiSuiteLockedError` when locked.
     nonisolated static func requireEntitled(_ feature: SamiFeature) async throws {

@@ -213,6 +213,9 @@ actor ImageOptimizer {
         case .heifMax, .heifHigh:
             return Output(data: try await fallback(), format: format)
         case .webp:
+            // WebP output is a Miller Suite feature; this is the one place any
+            // task, quick task or shortcut writes it, so the gate lives here.
+            try await SamiSuite.requireEntitled(.webpOutput)
             // Lathe's vendored encoder, because ImageIO has no WebP encoder at
             // all — this is the one still format Apple's frameworks cannot
             // write. Metadata does not survive it; see LatheWebP.

@@ -302,8 +302,12 @@ final class AppState {
                 // Enqueue the triggered run. TaskListView picks this up and decides
                 // whether it's safe to start another run right now.
                 guard let self else { return }
-                if !self.pendingWatchedTaskTriggers.contains(taskID) {
-                    self.pendingWatchedTaskTriggers.append(taskID)
+                // Watched folders are a Miller Suite feature.
+                Task { @MainActor in
+                    guard await SamiSuite.shared.isEntitled() else { return }
+                    if !self.pendingWatchedTaskTriggers.contains(taskID) {
+                        self.pendingWatchedTaskTriggers.append(taskID)
+                    }
                 }
             }
         }

@@ -45,7 +45,12 @@ struct LivePhotoStudioView: View {
         }
     }
 
+    /// Miller Suite: a power tool, so a person without the unlock sees the lock panel instead.
     var body: some View {
+        ungatedBody.requiresSamiPro(.livePhotoStudio)
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Action", selection: $tab) {

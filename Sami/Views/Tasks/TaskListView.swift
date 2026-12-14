@@ -461,7 +461,7 @@ struct TaskListView: View {
             },
             .init(id: "tags", title: String(localized: "Edit Tags"),
                   detail: String(localized: "Tag films and whole seasons at once — artwork, chapters and TMDb lookup."),
-                  symbol: "tag", tint: .orange) {
+                  symbol: "tag", tint: .orange, feature: .tagEditor) {
                 #if os(macOS)
                 openWindow(id: "tag-editor")
                 #else
@@ -470,12 +470,12 @@ struct TaskListView: View {
             },
             .init(id: "live", title: String(localized: "Live Photos"),
                   detail: String(localized: "Make Live Photos from videos and animations, or turn them back."),
-                  symbol: "livephoto", tint: .yellow) {
+                  symbol: "livephoto", tint: .yellow, feature: .livePhotoStudio) {
                 showingLivePhotos = true
             },
             .init(id: "swf", title: String(localized: "Flash Movies"),
                   detail: String(localized: "Play and record SWF movies and games in up to 4K, sound included."),
-                  symbol: "play.rectangle.on.rectangle", tint: .pink) {
+                  symbol: "play.rectangle.on.rectangle", tint: .pink, feature: .swfStudio) {
                 #if os(macOS)
                 openWindow(id: "swf-player")
                 #else
