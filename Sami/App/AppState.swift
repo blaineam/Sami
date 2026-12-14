@@ -464,6 +464,20 @@ final class AppState {
         #endif
     }
 
+    /// Items a run left alone because the free monthly allowance was spent, by task. Shown on the
+    /// summary together with the way to lift the limit; cleared when the task runs again.
+    var itemLimitSkipped: [UUID: Int] = [:]
+
+    /// Takes one item out of the running batch because the free allowance has no room for it: it is neither
+    /// completed nor failed, and is counted in `itemLimitSkipped` so the person is told.
+    func skipRunItemForLimit(task taskId: UUID, bytes: Int64) {
+        itemLimitSkipped[taskId, default: 0] += 1
+        guard isCurrentRun else { return }
+        optimizationProgress.overall.totalItems = max(0, optimizationProgress.overall.totalItems - 1)
+        optimizationProgress.overall.totalBytes = max(0, optimizationProgress.overall.totalBytes - bytes)
+        publishProgress()
+    }
+
     /// Throttle all progress mutations — NOT just the status write. The per-item block
     /// disappearing/reappearing between files was the loudest source of flicker; we also
     /// cap writes to `optimizationProgress` at 10 Hz so intermediate phase ticks don't

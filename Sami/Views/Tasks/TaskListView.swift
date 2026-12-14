@@ -211,6 +211,7 @@ struct TaskListView: View {
                         summary: summary,
                         results: appState.taskCompletedResults[taskId] ?? [],
                         sourceType: task.sourceType,
+                        skippedForLimit: appState.itemLimitSkipped[taskId] ?? 0,
                         onShowDeletionQueue: {
                             showingCompletion = false
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -456,7 +457,7 @@ struct TaskListView: View {
         [
             .init(id: "convert", title: String(localized: "Convert & Combine"),
                   detail: String(localized: "Convert audio, pull out frames, or combine images into a GIF, WebP, PDF, CBZ or video."),
-                  symbol: "square.stack.3d.down.right", tint: .cyan) {
+                  symbol: "square.stack.3d.down.right", tint: .cyan, feature: .conversionTools) {
                 showingConvertImporter = true
             },
             .init(id: "tags", title: String(localized: "Edit Tags"),

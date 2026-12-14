@@ -806,7 +806,7 @@ struct SettingsView: View {
                         isExpanded: $isSuiteExpanded,
                         summary: suite.isPro
                             ? String(localized: "You have Sami Pro")
-                            : String(localized: "One subscription for every app, plus a one-time unlock for Sami")
+                            : (suite.freeItemsLine ?? String(localized: "One subscription for every app, plus a one-time unlock for Sami"))
                     ) {
                         SamiSuiteSettingsContent()
                     }

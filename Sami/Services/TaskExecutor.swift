@@ -136,6 +136,16 @@ final class TaskExecutor {
             return
         }
 
+        // Free tier. Runs nobody started by hand (schedule, watched folder, background launch) are a Miller Suite
+        // feature: stop here if the entitlement lapsed after they were set up. A run someone started goes ahead,
+        // and counts its items one by one against the free monthly allowance (see `admitItem`).
+        let entitled = await SamiSuite.shared.isEntitled()
+        if origin != .user, !entitled, !task.isOneOffShortcutJob {
+            appState.setTaskStatus(.idle, for: task.id)
+            return
+        }
+        appState.itemLimitSkipped[task.id] = nil
+
         let photosService = PhotosService()
         let store = OptimizedAssetStore(modelContainer: modelContainer)
 
@@ -334,6 +344,12 @@ final class TaskExecutor {
                 await pauseForCondition(task: task, reason: reason)
                 break
             }
+            // The commit point for the free monthly allowance: this item's job is about to start. A queued
+            // one-off shortcut job was counted when the intent accepted its files.
+            if !task.isOneOffShortcutJob, !SamiSuite.shared.admitItem(SamiItemID.photo(asset.id)) {
+                appState.skipRunItemForLimit(task: task.id, bytes: asset.fileSize)
+                continue
+            }
             reachedCount += 1
 
             appState.updateCurrentItemProgress(
@@ -390,7 +406,7 @@ final class TaskExecutor {
         // due the next time Sami is open, rather than at its next interval.
         if origin == .background {
             AutomationScheduler.setForegroundWork(deferredCount > 0, for: task.id)
-        } else if stoppingError == nil && reachedCount == filteredAssets.count {
+        } else if stoppingError == nil && reachedCount + (appState.itemLimitSkipped[task.id] ?? 0) == filteredAssets.count {
             AutomationScheduler.setForegroundWork(false, for: task.id)
         }
 
@@ -706,6 +722,12 @@ final class TaskExecutor {
             if case .blocked(let reason) = evaluateConditions(for: task, origin: origin) {
                 await pauseForCondition(task: task, reason: reason)
                 break
+            }
+
+            // The commit point for the free monthly allowance (see the Photos loop).
+            if !task.isOneOffShortcutJob, !SamiSuite.shared.admitItem(SamiItemID.folderFile(fileAsset.url)) {
+                appState.skipRunItemForLimit(task: task.id, bytes: fileAsset.fileSize)
+                continue
             }
 
             if !isFirstFile && interFilePauseNanos > 0 {

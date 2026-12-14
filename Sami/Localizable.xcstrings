@@ -55270,6 +55270,478 @@
           }
         }
       }
+    },
+    "Unlimited optimizing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited optimizing"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbegrenztes Optimieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimización ilimitada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimisation illimitée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ottimizzazione illimitata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無制限の最適化"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무제한 최적화"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otimização ilimitada"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无限优化"
+          }
+        }
+      }
+    },
+    "Frames, soundtracks and audio conversion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frames, soundtracks and audio conversion"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einzelbilder, Tonspuren und Audiokonvertierung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotogramas, bandas sonoras y conversión de audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images, pistes audio et conversion audio"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotogrammi, tracce audio e conversione audio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フレーム、サウンドトラック、オーディオ変換"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프레임, 사운드트랙, 오디오 변환"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quadros, trilhas sonoras e conversão de áudio"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帧、音轨和音频转换"
+          }
+        }
+      }
+    },
+    "Optimize up to %lld photos or videos a month for free. Go unlimited with Miller Suite or the Sami unlock.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimize up to %lld photos or videos a month for free. Go unlimited with Miller Suite or the Sami unlock."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimiere jeden Monat bis zu %lld Fotos oder Videos kostenlos. Mit Miller Suite oder der Sami-Freischaltung ohne Limit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimiza hasta %lld fotos o vídeos al mes gratis. Sin límite con Miller Suite o el desbloqueo de Sami."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimisez gratuitement jusqu'à %lld photos ou vidéos par mois. Sans limite avec Miller Suite ou le déblocage de Sami."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ottimizza gratis fino a %lld foto o video al mese. Senza limiti con Miller Suite o lo sblocco di Sami."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真や動画を毎月%lld件まで無料で最適化できます。Miller Suite または Sami のアンロックで無制限になります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진이나 비디오를 매달 %lld개까지 무료로 최적화할 수 있어요. Miller Suite 또는 Sami 잠금 해제로 무제한으로 이용하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otimize até %lld fotos ou vídeos por mês, de graça. Sem limite com o Miller Suite ou o desbloqueio do Sami."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每月可免费优化最多 %lld 张照片或视频。使用 Miller Suite 或 Sami 解锁即可无限使用。"
+          }
+        }
+      }
+    },
+    "Pull frames and soundtracks out of videos, and convert audio between formats.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull frames and soundtracks out of videos, and convert audio between formats."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hole Einzelbilder und Tonspuren aus Videos und konvertiere Audio zwischen Formaten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrae fotogramas y bandas sonoras de los vídeos y convierte audio entre formatos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrayez des images et des pistes audio des vidéos, et convertissez l'audio d'un format à l'autre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estrai fotogrammi e tracce audio dai video e converti l'audio tra i formati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画からフレームやサウンドトラックを取り出し、オーディオを別の形式に変換します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비디오에서 프레임과 사운드트랙을 추출하고 오디오를 다른 형식으로 변환해요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraia quadros e trilhas sonoras de vídeos e converta áudio entre formatos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从视频中提取帧和音轨，并在不同格式之间转换音频。"
+          }
+        }
+      }
+    },
+    "%lld not optimized: this month's %lld free items are used up. Unlock Sami or subscribe to Miller Suite to continue.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld not optimized: this month's %lld free items are used up. Unlock Sami or subscribe to Miller Suite to continue."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld nicht optimiert: Die %lld kostenlosen Objekte dieses Monats sind aufgebraucht. Schalte Sami frei oder abonniere Miller Suite, um fortzufahren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sin optimizar: ya usaste los %lld elementos gratuitos de este mes. Desbloquea Sami o suscríbete a Miller Suite para continuar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld non optimisés : les %lld éléments gratuits de ce mois sont épuisés. Débloquez Sami ou abonnez-vous à Miller Suite pour continuer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld non ottimizzati: i %lld elementi gratuiti di questo mese sono esauriti. Sblocca Sami o abbonati a Miller Suite per continuare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld件は最適化されませんでした。今月の無料枠（%lld件）を使い切りました。続けるには Sami をアンロックするか、Miller Suite に登録してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개는 최적화되지 않았어요. 이번 달 무료 항목 %lld개를 모두 사용했습니다. 계속하려면 Sami를 잠금 해제하거나 Miller Suite를 구독하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld não otimizados: os %lld itens gratuitos deste mês acabaram. Desbloqueie o Sami ou assine o Miller Suite para continuar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %lld 项未优化：本月的 %lld 个免费名额已用完。解锁 Sami 或订阅 Miller Suite 即可继续。"
+          }
+        }
+      }
+    },
+    "%lld of %lld free items left this month": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld free items left this month"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch %lld von %lld kostenlosen Objekten in diesem Monat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quedan %lld de %lld elementos gratuitos este mes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld éléments gratuits restants sur %lld ce mois-ci"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancora %lld elementi gratuiti su %lld questo mese"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今月の無料枠：残り%lld件（全%lld件）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번 달 무료 항목 %lld/%lld개 남음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restam %lld de %lld itens gratuitos neste mês"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本月还剩 %lld/%lld 个免费名额"
+          }
+        }
+      }
+    },
+    "You have optimized this month's %lld free items. Open Sami and choose Settings, then Miller Suite, to see the options.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have optimized this month's %lld free items. Open Sami and choose Settings, then Miller Suite, to see the options."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast die %lld kostenlosen Objekte dieses Monats optimiert. Öffne Sami und wähle „Einstellungen“ und dann „Miller Suite“, um die Optionen zu sehen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya optimizaste los %lld elementos gratuitos de este mes. Abre Sami y elige Ajustes y luego Miller Suite para ver las opciones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez optimisé les %lld éléments gratuits de ce mois-ci. Ouvrez Sami, puis choisissez Réglages, puis Miller Suite, pour voir les options."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai ottimizzato i %lld elementi gratuiti di questo mese. Apri Sami e scegli Impostazioni, poi Miller Suite, per vedere le opzioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今月の無料枠（%lld件）をすべて使い切りました。Sami を開き、「設定」、「Miller Suite」の順に選ぶとオプションが表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번 달 무료 항목 %lld개를 모두 최적화했어요. Sami를 열고 설정, Miller Suite를 차례로 선택하면 옵션을 볼 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você otimizou os %lld itens gratuitos deste mês. Abra o Sami e escolha Ajustes e depois Miller Suite para ver as opções."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您已优化本月的 %lld 个免费名额。打开 Sami，依次选择“设置”和“Miller Suite”即可查看选项。"
+          }
+        }
+      }
+    },
+    "Free limit reached": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free limit reached"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kostenloses Limit erreicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite gratuito alcanzado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite gratuite atteinte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite gratuito raggiunto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無料枠の上限に達しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무료 한도에 도달했어요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite gratuito atingido"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达免费上限"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

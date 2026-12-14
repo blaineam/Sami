@@ -752,10 +752,10 @@ struct ItemProgress: Equatable {
 }
 
 struct BatchProgress: Equatable {
-    let totalItems: Int
+    var totalItems: Int
     var completedItems: Int
     var failedItems: Int
-    let totalBytes: Int64
+    var totalBytes: Int64
     var processedBytes: Int64
     let startTime: Date
 

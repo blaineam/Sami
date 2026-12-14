@@ -10,8 +10,11 @@
 //    - owns Sami's own one-time unlock,
 //    - holds a Miller Suite / Ultimate subscription that covers Sami.
 //
-//  Approved gate list (nothing else is ever gated: basic optimize, Quick
-//  Optimize and every safety check stay free): see `SamiFeature`.
+//  Free tier: the essentials, capped. Anyone can optimize up to
+//  `SamiFreeTier.monthlyItemLimit` distinct photos or videos a calendar month
+//  (see `SamiItemAllowance`). Everything on the approved gate list below
+//  stays behind the unlock, and entitled or grandfathered people are never
+//  capped: see `SamiFeature`.
 //
 
 import Foundation
@@ -40,6 +43,8 @@ nonisolated enum SamiSuiteConfig {
     static let bundleID = "com.blainemiller.Sami"
     /// The app's own one-time unlock (to be created in App Store Connect): `<bundle id>.lifetime`.
     static let lifetimeProductID = "com.blainemiller.Sami.lifetime"
+    /// Sami's own standalone plans, in the same subscription group as the Suite plans.
+    static let ownSubscriptionIDs = ["com.blainemiller.Sami.pro.monthly", "com.blainemiller.Sami.pro.yearly"]
     /// Shared keychain group (without the team prefix, which is read at runtime).
     static let keychainGroup = "com.blainemiller.suite.entitlement"
     static let keychainService = "suite"
@@ -53,6 +58,10 @@ nonisolated enum SamiSuiteConfig {
 /// The approved gate list. Adding a case here is a product decision.
 nonisolated enum SamiFeature: String, CaseIterable, Identifiable, Sendable {
     case tagEditor, livePhotoStudio, swfStudio, backupBrowser, automation, combineImages, webpOutput, av1Video
+    /// Optimizing past the free monthly allowance.
+    case unlimitedItems
+    /// Frame and soundtrack extraction and audio conversion.
+    case conversionTools
 
     var id: String { rawValue }
 
@@ -66,6 +75,8 @@ nonisolated enum SamiFeature: String, CaseIterable, Identifiable, Sendable {
         case .combineImages:   return String(localized: "Combine images")
         case .webpOutput:      return String(localized: "WebP output")
         case .av1Video:        return String(localized: "AV1 video")
+        case .unlimitedItems:  return String(localized: "Unlimited optimizing")
+        case .conversionTools: return String(localized: "Frames, soundtracks and audio conversion")
         }
     }
 
@@ -79,6 +90,8 @@ nonisolated enum SamiFeature: String, CaseIterable, Identifiable, Sendable {
         case .combineImages:   return "square.stack.3d.down.right"
         case .webpOutput:      return "globe"
         case .av1Video:        return "film.stack"
+        case .unlimitedItems:  return "infinity"
+        case .conversionTools: return "waveform"
         }
     }
 }
@@ -97,12 +110,91 @@ nonisolated struct SamiSuiteLockedError: LocalizedError, CustomLocalizedStringRe
     }
 }
 
+// MARK: - The free tier
+
+nonisolated enum SamiFreeTier {
+    /// Distinct photos or videos a person can optimize each calendar month without the unlock.
+    static let monthlyItemLimit = 10
+    static let quotaKey = "sami.items"
+}
+
+/// A stable id for "the same item", so going back to something already counted this month costs nothing.
+nonisolated enum SamiItemID {
+    /// A Photos library asset.
+    static func photo(_ localIdentifier: String) -> String { "photo:" + localIdentifier }
+
+    /// A file in a watched or chosen folder: its path, which a folder task keeps.
+    static func folderFile(_ url: URL) -> String { "file:" + url.standardizedFileURL.path }
+
+    /// A copy the app made (quick task, share extension): the path changes with every copy, so the id is the
+    /// content: size plus a digest of the first and last 256 KB.
+    static func copiedFile(_ url: URL) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return folderFile(url) }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        let chunk = 256 * 1024
+        var hasher = SHA256()
+        try? handle.seek(toOffset: 0)
+        if let head = try? handle.read(upToCount: chunk) { hasher.update(data: head) }
+        if size > UInt64(chunk * 2) {
+            try? handle.seek(toOffset: size - UInt64(chunk))
+            if let tail = try? handle.read(upToCount: chunk) { hasher.update(data: tail) }
+        }
+        return "content:\(size):" + hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Bytes already in memory (an App Intent's file).
+    static func data(_ data: Data) -> String {
+        let chunk = 256 * 1024
+        var hasher = SHA256()
+        hasher.update(data: data.prefix(chunk))
+        if data.count > chunk * 2 { hasher.update(data: data.suffix(chunk)) }
+        return "content:\(data.count):" + hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// The free-tier decision, pure so it can be tested: who gets in, and who is left for the limit.
+nonisolated enum SamiItemAllowance {
+    struct Split: Equatable {
+        /// Counted, and to be processed.
+        var admitted: [String] = []
+        /// Not counted: the month's allowance is spent. Reported to the person, never silently dropped.
+        var skipped: [String] = []
+        var hitLimit: Bool { !skipped.isEmpty }
+    }
+
+    /// Counts one item at the commit point. Entitled people are never counted.
+    static func admit(_ id: String, entitled: Bool, quota: SuiteMonthlyQuota) -> Bool {
+        entitled || quota.consume(id)
+    }
+
+    /// Counts and splits a whole batch at once (an App Intent's files, which all start together).
+    static func admitAll(_ ids: [String], entitled: Bool, quota: SuiteMonthlyQuota) -> Split {
+        var split = Split()
+        for id in ids {
+            if admit(id, entitled: entitled, quota: quota) { split.admitted.append(id) } else { split.skipped.append(id) }
+        }
+        return split
+    }
+}
+
+/// Thrown by an App Intent or scheduled path when none of the work fits the free monthly allowance.
+nonisolated struct SamiItemLimitError: LocalizedError, CustomLocalizedStringResourceConvertible {
+    var errorDescription: String? {
+        String(localized: "You have optimized this month's \(SamiFreeTier.monthlyItemLimit) free items. Open Sami and choose Settings, then Miller Suite, to see the options.")
+    }
+
+    var localizedStringResource: LocalizedStringResource {
+        LocalizedStringResource("You have optimized this month's \(SamiFreeTier.monthlyItemLimit) free items. Open Sami and choose Settings, then Miller Suite, to see the options.")
+    }
+}
+
 // MARK: - Sami's own entitlement
 
-/// What Sami contributes to the Suite check: grandfathering or its own lifetime unlock.
+/// What Sami contributes to the Suite check: grandfathering, its own lifetime unlock or one of its own plans.
 nonisolated struct SamiOwnEntitlement: SuiteAppEntitlement {
     var appID: String { SamiSuiteConfig.bundleID }
-    var ownProductIDs: [String] { [SamiSuiteConfig.lifetimeProductID] }
+    var ownProductIDs: [String] { [SamiSuiteConfig.lifetimeProductID] + SamiSuiteConfig.ownSubscriptionIDs }
 
     func hasOwnEntitlement() async -> Bool {
         let grandfathered = await SuiteGrandfather.check(
@@ -110,7 +202,7 @@ nonisolated struct SamiOwnEntitlement: SuiteAppEntitlement {
         if grandfathered { return true }
         for await result in Transaction.currentEntitlements {
             guard case .verified(let tx) = result,
-                  tx.productID == SamiSuiteConfig.lifetimeProductID,
+                  tx.productID == SamiSuiteConfig.lifetimeProductID || SamiSuiteConfig.ownSubscriptionIDs.contains(tx.productID),
                   tx.revocationDate == nil else { continue }
             return true
         }
@@ -133,6 +225,11 @@ final class SamiSuite: ObservableObject {
     @Published private(set) var isPro: Bool
     /// Set by `require` / the lock panels; the paywall host presents it.
     @Published var paywallRequestedFor: SamiFeature?
+    /// Free items left this month, or nil when entitled (no counter is ever shown then).
+    @Published private(set) var freeItemsLeft: Int? = nil
+
+    /// The free monthly allowance, counted in distinct items. Views ask `SamiSuite`, never this directly.
+    nonisolated let itemQuota = SuiteMonthlyQuota(key: SamiFreeTier.quotaKey, limit: SamiFreeTier.monthlyItemLimit)
 
     private static let lastKnownKey = "SamiSuite.lastKnownPro"
     private let access: SuiteAccess
@@ -184,6 +281,7 @@ final class SamiSuite: ObservableObject {
 
         access = SuiteAccess(verifier: verifier, stores: stores,
                              own: StoreKitSuiteSource(bundleID: SamiSuiteConfig.bundleID), catalog: catalog)
+        freeItemsLeft = isPro ? nil : itemQuota.remaining
     }
 
     /// UI tests, screenshot captures and unit-test hosts never touch CloudKit.
@@ -233,6 +331,12 @@ final class SamiSuite: ObservableObject {
         hasRefreshed = true
         if isPro != value { isPro = value }
         UserDefaults.standard.set(value, forKey: Self.lastKnownKey)
+        refreshFreeItems()
+    }
+
+    private func refreshFreeItems() {
+        let left: Int? = isPro ? nil : itemQuota.remaining
+        if freeItemsLeft != left { freeItemsLeft = left }
     }
 
     #if DEBUG
@@ -263,6 +367,40 @@ final class SamiSuite: ObservableObject {
     func isEntitled() async -> Bool {
         if !hasRefreshed { await refresh() }
         return isPro
+    }
+
+    // MARK: Free monthly items
+
+    /// THE commit point. Call it once per item at the moment its optimize job actually starts (not when the item
+    /// is merely selected or previewed). True means go ahead: entitled, already counted this month, or there was
+    /// room and it is now counted. False means skipped for the limit.
+    func admitItem(_ id: String) -> Bool {
+        let allowed = SamiItemAllowance.admit(id, entitled: isPro, quota: itemQuota)
+        refreshFreeItems()
+        return allowed
+    }
+
+    /// Same rule for a path with no view and no loop of its own (an App Intent): waits for the first real
+    /// entitlement answer, then counts the whole batch that starts together.
+    func admitBatch(_ ids: [String]) async -> SamiItemAllowance.Split {
+        let entitled = await isEntitled()
+        let split = SamiItemAllowance.admitAll(ids, entitled: entitled, quota: itemQuota)
+        refreshFreeItems()
+        return split
+    }
+
+    /// Shows the paywall for the limit.
+    func presentItemLimitPaywall() { paywallRequestedFor = .unlimitedItems }
+
+    /// Localized, one sentence each, for the summary and for Shortcuts.
+    nonisolated static func itemLimitNote(skipped: Int) -> String {
+        String(localized: "\(skipped) not optimized: this month's \(SamiFreeTier.monthlyItemLimit) free items are used up. Unlock Sami or subscribe to Miller Suite to continue.")
+    }
+
+    /// The counter line, or nil when entitled.
+    var freeItemsLine: String? {
+        guard let left = freeItemsLeft else { return nil }
+        return String(localized: "\(left) of \(SamiFreeTier.monthlyItemLimit) free items left this month")
     }
 
     /// Picker helpers: WebP output and AV1 video are Miller Suite features, everything else stays free.

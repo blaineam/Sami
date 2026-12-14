@@ -38,6 +38,9 @@ enum SamiPaywall {
             headline: String(localized: "Sami, with every tool switched on"),
             covers: String(localized: "Included in Ultimate and Miller Suite"),
             features: [
+                .init(title: String(localized: "Unlimited optimizing"),
+                      detail: String(localized: "Optimize up to \(SamiFreeTier.monthlyItemLimit) photos or videos a month for free. Go unlimited with Miller Suite or the Sami unlock."),
+                      symbol: SamiFeature.unlimitedItems.symbol),
                 .init(title: String(localized: "Tag and metadata editor"),
                       detail: String(localized: "Tag films and whole seasons at once, with artwork, chapters and TMDb lookup."),
                       symbol: SamiFeature.tagEditor.symbol),
@@ -53,6 +56,9 @@ enum SamiPaywall {
                 .init(title: String(localized: "Watched folders and schedules"),
                       detail: String(localized: "Optimize new files the moment they land, or on a schedule."),
                       symbol: SamiFeature.automation.symbol),
+                .init(title: String(localized: "Frames, soundtracks and audio conversion"),
+                      detail: String(localized: "Pull frames and soundtracks out of videos, and convert audio between formats."),
+                      symbol: SamiFeature.conversionTools.symbol),
                 .init(title: String(localized: "Combine images, WebP and AV1"),
                       detail: String(localized: "Combine images into one file, and write WebP pictures and AV1 video."),
                       symbol: SamiFeature.combineImages.symbol),
@@ -101,7 +107,8 @@ struct SamiPaywallHero: View {
 @MainActor
 struct SamiPaywallSheet: View {
     @State private var model = SuitePaywallModel(bundleID: SamiSuiteConfig.bundleID, family: .utility,
-                                                 lifetimeProductID: SamiSuiteConfig.lifetimeProductID)
+                                                 lifetimeProductID: SamiSuiteConfig.lifetimeProductID,
+                                                 ownSubscriptionIDs: SamiSuiteConfig.ownSubscriptionIDs, ownName: "Sami")
     @Environment(\.dismiss) private var dismiss
 
     init() {
@@ -246,6 +253,13 @@ struct SamiSuiteSettingsContent: View {
             } else {
                 SamiPaywallHero().frame(height: 150)
                 Text(content.headline).font(.headline)
+                if let line = suite.freeItemsLine {
+                    // Quiet and in flow: it takes no space of its own when the person is entitled.
+                    Label(line, systemImage: "gauge.with.dots.needle.33percent")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings.suite.freeItems")
+                }
                 Text(content.covers).font(.subheadline).foregroundStyle(.secondary)
                 ForEach(content.features) { feature in
                     Label(feature.title, systemImage: feature.symbol).font(.subheadline)
