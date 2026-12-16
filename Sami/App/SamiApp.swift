@@ -54,9 +54,17 @@ struct SamiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            MainTabView()
+            Group {
+                if SamiScreenshotMode.isActive, SamiScreenshotMode.scene == "paywall" {
+                    SamiPaywallSheet()
+                } else {
+                    MainTabView()
+                }
+            }
                 .environment(appState)
                 .task {
+                    // Miller Suite: read the entitlement and listen for purchases.
+                    SamiSuite.shared.start()
                     await MainActor.run {
                         // Runs, the schedule, and notification taps — before
                         // anything below can start a run.

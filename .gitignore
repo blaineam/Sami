@@ -24,3 +24,6 @@ screenshots/
 *.pem
 *.mobileprovision
 *.keychain*
+
+# Miller Suite private registry (never commit)
+Sami/Suite/MillerSuiteRegistry.json

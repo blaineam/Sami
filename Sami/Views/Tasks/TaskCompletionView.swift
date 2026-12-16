@@ -5,6 +5,9 @@ struct TaskCompletionView: View {
     let summary: OptimizationSummary
     let results: [OptimizationResult]
     let sourceType: TaskSourceType
+    /// Items left alone because the free monthly allowance ran out. Zero for everyone entitled.
+    var skippedForLimit = 0
+    @State private var showingPaywall = false
     let onShowDeletionQueue: () -> Void
     let onDismiss: () -> Void
 
@@ -89,6 +92,21 @@ struct TaskCompletionView: View {
                     }
                     .padding(.horizontal)
 
+                    if skippedForLimit > 0 {
+                        VStack(spacing: 10) {
+                            Label(SamiSuite.itemLimitNote(skipped: skippedForLimit), systemImage: "gauge.with.dots.needle.100percent")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("completion.itemLimit")
+                            Button(String(localized: "See options")) { showingPaywall = true }
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("completion.seeOptions")
+                        }
+                        .padding(.horizontal)
+                    }
+
                     // Failed items
                     let failedResults = results.filter { !$0.success }
                     if !failedResults.isEmpty {
@@ -161,6 +179,13 @@ struct TaskCompletionView: View {
                     .padding(.horizontal)
                     .padding(.bottom, 20)
                 }
+            }
+            .sheet(isPresented: $showingPaywall) { SamiPaywallSheet() }
+            .task {
+                // The batch hit the limit: show the options once the results are on screen.
+                guard skippedForLimit > 0 else { return }
+                try? await Task.sleep(for: .milliseconds(700))
+                showingPaywall = true
             }
             .navigationTitle("Results")
             #if os(iOS)

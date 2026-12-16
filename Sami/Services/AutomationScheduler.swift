@@ -30,6 +30,8 @@ final class AutomationScheduler {
         guard loop == nil else { return }
         loop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
+                // Wait for the first real entitlement answer so a grandfathered buyer is not skipped at launch.
+                _ = await SamiSuite.shared.isEntitled()
                 self?.checkNow()
                 try? await Task.sleep(nanoseconds: UInt64(Self.checkInterval * 1_000_000_000))
             }
@@ -41,6 +43,8 @@ final class AutomationScheduler {
     func checkNow() {
         guard let appState, !SamiDeterministic.isActive,
               appState.executor?.isHostingUnitTests != true else { return }
+        // Schedules are a Miller Suite feature.
+        guard SamiSuite.shared.isPro else { return }
         #if os(iOS)
         // A background launch keeps this loop alive too, but runs there belong
         // to BackgroundRunner, as `.background` — no GPU, no video encoding.
@@ -230,6 +234,8 @@ enum BackgroundRunner {
     /// - Returns: false when it stopped early.
     @discardableResult
     static func runDueTasks(appState: AppState, includeNotDue: Bool = false) async -> Bool {
+        // Schedules are a Miller Suite feature; a background launch waits for the first real answer.
+        guard await SamiSuite.shared.isEntitled() else { return true }
         guard appState.settings.enableBackgroundOptimization, let executor = appState.executor else {
             return true
         }

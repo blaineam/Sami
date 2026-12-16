@@ -83,6 +83,9 @@ struct CreateOptimizationJobIntent: AppIntent {
             throw SamiIntentError.invalidValue(name, hint: "The job name can't be empty.")
         }
 
+        // AV1 video is a Miller Suite feature: say so now, not when the job runs.
+        if videoCodec == .av1 { try await SamiSuite.requireEntitled(.av1Video) }
+
         var job = TaskDefinition(name: trimmedName, sourceType: .photosLibrary)
         job.isEnabled = enabled
         job.requirePreviewBeforeOptimization = requirePreview

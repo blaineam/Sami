@@ -17,7 +17,12 @@ struct BackupBrowserView: View {
     @State private var showingFolderPicker = false
     @State private var selectedItem: ArchiveItem?
 
+    /// Miller Suite: a power tool, so a person without the unlock sees the lock panel instead.
     var body: some View {
+        ungatedBody.requiresSamiPro(.backupBrowser)
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         NavigationStack {
             content
                 .navigationTitle(model.rootName ?? String(localized: "Backups"))

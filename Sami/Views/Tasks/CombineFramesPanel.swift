@@ -42,7 +42,12 @@ struct CombineFramesPanel: View {
     private static let edgeChoices: [Int?] = [nil, 1080, 720, 480, 320]
     private static let loopChoices: [Int] = [0, 1, 2, 3, 5, 10]
 
+    /// Miller Suite: combining images is a power tool; without the unlock the panel is the lock panel.
     var body: some View {
+        ungatedBody.requiresSamiPro(.combineImages, fillsSpace: false)
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             outputPicker
 

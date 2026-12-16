@@ -38,7 +38,12 @@ struct TagEditorView: View {
 
     private static let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 16)]
 
+    /// Miller Suite: a power tool, so a person without the unlock sees the lock panel instead.
     var body: some View {
+        ungatedBody.requiresSamiPro(.tagEditor)
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         // Two panes on a Mac, one on a phone. A 300pt inspector beside a grid
         // does not fit a phone at all, so iOS gets the grid and brings the
         // inspector up over it for whatever is selected.
@@ -407,7 +412,7 @@ struct TagEditorView: View {
             }
         }
         .padding(12)
-        .background(.yellow.opacity(0.12))
+        .background(.indigo.opacity(0.12))
     }
 
     private var progressBar: some View {

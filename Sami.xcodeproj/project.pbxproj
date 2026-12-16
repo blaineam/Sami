@@ -13,6 +13,7 @@
 		0D9F55193058995D00726EFA /* LatheMP3 in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F551A3058995D00726EFA /* LatheMP3 */; };
 		0D9F551B3058995D00726EFB /* LatheSWF in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F551C3058995D00726EFB /* LatheSWF */; };
 		0D9F551D3058995D00726EFC /* LatheSWFRender in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F551E3058995D00726EFC /* LatheSWFRender */; };
+		5A17E0000000000000000024 /* MillerSuite in Frameworks */ = {isa = PBXBuildFile; productRef = 5A17E0000000000000000022 /* MillerSuite */; };
 		ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = F7664BB38AB80519F63D477C /* MillerKit */; };
 		0D9F55213058995D00726EFD /* LatheAV1 in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9F55223058995D00726EFD /* LatheAV1 */; };
 /* End PBXBuildFile section */
@@ -125,6 +126,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A17E0000000000000000024 /* MillerSuite in Frameworks */,
 				ADDCE0E9C4C22DDA624E3A17 /* MillerKit in Frameworks */,
 				0D9F55163058995D00726EF8 /* Lathe in Frameworks */,
 				0D9F55173058995D00726EF9 /* LatheLookup in Frameworks */,
@@ -220,6 +222,7 @@
 			name = Sami;
 			packageProductDependencies = (
 				F7664BB38AB80519F63D477C /* MillerKit */,
+				5A17E0000000000000000022 /* MillerSuite */,
 				0D9F55153058995D00726EF8 /* Lathe */,
 				0D9F55183058995D00726EF9 /* LatheLookup */,
 				0D9F551A3058995D00726EFA /* LatheMP3 */,
@@ -315,6 +318,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */,
+				5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/blainemiller/Worktrees/ark-millersuite/MillerSuite" */,
 				0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -920,6 +924,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/blainemiller/Worktrees/ark-millersuite/MillerSuite" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = /Users/blainemiller/Worktrees/ark-millersuite/MillerSuite;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		0D9F55143058995D00726EF8 /* XCRemoteSwiftPackageReference "Lathe" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -974,6 +985,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A54CA4899CEA1230AD93153A /* XCRemoteSwiftPackageReference "MillerKit" */;
 			productName = MillerKit;
+		};
+		5A17E0000000000000000022 /* MillerSuite */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/blainemiller/Worktrees/ark-millersuite/MillerSuite" */;
+			productName = MillerSuite;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -347,6 +347,8 @@ nonisolated enum FrameComposition {
         scopes: [URL] = [],
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> Outcome {
+        // Combining images is a Miller Suite feature.
+        try await SamiSuite.requireEntitled(.combineImages)
         guard !inputs.isEmpty else { throw Failure.nothingToCombine }
 
         // Every grant held for the whole write; see the type's notes.

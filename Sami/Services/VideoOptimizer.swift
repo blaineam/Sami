@@ -126,6 +126,8 @@ actor VideoOptimizer {
         progressCallback: (@Sendable (Double) -> Void)?
     ) async throws {
         if settings.videoCodec == .av1 {
+            // AV1 video is a Miller Suite feature; every AV1 encode goes through here.
+            try await SamiSuite.requireEntitled(.av1Video)
             // Straight from the asset: exporting it first only to read it back
             // would be a full extra encode.
             let options = AV1EncodeOptions(

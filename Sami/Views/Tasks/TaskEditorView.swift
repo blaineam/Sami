@@ -95,6 +95,7 @@ struct TaskEditorView: View {
 
     // Video settings
     @State private var videoCodec: VideoCodec = .hevc
+    @ObservedObject private var suite = SamiSuite.shared
     @State private var maxVideoResolution: VideoResolution = .fhd1080
     @State private var maxFrameRate: MaxFrameRate = .unlimited
     @State private var autoVideoQuality: Bool = true
@@ -200,6 +201,10 @@ struct TaskEditorView: View {
     }
 
     var body: some View {
+        ungatedBody.samiSuitePaywallHost()
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Progress indicator
@@ -388,7 +393,7 @@ struct TaskEditorView: View {
 
                     mediaTypeToggle(
                         icon: "doc.richtext.fill",
-                        iconColor: .orange,
+                        iconColor: .pink,
                         title: "PDFs",
                         subtitle: String(localized: "Compress PDF document images"),
                         isOn: $includePDFs
@@ -645,8 +650,12 @@ struct TaskEditorView: View {
                             // it unconditionally would be offering a trap.
                             Picker("Image Format", selection: $rawOutputFormat) {
                                 ForEach(OutputFormat.availableCases) { format in
-                                    Label(format.rawValue, systemImage: format.icon).tag(format)
+                                    Label(format.rawValue, systemImage: suite.isLocked(format) ? "lock.fill" : format.icon).tag(format)
                                 }
+                            }
+                            // WebP output is a Miller Suite feature: the choice goes back and the paywall opens.
+                            .onChange(of: rawOutputFormat) { old, new in
+                                if suite.isLocked(new) { rawOutputFormat = old; _ = suite.require(.webpOutput) }
                             }
 
                             Text(rawOutputFormat.description)
@@ -681,10 +690,14 @@ struct TaskEditorView: View {
                             Picker("Codec", selection: $videoCodec) {
                                 ForEach(VideoCodec.availableCases) { codec in
                                     HStack {
-                                        Image(systemName: codec.icon)
+                                        Image(systemName: suite.isLocked(codec) ? "lock.fill" : codec.icon)
                                         Text(codec.rawValue)
                                     }.tag(codec)
                                 }
+                            }
+                            // AV1 is a Miller Suite feature: the choice goes back and the paywall opens.
+                            .onChange(of: videoCodec) { old, new in
+                                if suite.isLocked(new) { videoCodec = old; _ = suite.require(.av1Video) }
                             }
                             .labelsHidden()
                             .accessibilityIdentifier("editor.codec")
@@ -693,7 +706,7 @@ struct TaskEditorView: View {
 
                         Text(videoCodec.description)
                             .font(.caption)
-                            .foregroundStyle(videoCodec == .av1 ? .orange : .secondary)
+                            .foregroundStyle(videoCodec == .av1 ? .indigo : .secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         HStack {
@@ -888,8 +901,17 @@ struct TaskEditorView: View {
                     isExpanded: $expandedAutomation
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Toggle("Enable Automation", isOn: $isAutomated)
-                            .accessibilityIdentifier("editor.automation")
+                        Toggle(isOn: Binding(get: { isAutomated }, set: { on in
+                            // Schedules are a Miller Suite feature.
+                            if on, !suite.require(.automation) { return }
+                            isAutomated = on
+                        })) {
+                            HStack(spacing: 6) {
+                                Text("Enable Automation")
+                                if !suite.isPro { SamiLockChip() }
+                            }
+                        }
+                        .accessibilityIdentifier("editor.automation")
 
                         if isAutomated {
                             // Labelled by hand, like Live Photos: in this layout
@@ -1151,12 +1173,17 @@ struct TaskEditorView: View {
             // silently doesn't work. Hide the toggle rather than ship that.
             #if os(macOS)
             Toggle(isOn: Binding(get: { watchForChanges }, set: {
+                // Watched folders are a Miller Suite feature.
+                if $0, !suite.require(.automation) { return }
                 watchForChanges = $0
                 applyFolderOptions()
             })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label("Watch for changes", systemImage: "eye")
-                        .font(.subheadline.weight(.medium))
+                    HStack(spacing: 6) {
+                        Label("Watch for changes", systemImage: "eye")
+                            .font(.subheadline.weight(.medium))
+                        if !suite.isPro { SamiLockChip() }
+                    }
                     Text("Automatically re-run this task when files are added or modified.")
                         .font(.caption)
                         .foregroundStyle(.secondary)

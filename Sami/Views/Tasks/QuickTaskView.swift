@@ -30,6 +30,8 @@ struct QuickTaskView: View {
     @State private var skippedFiles: [URL] = []
     @State private var totalSavings: Int64 = 0
     @State private var showingExport = false
+    /// Files the free monthly allowance had no room for in the last optimize.
+    @State private var limitSkipped = 0
 
     // Quality settings
     @State private var imageQuality: Double = 0.85
@@ -37,6 +39,7 @@ struct QuickTaskView: View {
     @State private var keepTenBit = true
     @State private var visuallyLosslessImages = false
     @State private var videoCodec: VideoCodec = .hevc
+    @ObservedObject private var suite = SamiSuite.shared
     @State private var maxVideoResolution: VideoResolution = .fhd1080
     @State private var videoQuality: Double = 0.7
     @State private var visuallyLosslessVideo = false
@@ -229,6 +232,10 @@ struct QuickTaskView: View {
     }
 
     var body: some View {
+        ungatedBody.samiSuitePaywallHost()
+    }
+
+    @ViewBuilder private var ungatedBody: some View {
         VStack(spacing: 20) {
             // Header
             HStack {
@@ -463,6 +470,10 @@ struct QuickTaskView: View {
                                         }
                                     }
                                     .labelsHidden()
+                                    // WebP output is a Miller Suite feature: the choice goes back and the paywall opens.
+                                    .onChange(of: imageFormat) { old, new in
+                                        if suite.isLocked(new) { imageFormat = old; _ = suite.require(.webpOutput) }
+                                    }
                                     .accessibilityIdentifier("quick.imageFormat")
                                     .frame(maxWidth: 200, alignment: .trailing)
                                 }
@@ -500,6 +511,10 @@ struct QuickTaskView: View {
                                 }
                                 .pickerStyle(.segmented)
                                 .frame(maxWidth: 220)
+                                // AV1 is a Miller Suite feature: the choice goes back and the paywall opens.
+                                .onChange(of: videoCodec) { old, new in
+                                    if suite.isLocked(new) { videoCodec = old; _ = suite.require(.av1Video) }
+                                }
                                 .accessibilityIdentifier("quick.codec")
                             }
 
@@ -639,11 +654,13 @@ struct QuickTaskView: View {
                     Task {
                         switch mode {
                         case .optimize: await optimizeFiles()
-                        case .frames, .audio: await extractFromVideos()
-                        case .convertAudio: await convertAudio()
-                        case .livePhoto: await makeLivePhotos()
-                        case .animate: await makeAnimations()
-                        case .combine: await combineImages()
+                        // Extraction and conversion are Miller Suite tools; optimizing is the free essential.
+                        case .frames, .audio: if suite.require(.conversionTools) { await extractFromVideos() }
+                        case .convertAudio: if suite.require(.conversionTools) { await convertAudio() }
+                        // Live Photo making and combining are Miller Suite features.
+                        case .livePhoto: if suite.require(.livePhotoStudio) { await makeLivePhotos() }
+                        case .animate: if suite.require(.livePhotoStudio) { await makeAnimations() }
+                        case .combine: if suite.require(.combineImages) { await combineImages() }
                         }
                     }
                 }
@@ -688,6 +705,7 @@ struct QuickTaskView: View {
                 totalSavings: totalSavings,
                 skipNotes: skipNotes,
                 failures: failures,
+                limitReached: limitSkipped > 0,
                 onDismiss: {
                     showingExport = false
                     appState.showingQuickTask = false
@@ -997,6 +1015,9 @@ struct QuickTaskView: View {
         failures.removeAll()
         skipNotes.removeAll()
         totalSavings = 0
+        limitSkipped = 0
+        // The first real entitlement answer, so a grandfathered buyer is never counted at launch.
+        _ = await suite.isEntitled()
         defer {
             optimizeActivity = nil
             optimizeFile = nil
@@ -1038,6 +1059,15 @@ struct QuickTaskView: View {
                 if needsSecurityScope {
                     fileURL.stopAccessingSecurityScopedResource()
                 }
+            }
+
+            // The commit point for the free monthly allowance: this file's optimize job starts now. Files that
+            // would only be refused (unsupported, audio) do not count. Over the limit the file is left alone
+            // and reported, and the rest of the batch carries on.
+            let kind = QuickOptimizer.kind(of: fileURL)
+            if kind != .unsupported, kind != .audio, !suite.admitItem(SamiItemID.copiedFile(fileURL)) {
+                limitSkipped += 1
+                continue
             }
 
             do {
@@ -1083,10 +1113,11 @@ struct QuickTaskView: View {
         }
 
         isProcessing = false
+        if limitSkipped > 0 { skipNotes.append(SamiSuite.itemLimitNote(skipped: limitSkipped)) }
 
         // Show completion or export
         await MainActor.run {
-            if !completedFiles.isEmpty || !skippedFiles.isEmpty || !failures.isEmpty {
+            if !completedFiles.isEmpty || !skippedFiles.isEmpty || !failures.isEmpty || limitSkipped > 0 {
                 showingExport = true
 
                 // Request review if appropriate (after successful optimizations)
@@ -1120,12 +1151,16 @@ struct ExportCompletionView: View {
     let totalSavings: Int64
     var skipNotes: [String] = []
     var failures: [String] = []
+    /// Some files were left alone because this month's free allowance ran out.
+    var limitReached = false
     let onDismiss: () -> Void
 
     @State private var showingShareSheet = false
+    @State private var showingPaywall = false
 
     private var title: String {
         if !completedFiles.isEmpty { return String(localized: "Optimization Complete!") }
+        if limitReached && failures.isEmpty && skippedFiles.isEmpty { return String(localized: "Free limit reached") }
         if !failures.isEmpty { return String(localized: "Couldn't Optimize") }
         return String(localized: "Already Optimized")
     }
@@ -1218,6 +1253,12 @@ struct ExportCompletionView: View {
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    if limitReached {
+                        Button(String(localized: "See options")) { showingPaywall = true }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("export.seeOptions")
+                    }
                 }
 
                 Spacer()
@@ -1250,6 +1291,13 @@ struct ExportCompletionView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .sheet(isPresented: $showingPaywall) { SamiPaywallSheet() }
+            .task {
+                // The batch hit the limit: show the options once the results are on screen.
+                guard limitReached else { return }
+                try? await Task.sleep(for: .milliseconds(700))
+                showingPaywall = true
+            }
         }
     }
 }

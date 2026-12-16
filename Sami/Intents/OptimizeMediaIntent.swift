@@ -74,6 +74,13 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<[IntentFile]> & ProvidesDialog {
         guard !media.isEmpty else { throw SamiIntentError.noMedia }
 
+        // Free tier: the commit point for an intent is here, where its files are accepted for optimizing. Only
+        // what fits the month's free allowance goes ahead; the rest is reported, not silently dropped.
+        let admission = await SamiSuite.shared.admitBatch(media.map { SamiItemID.data($0.data) })
+        guard !admission.admitted.isEmpty else { throw SamiItemLimitError() }
+        let admittedMedia = Self.admittedFiles(media, admitted: admission)
+        let skippedForLimit = media.count - admittedMedia.count
+
         let settings = profile?.settings ?? SamiIntentServices.loadSettings()
         let optimizer = SamiIntentServices.makeOptimizer()
 
@@ -82,7 +89,7 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
         // an iOS 26 continued-processing task (system progress pill +
         // completion notification); fallback is the build-34 queued job. The
         // whole batch goes together so the user gets one job with all files.
-        for file in media {
+        for file in admittedMedia {
             if let predicted = await optimizer.predictedConversionSeconds(
                 data: file.data, filename: file.filename, settings: settings
             ), predicted > SamiIntentServices.longConversionThreshold {
@@ -91,7 +98,7 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
                 let dialog = try await Self.handleLongConversion(
                     // Source URL captured for output delivery (bug 3): a
                     // Photos-sourced file goes back to Photos when done.
-                    files: media.map { (data: $0.data, filename: $0.filename, sourceURL: $0.fileURL) },
+                    files: admittedMedia.map { (data: $0.data, filename: $0.filename, sourceURL: $0.fileURL) },
                     settings: settings,
                     predictedSeconds: predicted,
                     isForeground: mode == .foreground,
@@ -103,18 +110,33 @@ struct OptimizeMediaOnTheFlyIntent: AppIntent, ProgressReportingIntent {
                         )
                     }
                 )
-                return .result(value: [], dialog: dialog)
+                return .result(value: [], dialog: skippedForLimit > 0
+                    ? IntentDialog(stringLiteral: "Optimizing \(admittedMedia.count) in the background. " + SamiSuite.itemLimitNote(skipped: skippedForLimit))
+                    : dialog)
             }
         }
 
         let results = try await Self.optimizeAll(
-            media: media,
+            media: admittedMedia,
             settings: settings,
             optimizer: optimizer,
             progress: progress
         )
         let summary = results.count == 1 ? "Optimized 1 file." : "Optimized \(results.count) files."
-        return .result(value: results, dialog: IntentDialog(stringLiteral: summary))
+        let note = skippedForLimit > 0 ? " " + SamiSuite.itemLimitNote(skipped: skippedForLimit) : ""
+        return .result(value: results, dialog: IntentDialog(stringLiteral: summary + note))
+    }
+
+    /// The files whose ids were admitted, in order. A repeated id is the same item, so every copy goes through.
+    static func admittedFiles(_ files: [IntentFile], admitted: SamiItemAllowance.Split) -> [IntentFile] {
+        let skipped = admitted.skipped
+        guard !skipped.isEmpty else { return files }
+        var remainingSkips = skipped.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+        return files.filter { file in
+            let id = SamiItemID.data(file.data)
+            if let left = remainingSkips[id], left > 0 { remainingSkips[id] = left - 1; return false }
+            return true
+        }
     }
 
     /// Long-conversion dispatch. Static with the execution-mode flags and
