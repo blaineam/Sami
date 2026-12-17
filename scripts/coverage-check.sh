@@ -15,6 +15,8 @@
 #     (WelcomeView reads 92% just because the host shows the welcome
 #     screen), which is nondeterministic run-to-run — unusable under a
 #     ratchet, and view bodies aren't unit-testable logic
+#   - Sami/Suite/SamiPaywall.swift: the Miller Suite paywall, a SwiftUI view body like the ones in Views/ (the plan, trial and
+#     renewal logic is in the MillerSuite package, which has its own tests)
 #   - Sami/App/ (SamiApp, AppState): app shell — scene graph, Photos
 #     authorization wiring, executor orchestration; same host-launch-only,
 #     nondeterministic coverage problem
@@ -143,6 +145,9 @@ EXCLUDE = [
     "*/Tether/swift/*",
     "*/SamiTests/*", "*/SamiUITests/*",
     "*/Sami/Views/*",
+    # The Miller Suite paywall is a SwiftUI view body like the ones in Views/ (the plans, trial and renewal logic it shows lives in
+    # the MillerSuite package, which has its own tests).
+    "*/Sami/Suite/SamiPaywall.swift",
     "*/Sami/App/*",
     "*/Sami/Intents/SamiShortcuts.swift",
     "*/Sami/Helpers/AppStoreRatingManager.swift",

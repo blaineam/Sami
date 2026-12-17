@@ -319,7 +319,7 @@ struct FolderTaskRunTests {
             appState.settings.skipOnConstrainedNetwork = true
             let schema = Schema([OptimizedAssetRecord.self, TaskRunRecord.self])
             let container = try ModelContainer(
-                for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+                for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
             executor = TaskExecutor(appState: appState, modelContainer: container)
             executor.conditionsOverride = RunConditions.Snapshot(
                 isOnExternalPower: true, isLowPowerMode: false, isNetworkExpensive: false, isNetworkConstrained: false)

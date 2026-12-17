@@ -480,7 +480,7 @@ struct PhotoArchiveLibraryTests {
     private static func store() throws -> OptimizedAssetStore {
         let schema = Schema([OptimizedAssetRecord.self, TaskRunRecord.self])
         let container = try ModelContainer(
-            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
         return OptimizedAssetStore(modelContainer: container)
     }
 
@@ -599,7 +599,7 @@ struct PhotoArchiveLibraryTests {
         let appState = AppState()
         let schema = Schema([OptimizedAssetRecord.self, TaskRunRecord.self])
         let container = try ModelContainer(
-            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
         let executor = TaskExecutor(appState: appState, modelContainer: container)
 
         await executor.runToCompletion(

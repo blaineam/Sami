@@ -26,7 +26,7 @@ import Testing
 private func inMemoryStore() throws -> (OptimizedAssetStore, ModelContainer) {
     let schema = Schema([OptimizedAssetRecord.self, TaskRunRecord.self])
     let container = try ModelContainer(
-        for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
     return (OptimizedAssetStore(modelContainer: container), container)
 }
 

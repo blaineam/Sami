@@ -33,8 +33,10 @@ struct SamiApp: App {
             OptimizedAssetRecord.self,
             TaskRunRecord.self,
         ])
-        // A UI-test launch keeps its run history in memory.
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: SamiUITestMode.isActive)
+        // A UI-test launch keeps its run history in memory. The run history is local only: the app now carries an iCloud
+        // container (the Miller Suite entitlement), and without an explicit choice SwiftData would try to mirror this store
+        // into it, which fails at launch ("CloudKit integration requires that all attributes be optional").
+        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: SamiUITestMode.isActive, cloudKitDatabase: .none)
 
         do {
             return try ModelContainer(for: schema, configurations: [modelConfiguration])

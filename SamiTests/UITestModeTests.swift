@@ -182,7 +182,7 @@ struct UITestModeTests {
     func seedRecords() throws {
         let schema = Schema([OptimizedAssetRecord.self, TaskRunRecord.self])
         let container = try ModelContainer(
-            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
         let defaults = try #require(UserDefaults(suiteName: "UITestModeTests.\(UUID().uuidString)"))
         let stats = CloudStatsService(cloud: InMemoryCloudKeyValueStore(), defaults: defaults, syncEnabled: { false })
         let folder = TaskDefinition(name: SamiUITestMode.Names.folderTask, sourceType: .localFolder(bookmark: nil))
