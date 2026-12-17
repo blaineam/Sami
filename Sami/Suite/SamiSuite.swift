@@ -27,16 +27,16 @@ import MillerSuite
 
 // MARK: - Configuration
 
-/// PLACEHOLDER. The real value is the first build number that is NOT paid up-front, i.e. the first freemium
+/// The value is the first build number that is NOT paid up-front, i.e. the first freemium
 /// build. Everyone whose original purchase is a lower build keeps every feature forever. MUST be set to the
 /// real number at release (the shipping build today is 85); a wrong value either gives the paid features
 /// away or locks out people who paid.
-let SamiFreemiumFirstBuild = 9999
+let SamiFreemiumFirstBuild = 86
 
 /// Mac buyers are NOT grandfathered while this is nil (the package fails closed): macOS reports the marketing
 /// version of the original purchase, not a build. Set it to the first freemium marketing version before the
 /// freemium build ships if Mac buyers are to keep their features.
-let SamiFreemiumFirstMacVersion: String? = nil
+let SamiFreemiumFirstMacVersion: String? = "2.4.0"
 
 nonisolated enum SamiSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
