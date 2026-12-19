@@ -261,11 +261,9 @@ final class SamiSuite: ObservableObject {
             catalog = SuiteCatalog()   // private registry absent: the Suite covers nothing, own unlock still works
         }
 
-        #if DEBUG
-        let environments: Set<SuiteEnvironment> = [.production, .sandbox, .xcode]
-        #else
-        let environments: Set<SuiteEnvironment> = [.production]
-        #endif
+        // One rule for every app (MillerSuite): sandbox purchases count only in a build installed with a sandbox receipt
+        // (TestFlight, App Review), so a Suite bought in another app's TestFlight build unlocks this one too.
+        let environments = SuiteEnvironment.forThisBuild
         let verifier = SuiteVerifier(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([SamiSuiteConfig.bundleID]),
                                      acceptedEnvironments: environments)
 

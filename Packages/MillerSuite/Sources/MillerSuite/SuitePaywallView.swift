@@ -52,6 +52,17 @@ public final class SuitePaywallModel {
         self.ownSubscriptionIDs = ownSubscriptionIDs; self.ownName = ownName
     }
 
+    /// How a Miller Suite product id is listed: its tier and plan kind. Pure, so the lifetime classification is unit-tested
+    /// (a lifetime product has no subscription period and must never be read as monthly).
+    nonisolated static func suiteShape(of productID: String) -> (tier: SuiteTier, kind: Kind)? {
+        guard let id = SuiteProductID.parse(productID) else { return nil }
+        switch id.period {
+        case .monthly: return (id.tier, .monthly)
+        case .yearly: return (id.tier, .yearly)
+        case .lifetime: return (id.tier, .lifetime)
+        }
+    }
+
     /// Tiers shown, best first; the yearly plan of the first tier is selected by default.
     public func load() async {
         busy = true; defer { busy = false }
@@ -65,6 +76,10 @@ public final class SuitePaywallModel {
                 if p.id == lifetimeProductID { built.append(Plan(id: p.id, tier: nil, kind: .lifetime, displayPrice: p.displayPrice, price: p.price, trialDays: nil, product: p)); continue }
                 let own = ownSubscriptionIDs.contains(p.id)
                 guard own || SuiteProductID.parse(p.id) != nil else { continue }
+                // Ultimate Lifetime is a one-time Suite product (no subscription period): its own plan kind, never read as monthly.
+                if !own, let shape = Self.suiteShape(of: p.id), shape.kind == .lifetime {
+                    built.append(Plan(id: p.id, tier: shape.tier, kind: .lifetime, displayPrice: p.displayPrice, price: p.price, trialDays: nil, product: p)); continue
+                }
                 let days = await Self.freeTrialDays(of: p)
                 let yearly = own ? p.subscription?.subscriptionPeriod.unit == .year : SuiteProductID.parse(p.id)?.period == .yearly
                 built.append(Plan(id: p.id, tier: own ? nil : SuiteProductID.parse(p.id)?.tier, kind: yearly ? .yearly : .monthly, displayPrice: p.displayPrice, price: p.price, trialDays: days, product: p))
@@ -255,14 +270,14 @@ public struct SuitePaywallView: View {
 
     private func planTitle(_ p: SuitePaywallModel.Plan) -> String {
         switch p.kind {
-        case .lifetime: "Lifetime"
+        case .lifetime: p.tier == .ultimate ? "Ultimate Lifetime" : "Lifetime"
         case .monthly, .yearly:
             (p.tier.map { $0 == .suite ? "Suite" : $0 == .playerWon ? "Player Won" : "Ultimate" } ?? (model.ownName ?? "")) + (p.kind == .yearly ? " Yearly" : " Monthly")
         }
     }
     private func planSubtitle(_ p: SuitePaywallModel.Plan) -> String {
         switch p.kind {
-        case .lifetime: "One time, yours for good"
+        case .lifetime: p.tier == .ultimate ? "One payment. Every app and game, for good." : "One time, yours for good"
         case .yearly: p.trialDays.map { "\($0)-day free trial, then yearly" } ?? "Billed yearly"
         case .monthly: "Billed monthly"
         }
@@ -282,6 +297,13 @@ public struct SuitePaywallView: View {
             }
             Button("Restore purchases") { Task { await model.restore() } }.buttonStyle(.plain).font(body14)
                 .foregroundStyle(Color(suiteHex: theme.textSecondary)).disabled(model.busy)
+            #if os(iOS) || os(macOS) || os(visionOS)
+            if SuiteOfferCode.isSupported {
+                Button { Task { await SuiteOfferCode.present() } } label: { Label("Redeem offer code", systemImage: "gift") }
+                    .buttonStyle(.plain).font(body14).foregroundStyle(Color(suiteHex: theme.textSecondary))
+                    .accessibilityIdentifier("SuiteRedeemOfferCode")
+            }
+            #endif
         }
     }
 
@@ -302,7 +324,8 @@ public struct SuitePaywallView: View {
         VStack(spacing: 10) {
             Text(content.supportNote).font(.footnote).foregroundStyle(Color(suiteHex: theme.textSecondary))
                 .accessibilityIdentifier(SuiteCopy.accessibilityID)
-            Text(SuiteCopy.subscriptionOnly).font(.caption).foregroundStyle(Color(suiteHex: theme.textSecondary))
+            Text(model.selectedPlan?.kind == .lifetime && model.selectedPlan?.tier != nil ? SuiteCopy.lifetimeNote : SuiteCopy.subscriptionOnly)
+                .font(.caption).foregroundStyle(Color(suiteHex: theme.textSecondary))
         }
     }
 
