@@ -13,7 +13,9 @@ import MillerSuite
 
 @MainActor
 enum PlansOffer {
-    static let center: SuiteOfferCenter = {
+    static let center = makeCenter()
+
+    private static func makeCenter() -> SuiteOfferCenter {
         let center = SuiteOfferCenter(
             policy: SuiteOfferPolicy(appID: SamiSuiteConfig.bundleID, rules: .utility),
             productIDs: [SamiSuiteConfig.lifetimeProductID] + SamiSuiteConfig.ownSubscriptionIDs,
@@ -25,7 +27,7 @@ enum PlansOffer {
             })
         center.isEnabled = !SamiDeterministic.isActive
         return center
-    }()
+    }
 
     /// A run the person started themselves is over. It counts when it saved space.
     static func runFinished(_ results: [OptimizationResult]) {
