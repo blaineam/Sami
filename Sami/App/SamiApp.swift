@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import MillerSuite
 
 #if os(iOS)
 import BackgroundTasks
@@ -61,6 +62,7 @@ struct SamiApp: App {
                     SamiPaywallSheet()
                 } else {
                     MainTabView()
+                        .suiteOffer(PlansOffer.center) { SamiPaywallSheet() }
                 }
             }
                 .environment(appState)

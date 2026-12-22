@@ -120,6 +120,7 @@ struct SamiPaywallSheet: View {
 
     var body: some View {
         SuitePaywallView(model: model, content: SamiPaywall.content, theme: SamiPaywall.theme)
+            .onAppear { PlansOffer.center.plansOpened() }
             .task {
                 model.onPurchased = {
                     await SamiSuite.shared.refresh()

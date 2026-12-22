@@ -257,7 +257,11 @@ struct TaskListView: View {
                 appState.showDeletionQueueRequest = false
                 showingDeletionQueue = true
             }
+            .onChange(of: showingCompletion) { _, showing in
+                if !showing, !appState.isOptimizing { PlansOffer.center.calmMoment() }
+            }
             .onChange(of: appState.isOptimizing) { _, isOptimizing in
+                if isOptimizing { PlansOffer.center.startedSomething() }
                 if !isOptimizing {
                     // A run just finished — flush any triggers that arrived while busy.
                     checkForWatchedFolderTriggers()

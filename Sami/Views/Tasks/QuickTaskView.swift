@@ -1122,7 +1122,8 @@ struct QuickTaskView: View {
 
                 // Request review if appropriate (after successful optimizations)
                 if !completedFiles.isEmpty {
-                    AppStoreRatingManager.shared.requestReviewIfAppropriate()
+                    PlansOffer.center.finishedSomething()
+                    PlansOffer.askForReviewIfAppropriate()
                 }
             } else {
                 appState.showingQuickTask = false

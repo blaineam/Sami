@@ -163,6 +163,9 @@ struct MainTabView: View {
             }
             handoff.receive(url)
         }
+        .onChange(of: appState.showingQuickTask) { _, showing in
+            if showing { PlansOffer.center.startedSomething() } else if !appState.isOptimizing { PlansOffer.center.calmMoment() }
+        }
         #if os(iOS)
         // However Sami comes forward — the share sheet may not have been able
         // to open it — what was shared is waiting.

@@ -394,8 +394,11 @@ final class TaskExecutor {
         }
 
         appState.finishOptimization()
-        if origin == .user { appState.completionToPresent = task.id }
-        AppStoreRatingManager.shared.requestReviewIfAppropriate()
+        if origin == .user {
+            appState.completionToPresent = task.id
+            PlansOffer.runFinished(appState.taskCompletedResults[task.id] ?? [])
+        }
+        PlansOffer.askForReviewIfAppropriate()
         await persistRunRecord(task: task, store: store)
         AutomationScheduler.noteChecked(task.id)
 
@@ -828,10 +831,13 @@ final class TaskExecutor {
 
         await MainActor.run {
             appState.finishOptimization()
-            if origin == .user { appState.completionToPresent = task.id }
+            if origin == .user {
+                appState.completionToPresent = task.id
+                PlansOffer.runFinished(appState.taskCompletedResults[task.id] ?? [])
+            }
 
             // Request review if appropriate
-            AppStoreRatingManager.shared.requestReviewIfAppropriate()
+            PlansOffer.askForReviewIfAppropriate()
         }
 
         // Persist run record
