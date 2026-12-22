@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- People who bought Sami before it became free could still meet the paywall. A purchase made on iPhone now counts on the Mac and the reverse, and TestFlight no longer forgets that you had Sami before.
+
 ### Added
 - Free tier: Sami now optimizes up to 10 different photos or videos a month for free (the Settings, Miller Suite section shows "N of 10 free items left this month", and nothing is shown to anyone who is unlocked or grandfathered). An item counts once, when its optimize job actually starts; optimizing it again the same month is free. A batch that is bigger than what is left runs as far as it fits, then reports how many were skipped for the limit and shows the options. Shortcuts' Optimize Media follows the same rule with a clear message. Watched folders, schedules and background runs, and the Frames, Extract and audio Convert tools join the unlock. Sami's own monthly and yearly plans unlock everything like the one-time purchase. Unit tests added.
 

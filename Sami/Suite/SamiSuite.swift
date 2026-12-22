@@ -38,6 +38,11 @@ let SamiFreemiumFirstBuild = 86
 /// freemium build ships if Mac buyers are to keep their features.
 let SamiFreemiumFirstMacVersion: String? = "2.4.0"
 
+/// When Sami stopped costing money to download: the start of the free price in App Store Connect. Anyone whose
+/// original purchase is earlier paid and keeps everything. TestFlight cannot see that purchase, so there the age
+/// of the app's own data stands in for it (see `SuiteGrandfather.testerHadAppBefore`).
+let SamiFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC
+
 nonisolated enum SamiSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
     static let bundleID = "com.blainemiller.Sami"
@@ -196,10 +201,15 @@ nonisolated struct SamiOwnEntitlement: SuiteAppEntitlement {
     var appID: String { SamiSuiteConfig.bundleID }
     var ownProductIDs: [String] { [SamiSuiteConfig.lifetimeProductID] + SamiSuiteConfig.ownSubscriptionIDs }
 
+    /// Whether this person bought Sami before it went freemium. `.unknown` when the record cannot be read.
+    static func earlierPurchase() async -> SuiteGrandfather.Answer {
+        await SuiteGrandfather.answer(cutoff: .init(firstFreeBuild: SamiFreemiumFirstBuild,
+                                                    firstFreeMacVersion: SamiFreemiumFirstMacVersion,
+                                                    freeSince: SamiFreeSince))
+    }
+
     func hasOwnEntitlement() async -> Bool {
-        let grandfathered = await SuiteGrandfather.check(
-            cutoff: .init(firstFreeBuild: SamiFreemiumFirstBuild, firstFreeMacVersion: SamiFreemiumFirstMacVersion))
-        if grandfathered { return true }
+        if await Self.earlierPurchase() == .yes { return true }
         for await result in Transaction.currentEntitlements {
             guard case .verified(let tx) = result,
                   tx.productID == SamiSuiteConfig.lifetimeProductID || SamiSuiteConfig.ownSubscriptionIDs.contains(tx.productID),
@@ -317,9 +327,9 @@ final class SamiSuite: ObservableObject {
         #endif
         _ = await access.refresh()
         var pro = await access.isUnlocked(for: SamiOwnEntitlement())
-        if !pro && isPro, (try? await AppTransaction.shared) == nil {
-            // Could not read the purchase record (offline, App Store unreachable): keep what we knew rather
-            // than locking out someone who paid.
+        if !pro && isPro, await SamiOwnEntitlement.earlierPurchase() == .unknown {
+            // Could not read or verify the purchase record (offline, App Store unreachable): keep what we knew
+            // rather than locking out someone who paid.
             pro = true
         }
         setPro(pro)
