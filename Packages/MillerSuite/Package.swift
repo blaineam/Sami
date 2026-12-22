@@ -1,5 +1,5 @@
 // swift-tools-version: 6.0
-// In-repo copy of MillerSuite from github.com/blaineam/ark at 40a8a6c (sources only; its tests run in ark).
+// In-repo copy of MillerSuite from github.com/blaineam/ark at fcbbfdd (sources only; its tests run in ark).
 // Refresh with scripts/sync-miller-suite.sh; do not edit here.
 import PackageDescription
 

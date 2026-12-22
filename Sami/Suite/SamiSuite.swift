@@ -41,7 +41,11 @@ let SamiFreemiumFirstMacVersion: String? = "2.4.0"
 /// When Sami stopped costing money to download: the start of the free price in App Store Connect. Anyone whose
 /// original purchase is earlier paid and keeps everything. TestFlight cannot see that purchase, so there the age
 /// of the app's own data stands in for it (see `SuiteGrandfather.testerHadAppBefore`).
-let SamiFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC
+let SamiFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC, provisional
+
+/// Sami still costs money to download, so every App Store buyer paid and keeps everything. Set to false only in
+/// the release that ships with the free price, together with the real `SamiFreeSince`.
+let SamiStillPaid = true
 
 nonisolated enum SamiSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
@@ -205,7 +209,7 @@ nonisolated struct SamiOwnEntitlement: SuiteAppEntitlement {
     static func earlierPurchase() async -> SuiteGrandfather.Answer {
         await SuiteGrandfather.answer(cutoff: .init(firstFreeBuild: SamiFreemiumFirstBuild,
                                                     firstFreeMacVersion: SamiFreemiumFirstMacVersion,
-                                                    freeSince: SamiFreeSince))
+                                                    freeSince: SamiFreeSince, stillPaid: SamiStillPaid))
     }
 
     func hasOwnEntitlement() async -> Bool {

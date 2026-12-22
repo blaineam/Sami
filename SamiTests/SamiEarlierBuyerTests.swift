@@ -35,6 +35,14 @@ final class SamiEarlierBuyerTests: XCTestCase {
         XCTAssertTrue(paid("86", bought: SamiFreeSince.addingTimeInterval(-1)))
     }
 
+    func testNobodyWhoPaysMeetsThePaywallWhileTheDownloadHasAPrice() {
+        let now = SuiteGrandfather.Cutoff(firstFreeBuild: SamiFreemiumFirstBuild, firstFreeMacVersion: SamiFreemiumFirstMacVersion,
+                                          freeSince: SamiFreeSince, stillPaid: true)
+        for v in ["9999", "99.0.0"] {
+            XCTAssertTrue(SuiteGrandfather.isGrandfathered(originalAppVersion: v, originalPurchaseDate: SamiFreeSince.addingTimeInterval(864_000), environment: .production, cutoff: now), v)
+        }
+    }
+
     func testTestFlightUsesTheAgeOfTheAppsData() {
         XCTAssertFalse(paid("1.0", bought: Date(timeIntervalSince1970: 0), .sandbox))
         XCTAssertTrue(SuiteGrandfather.testerHadAppBefore(appDataCreated: SamiFreeSince.addingTimeInterval(-86_400), environment: .sandbox, cutoff: cutoff))
