@@ -7,6 +7,7 @@ import LatheAudio
 // member-import visibility needs the module that defines them.
 import Photos
 import SwiftUI
+import MillerSuite
 import SwiftData
 import UniformTypeIdentifiers
 
