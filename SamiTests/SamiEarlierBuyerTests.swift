@@ -20,19 +20,19 @@ final class SamiEarlierBuyerTests: XCTestCase {
 
     func testEveryPaidReleaseKeepsEverything() {
         // Phone purchases report the build, Mac purchases the version; either can be read on either device.
-        for v in ["3", "10", "66", "85", "1.0.0", "1.4.3", "2.3.4"] {
+        for v in ["3", "10", "66", "85", "1.0.0", "1.4.3", "2.3.4", "86", "2.4.0"] {
             XCTAssertTrue(paid(v), v)
         }
     }
 
     func testFreeDownloadsAreNotEarlierBuyers() {
-        for v in ["86", "87", "2.4.0", "2.10.0", "3.0.0"] {
+        for v in ["87", "90", "2.4.1", "2.10.0", "3.0.0"] {
             XCTAssertFalse(paid(v, bought: SamiFreeSince.addingTimeInterval(86_400)), v)
         }
     }
 
     func testAPurchaseBeforeTheFreePriceCountsWhateverTheVersion() {
-        XCTAssertTrue(paid("86", bought: SamiFreeSince.addingTimeInterval(-1)))
+        XCTAssertTrue(paid("87", bought: SamiFreeSince.addingTimeInterval(-1)))
     }
 
     func testNobodyWhoPaysMeetsThePaywallWhileTheDownloadHasAPrice() {

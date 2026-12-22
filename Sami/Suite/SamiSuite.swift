@@ -27,25 +27,22 @@ import MillerSuite
 
 // MARK: - Configuration
 
-/// The value is the first build number that is NOT paid up-front, i.e. the first freemium
-/// build. Everyone whose original purchase is a lower build keeps every feature forever. MUST be set to the
-/// real number at release (the shipping build today is 85); a wrong value either gives the paid features
-/// away or locks out people who paid.
-let SamiFreemiumFirstBuild = 86
+/// The first release that is free to download. Everyone whose original purchase is an earlier build or version paid
+/// for Sami and keeps every feature forever, including people who paid for 2.4.0: its download still had a price.
+/// Both numbers MUST name the release that goes out together with the free price. Order on release day: price to
+/// free first, then release this version, so nobody can pay for a version that counts as free.
+let SamiFreemiumFirstBuild = 87
 
-/// Mac buyers are NOT grandfathered while this is nil (the package fails closed): macOS reports the marketing
-/// version of the original purchase, not a build. Set it to the first freemium marketing version before the
-/// freemium build ships if Mac buyers are to keep their features.
-let SamiFreemiumFirstMacVersion: String? = "2.4.0"
+/// The same release as a marketing version, which is what a purchase made on a Mac records.
+let SamiFreemiumFirstMacVersion: String? = "2.4.1"
 
-/// When Sami stopped costing money to download: the start of the free price in App Store Connect. Anyone whose
-/// original purchase is earlier paid and keeps everything. TestFlight cannot see that purchase, so there the age
-/// of the app's own data stands in for it (see `SuiteGrandfather.testerHadAppBefore`).
-let SamiFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC, provisional
+/// Purchases before this moment also count, whatever version they record. TestFlight cannot see a purchase, so
+/// there the age of the app's own data is compared with it (see `SuiteGrandfather.testerHadAppBefore`).
+let SamiFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC, before the first paywall reached the App Store
 
-/// Sami still costs money to download, so every App Store buyer paid and keeps everything. Set to false only in
-/// the release that ships with the free price, together with the real `SamiFreeSince`.
-let SamiStillPaid = true
+/// Set to true if this version has to go out while the download still has a price: then every App Store buyer
+/// is unlocked, whatever their version.
+let SamiStillPaid = false
 
 nonisolated enum SamiSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
