@@ -102,7 +102,10 @@ Groups); non-English systems (the guard fails closed on them); videos and mixed 
 
 Open the DMG, drag **Sami Delete Helper** to Applications, open it once. It registers its
 background agent (approve it under System Settings → General → Login Items & Extensions) and
-asks for Accessibility access (System Settings → Privacy & Security → Accessibility). Then
+asks for Accessibility access (System Settings → Privacy & Security → Accessibility). On macOS
+27.3 and later that is **System & App Protection Override**: pick **Choose Apps** and add only
+`/System/Library/CoreServices/UserNotificationCenter.app`, the one app the helper reads and
+presses. It does not need control of the entire Mac. (Not yet tried on a 27.3 Mac.) Then
 turn on **Photos Deletion → Confirm deletions automatically** in Sami's Settings.
 
 ## Releasing

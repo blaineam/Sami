@@ -6,6 +6,7 @@
 - Free tier: Sami now optimizes up to 10 different photos or videos a month for free (the Settings, Miller Suite section shows "N of 10 free items left this month", and nothing is shown to anyone who is unlocked or grandfathered). An item counts once, when its optimize job actually starts; optimizing it again the same month is free. A batch that is bigger than what is left runs as far as it fits, then reports how many were skipped for the limit and shows the options. Shortcuts' Optimize Media follows the same rule with a clear message. Watched folders, schedules and background runs, and the Frames, Extract and audio Convert tools join the unlock. Sami's own monthly and yearly plans unlock everything like the one-time purchase. Unit tests added.
 
 ### Changed
+- Sami Delete Helper: on macOS 27.3 and later its setup asks for control of one app, the system's own delete prompt, instead of the entire Mac, and says how to grant just that.
 - Accent colours: the Edit Tags and Live Photos tool tints, the paused badge, the AV1 caption and the tag editor banner no longer use yellow or orange.
 
 ## v2.3.4

@@ -89,6 +89,14 @@ private final class HelperDelegate: NSObject, NSApplicationDelegate, NSXPCListen
     }
 }
 
+/// The macOS 27.3+ option that asks for control of one app instead of the entire Mac; nil on
+/// earlier systems. Looked up at run time so the helper still builds with older SDKs.
+private func targetAppOption() -> String? {
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kAXTrustedCheckOptionTargetBundleIdentifier")
+    else { return nil }
+    return symbol.assumingMemoryBound(to: CFString.self).pointee as String
+}
+
 /// Opened by a person (not started by launchd): register the background agent, ask for
 /// Accessibility, explain what this does, and quit. The agent does the real work.
 private func runSetup() {
@@ -102,10 +110,24 @@ private func runSetup() {
     } catch {
         notes.append("Couldn't register the background helper: \(error.localizedDescription)")
     }
-    let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-    notes.append(trusted
-        ? "Accessibility access is granted."
-        : "Turn on Accessibility access for “Sami Delete Helper” in System Settings → Privacy & Security.")
+    var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+    let oneAppOption = targetAppOption()
+    if let oneAppOption, let owner = Bundle(path: SheetGuard.ownerPath)?.bundleIdentifier {
+        // The helper only ever reads and presses UserNotificationCenter's sheet.
+        options[oneAppOption] = owner
+    }
+    let trusted = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    if trusted {
+        notes.append(oneAppOption == nil ? "Accessibility access is granted." : "Access to the system’s delete prompt is granted.")
+    } else if oneAppOption != nil {
+        notes.append("""
+            In System Settings → Privacy & Security → System & App Protection Override, add “Sami Delete Helper”, \
+            pick Choose Apps, and add only UserNotificationCenter (press ⇧⌘G in the file picker and enter \
+            \(SheetGuard.ownerPath)). It doesn’t need control of your entire Mac.
+            """)
+    } else {
+        notes.append("Turn on Accessibility access for “Sami Delete Helper” in System Settings → Privacy & Security.")
+    }
 
     NSApplication.shared.setActivationPolicy(.regular)
     NSApplication.shared.activate(ignoringOtherApps: true)
