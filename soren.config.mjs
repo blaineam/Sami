@@ -293,7 +293,9 @@ export default {
                   '-skip-testing:SamiTests/PhotoArchiveLibraryTests',
                   '-skip-testing:SamiUITests/SamiUITests/testLaunchPerformance',
                   '-skip-testing:SamiUITests/SamiUITestsLaunchTests',
-                  '-parallel-testing-enabled', 'NO'],
+                  '-parallel-testing-enabled', 'NO',
+                  // Xcode's debug stub + .debug.dylib split hides the app's lines from coverage (0 lines measured).
+                  'ENABLE_DEBUG_DYLIB=NO'],
       signing: { team: '8ZVSPZYSVF' },
       // Measured 70.6% on 2026-10-14 (first per-file measurement).
       coverageFloor: 68,
