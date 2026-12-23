@@ -100,10 +100,14 @@ final class SettingsTests: SamiUITestCase {
         // the visible part of the list.
         scrollIntoView(button("Save Key"))
         tapWhenReady(button("Save Key"))
+        // Saving swaps the field for a one-line note and shortens the list, which can leave it scrolled
+        // past the Tagging section; the note sits under its header.
+        scrollIntoView(header)
         wait(text("A key is saved in the keychain, on this device only."))
         XCTAssertFalse(field.exists, "a saved key is never shown again")
 
         tap(button("Remove Key"))
+        scrollIntoView(header)
         wait(app.secureTextFields["TMDb API key"].firstMatch)
         header.tap()
         waitForLabel(header) { $0.contains("No key") }
@@ -170,8 +174,23 @@ final class SettingsTests: SamiUITestCase {
     private func scrollIntoView(_ element: XCUIElement) {
         wait(element)
         var attempts = 0
-        while !element.isHittable && attempts < 8 {
+        // On iOS 27 the navigation bar floats over the list: a control under it still reports itself
+        // hittable, but a tap lands on the bar. Keep the target below it.
+        func underTheBar() -> Bool {
             #if os(iOS)
+            return element.frame.minY < app.frame.height * 0.25
+            #else
+            return false
+            #endif
+        }
+        while (!element.isHittable || underTheBar()) && attempts < 8 {
+            #if os(iOS)
+            if element.isHittable && underTheBar() {
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+                attempts += 1
+                continue
+            }
             app.swipeUp()
             #else
             app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -200)
