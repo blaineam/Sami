@@ -13,3 +13,10 @@ Sami is a media optimizer for iPhone, iPad, and Mac. It hunts down oversized med
 - **Archive** (`PhotoArchive`) — every stored original (photo, RAW alternate, Live Photo video, edited render + adjustments) exported through `PHAssetResourceManager`, copied with `VerifiedCopy` (fsync, `F_NOCACHE` read-back, SHA-256), into `YYYY/MM/DD/` with a `.sami.json` manifest (dates, location, favourite, albums, iCloud identifiers, checksums, replacement identifier) and a `.sami.jpg` preview. `BackupBrowserView` / `ArchiveRestorer` browse a destination and put originals back, re-checking checksums.
 - **Tag editor** (`TagBatch`, `TagItem`, `LatheMetadata`) — titles, artwork, chapters, TV and film details for video, music, images and PDFs, with TMDb lookup. Tags on MP4/M4V/MOV/M4A are written in place by Lathe (only the `moov` atom is rewritten; a file Lathe won't patch safely, or a save that changes chapters, is rewritten and copied back instead) and only files whose tags changed are written. On the Mac a folder can be chosen and is scanned at any depth; Copy Tags / Paste Tags carry one file's tags to others.
 - **Upload confirmation and eviction** (`DestinationConfirmation`, `CompositeUploadStatusProvider`) — an original is queued for deletion only after the destination confirms the copy: iCloud's own upload flags, or Enter Space's upload ledger (checked under the final name and the hidden `.sami-partial` name); every provider that can observe the file is asked and a failure from any of them wins. Once confirmed, the local replica's copies are evicted. What each check saw is in the unified log under `UploadConfirmation` and `Eviction`.
+
+## License
+
+Sami is free software under the [GNU AGPL, version 3 or later](LICENSE). Copyright (C) Blaine Miller.
+The name, icon and artwork are not part of that license: see [TRADEMARKS.md](TRADEMARKS.md).
+Third-party parts keep their own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Outside contributions need the [contributor agreement](CLA.md).
