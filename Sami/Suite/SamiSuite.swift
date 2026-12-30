@@ -24,6 +24,7 @@ import StoreKit
 import Security
 import CryptoKit
 import MillerSuite
+import os
 
 // MARK: - Configuration
 
@@ -51,10 +52,6 @@ nonisolated enum SamiSuiteConfig {
     static let lifetimeProductID = "com.blainemiller.Sami.lifetime"
     /// Sami's own standalone plans, in the same subscription group as the Suite plans.
     static let ownSubscriptionIDs = ["com.blainemiller.Sami.pro.monthly", "com.blainemiller.Sami.pro.yearly"]
-    /// Shared keychain group (without the team prefix, which is read at runtime).
-    static let keychainGroup = "com.blainemiller.suite.entitlement"
-    static let keychainService = "suite"
-    static let cloudContainer = "iCloud.com.blainemiller.suite"
     static let manageSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
     static let privacyURL = URL(string: "https://wemiller.com/privacy/")!
 }
@@ -272,20 +269,16 @@ final class SamiSuite: ObservableObject {
             catalog = SuiteCatalog()   // private registry absent: the Suite covers nothing, own unlock still works
         }
 
-        // One rule for every app (MillerSuite): sandbox purchases count only in a build installed with a sandbox receipt
-        // (TestFlight, App Review), so a Suite bought in another app's TestFlight build unlocks this one too.
-        let environments = SuiteEnvironment.forThisBuild
-        let verifier = SuiteVerifier(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([SamiSuiteConfig.bundleID]),
-                                     acceptedEnvironments: environments)
+        // MillerSuite picks the environments and the shared stores, the same way in every app: TestFlight and App
+        // Review purchases count there, an App Store install takes real ones only.
+        let verifier = SuiteVerifier.forThisBuild(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([SamiSuiteConfig.bundleID]))
 
-        let keychain = KeychainEntitlementStore(accessGroup: Self.keychainAccessGroup(), service: SamiSuiteConfig.keychainService)
-        #if DIRECT_DISTRIBUTION
-        let stores: [SuiteEntitlementStore] = [keychain]
-        #else
-        // CKContainer traps when the container is not provisioned for the running build: never in tests or screenshots.
-        let stores: [SuiteEntitlementStore] = Self.skipsLaunchServices
-            ? [keychain]
-            : [keychain, CloudKitEntitlementStore(containerID: SamiSuiteConfig.cloudContainer)]
+        // Tests and screenshot runs stay off iCloud.
+        let stores = SuiteSharing.stores(cloud: !Self.skipsLaunchServices)
+        #if DEBUG
+        for problem in SuiteSharing.configurationProblems() {
+            Logger(subsystem: SamiSuiteConfig.bundleID, category: "suite").warning("\(problem, privacy: .public)")
+        }
         #endif
 
         access = SuiteAccess(verifier: verifier, stores: stores,
@@ -296,6 +289,17 @@ final class SamiSuite: ObservableObject {
     /// UI tests, screenshot captures and unit-test hosts never touch CloudKit.
     private static var skipsLaunchServices: Bool {
         SamiDeterministic.isActive || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    // MARK: Paywall
+
+    /// What the paywall must not sell: the app's own unlock to anyone who already has it, and the bundles to members.
+    func paywallOwnership() async -> PaywallOwnership {
+        await refresh()
+        let membership = await access.current
+        let covered = await access.covers(bundleID: SamiSuiteConfig.bundleID)
+        return await PaywallOwnership.read(earlierBuyer: await SamiOwnEntitlement.earlierPurchase() == .yes,
+                                           membership: membership, covered: covered)
     }
 
     // MARK: Refresh
@@ -421,30 +425,4 @@ final class SamiSuite: ObservableObject {
         guard await shared.isEntitled() else { throw SamiSuiteLockedError(feature: feature) }
     }
 
-    // MARK: Keychain group
-
-    /// The shared keychain group needs the team prefix. It is read from the app's own default group by writing one
-    /// probe item, so no build setting has to be threaded through. Sami's own group is listed first in its
-    /// entitlements, which keeps it the default group (and every existing item reachable).
-    private static func keychainAccessGroup() -> String? {
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "SamiSuitePrefixProbe",
-            kSecAttrAccount as String: "probe",
-        ]
-        var query = base
-        query[kSecReturnAttributes as String] = true
-        var out: CFTypeRef?
-        var status = SecItemCopyMatching(query as CFDictionary, &out)
-        if status == errSecItemNotFound {
-            var add = base
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            add[kSecReturnAttributes as String] = true
-            status = SecItemAdd(add as CFDictionary, &out)
-        }
-        guard status == errSecSuccess, let attrs = out as? [String: Any],
-              let group = attrs[kSecAttrAccessGroup as String] as? String,
-              let team = group.split(separator: ".").first, !team.isEmpty else { return nil }
-        return "\(team).\(SamiSuiteConfig.keychainGroup)"
-    }
 }

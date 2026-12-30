@@ -2,7 +2,7 @@
 //  SamiPaywall.swift
 //  Sami
 //
-//  Sami's face of the Miller Suite: the themed paywall, the lock chip and lock
+//  Sami's face of the Miller Suite: the graphic paywall, the lock chip and lock
 //  panel shown at gated entry points, the Settings section, and the view
 //  modifiers that gate a surface. Prices never appear here; StoreKit supplies
 //  them.
@@ -11,26 +11,9 @@
 import SwiftUI
 import MillerSuite
 
-// MARK: - Theme and content
+// MARK: - Content for the Settings section
 
 enum SamiPaywall {
-    /// Derived from Sami's look: the deep-ocean navy the app is drawn on, the green AccentColor (#009051, hue 153
-    /// degrees) and glass. Every colour sits outside hue 32-68 (no yellow, gold or amber).
-    static let theme = SuiteTheme(
-        background: ["#05121C", "#0B2B3A"],
-        surface: "#0F2F40",
-        surfaceStroke: "#1D4D61",
-        accent: ["#19C28A", "#1E9BD7"],
-        textPrimary: "#F0FAFF",
-        textSecondary: "#A9C9D6",
-        onAccent: "#031219",
-        cornerRadius: 20,
-        surfaceStyle: .glass,
-        motion: .full,
-        haptics: true,
-        titleDesign: .rounded,
-        bodyDesign: .standard)
-
     @MainActor
     static var content: SuitePaywallContent {
         SuitePaywallContent(
@@ -103,34 +86,31 @@ struct SamiPaywallHero: View {
 
 // MARK: - Paywall sheet
 
-/// The themed paywall as a sheet. Purchases refresh the entitlement and close it.
+/// The graphic paywall as a sheet. Buying stays in `SuitePaywallModel`; a purchase refreshes the entitlement and closes it.
 @MainActor
 struct SamiPaywallSheet: View {
-    @State private var model = SuitePaywallModel(bundleID: SamiSuiteConfig.bundleID, family: .utility,
-                                                 lifetimeProductID: SamiSuiteConfig.lifetimeProductID,
-                                                 ownSubscriptionIDs: SamiSuiteConfig.ownSubscriptionIDs, ownName: "Sami")
-    @Environment(\.dismiss) private var dismiss
+    @State private var store: PaywallStore
 
     init() {
         #if CAPTURE_STOREKIT
         // Capture rig only (never set in a shipping build): serves product prices from a local StoreKit test file.
         SuiteCaptureStoreKit.start(path: ProcessInfo.processInfo.environment["SUITE_STOREKIT"] ?? "")
         #endif
+        let model = SuitePaywallModel(bundleID: SamiSuiteConfig.bundleID, family: .utility,
+                                      lifetimeProductID: SamiSuiteConfig.lifetimeProductID,
+                                      ownSubscriptionIDs: SamiSuiteConfig.ownSubscriptionIDs, ownName: "Sami")
+        model.onPurchased = { await SamiSuite.shared.refresh() }
+        _store = State(initialValue: PaywallStore(model: model, lifetimeID: SamiSuiteConfig.lifetimeProductID) {
+            await SamiSuite.shared.paywallOwnership()
+        })
     }
 
     var body: some View {
-        SuitePaywallView(model: model, content: SamiPaywall.content, theme: SamiPaywall.theme)
+        SuiteShowcaseView(store: store,
+                          content: .sami(thanks: store.ownership.earlierBuyer
+                              ? String(localized: "You bought Sami before it went free, so it is all yours. Thank you.") : nil),
+                          style: .sami)
             .onAppear { PlansOffer.center.plansOpened() }
-            .task {
-                model.onPurchased = {
-                    await SamiSuite.shared.refresh()
-                    if SamiSuite.shared.isPro { dismiss() }
-                }
-            }
-            #if os(macOS)
-            // The paywall's regular-width two-column layout needs the wider window.
-            .frame(minWidth: 560, idealWidth: 700, minHeight: 640, idealHeight: 760)
-            #endif
     }
 }
 
