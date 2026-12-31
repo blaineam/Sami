@@ -16,4 +16,20 @@ final class SamiPaywallUITests: XCTestCase {
             XCTAssertTrue(element(id).isHittable, id)
         }
     }
+
+    @MainActor
+    func testMainScreenPlansButtonOpensThePaywall() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestMode", "-UITestScenario", "empty", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let button = app.buttons["SuitePlansButton"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 60), "the plans button is on the main screen")
+        #if os(macOS)
+        button.click()
+        #else
+        button.tap()
+        #endif
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "SuiteShowcaseHeadline").firstMatch.waitForExistence(timeout: 30))
+    }
 }

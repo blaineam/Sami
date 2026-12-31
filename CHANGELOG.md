@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### 2.4.2
+- A gem button at the top of the main screen opens the plans; once you own one it becomes a quiet outline. The plans screen no longer waits forever when the App Store is slow.
 - A new plans screen: each paid feature shown as a picture, with the price, renewal terms, Restore and the legal links always in view. It offers Sami monthly, yearly or once, then Miller Suite and Ultimate, and never sells something you already have.
 - The plans are now offered once after the first run that saved space (it used to take five runs on three days). Later offers are unchanged.
 - A purchase of Miller Suite or Ultimate in another Miller app is now picked up reliably, on every platform.

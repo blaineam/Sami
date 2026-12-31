@@ -35,4 +35,20 @@ final class SamiReviewShotUITests: XCTestCase {
             back.tap()
         }
     }
+
+    /// The plans button on the main screen, in light and dark, to see that its tile sits well there.
+    @MainActor
+    func testPlansButtonTiles() throws {
+        let out = try XCTUnwrap(ProcessInfo.processInfo.environment["REVIEW_SHOT_OUT"], "REVIEW_SHOT_OUT not set")
+        for (name, appearance) in [("light", XCUIDevice.Appearance.light), ("dark", .dark)] {
+            XCUIDevice.shared.appearance = appearance
+            let app = XCUIApplication()
+            app.launchArguments = ["-UITestMode", "-UITestScenario", "empty", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launch()
+            XCTAssertTrue(app.buttons["SuitePlansButton"].firstMatch.waitForExistence(timeout: 60))
+            sleep(3)
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: out + "/tile-" + name + ".png"))
+            app.terminate()
+        }
+    }
 }

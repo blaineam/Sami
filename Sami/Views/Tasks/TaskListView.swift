@@ -23,6 +23,8 @@ struct TaskListView: View {
     @State private var showingBackupBrowser = false
     @State private var showingCompletion = false
     @State private var showingSettings = false
+    @State private var showingPlans = false
+    @ObservedObject private var suite = SamiSuite.shared
     @State private var showingMetadata = false
     @State private var showingLivePhotos = false
     @State private var showingSWF = false
@@ -44,6 +46,14 @@ struct TaskListView: View {
     #if os(iOS)
     var onBackgroundTap: ((CGPoint) -> Void)? = nil
     #endif
+
+    private var plansPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarLeading
+        #else
+        .primaryAction
+        #endif
+    }
 
     var body: some View {
         NavigationStack {
@@ -69,6 +79,11 @@ struct TaskListView: View {
             .toolbarColorScheme(.dark, for: .windowToolbar)
             #endif
             .toolbar {
+                ToolbarItem(placement: plansPlacement) {
+                    SuitePlansButton(owned: suite.isPro || SamiScreenshotMode.isActive, colors: [.teal, .blue], still: appState.isOptimizing) {
+                        showingPlans = true
+                    }
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
                         Button {
@@ -145,6 +160,7 @@ struct TaskListView: View {
                     .frame(minWidth: 500, minHeight: 400)
                     #endif
             }
+            .sheet(isPresented: $showingPlans) { SamiPaywallSheet() }
             .sheet(isPresented: $showingSettings) {
                 SettingsView()
                     .environment(appState)
