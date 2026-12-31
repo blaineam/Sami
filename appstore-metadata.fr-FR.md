@@ -5,15 +5,52 @@
      source-hashes: name=7924b17d7f12 subtitle=d22bdc0212f1 description=ab439a00c408 keywords=28e900a1f55b promotional_text=e2ff637aa40e whats_new=e96da557d8ed whats_new_macos=e96da557d8ed -->
 
 ## name
-Sami Optimiseur média
+Sami : Compresseur photo vidéo
 
 ## subtitle
-Compressez photos, vidéos, PDF
+PDF plus légers, espace libéré
 
 ## description
-RÉCUPÉREZ VOTRE ESPACE DE STOCKAGE
+Plus assez de stockage ? Sami allège vos photos, vos vidéos et vos PDF, et vous montre la différence avant que vous gardiez quoi que ce soit.
 
-Votre appareil manque de place ? Sami optimise vos photos, vidéos et PDF grâce à une compression intelligente : vous gardez vos souvenirs et libérez des gigaoctets.
+Faites glisser le curseur entre l’original et la copie allégée. Si vous ne voyez aucun changement, gardez la petite et récupérez la place. Si vous en voyez un, changez le réglage ou gardez l’original.
+
+GRATUIT, CHAQUE MOIS
+- Optimisez 10 éléments par mois
+- Comparez chaque résultat côte à côte
+- Voyez l’espace que vous devriez gagner avant de commencer
+- Travaillez depuis Photos d’Apple ou n’importe quel dossier
+
+L’ILLIMITÉ ET LA BOÎTE À OUTILS COMPLÈTE
+Un abonnement mensuel ou annuel, ou un achat unique à vie, ajoute :
+- L’optimisation illimitée
+- Les dossiers surveillés et la planification, pour que les nouveaux fichiers soient traités à votre place
+- Les images WebP et la vidéo AV1
+- Les titres, pochettes, chapitres et sous-titres pour la vidéo et la musique
+- Les outils Live Photo : décomposez-les, créez-en de nouvelles ou transformez-les en animations
+- La réunion de plusieurs images en une animation ou un PDF
+- L’extraction d’images et de bandes-son depuis vos vidéos, et la conversion audio
+- La lecture et l’enregistrement d’films Flash
+- Un navigateur pour vos sauvegardes
+
+VOUS CHOISISSEZ CE QU’IL TOUCHE
+Indiquez à Sami un album, un dossier ou un type de fichier, puis filtrez par date et par taille. Il travaille sur ce que vous choisissez et laisse le reste tranquille.
+
+SANS PERTE VISIBLE
+Sami peut trouver, pour chaque photo et chaque vidéo, la plus petite taille qui garde le même aspect que l’original.
+
+RACCOURCIS ET SIRI
+Créez des tâches, suivez-les et lancez-les depuis l’app Raccourcis.
+
+UNE SEULE APP POUR IPHONE, IPAD ET MAC
+
+BON À SAVOIR
+Alléger des fichiers de cette façon supprime une partie des détails. Gardez toujours une sauvegarde de ce que vous ne pourriez pas remplacer.
+
+Si vous avez acheté Sami avant que son téléchargement devienne gratuit, vous gardez tout ce que vous avez payé.
+
+Conditions d’utilisation (EULA) : https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Politique de confidentialité : https://wemiller.com/privacy/
 
 NOUVEAU DANS SAMI 2 : UNE BOÎTE À OUTILS MÉDIAS
 
@@ -26,19 +63,13 @@ NOUVEAU DANS SAMI 2 : UNE BOÎTE À OUTILS MÉDIAS
 
 APERÇU AVANT VALIDATION
 
-Ne misez plus sur le hasard. Visualisez le rendu exact de vos médias optimisés grâce aux comparaisons côte à côte. Inspectez les détails avant d'enregistrer. Vos photos, vos règles.
-
 TÂCHES SUR MESURE
 
 Créez des tâches d'optimisation ciblées pour des albums, dossiers ou types de fichiers précis. Affinez avec des filtres de date, de taille et bien plus. Sami n'optimise que ce que vous choisissez.
 
 TOUT AUTOMATISER
 
-Programmez vos tâches ou déclenchez-les depuis Shortcuts. Optimisez les nouvelles photos chaque jour, compressez les vidéos avant vos sauvegardes ou lancez une tâche en rentrant chez vous. Une fois réglé, plus rien à faire.
-
 SHORTCUTS ET SIRI, SANS LIMITE
-
-Tout le système de tâches de Sami se pilote depuis Shortcuts : créez des tâches avec de vrais filtres (types de médias, ancienneté, taille minimale, qualité, codec vidéo et résolution maximale), consultez vos tâches, vérifiez leur état et lancez-les. L'action Optimiser les médias traite photos, vidéos et PDF avec le profil de réglages de votre choix, puis transmet les fichiers à l'action suivante. Vous pouvez même modifier les réglages de Sami, et vos tâches apparaissent dans Spotlight.
 
 COMPATIBLE AVEC VOS MÉDIAS
 
@@ -48,59 +79,25 @@ COMPATIBLE AVEC VOS MÉDIAS
 - Photos, vidéos et documents PDF
 - Estimation des gains avant optimisation
 
-LUDIQUE ET INTUITIF
-
-Optimiser ses médias n'a rien d'ennuyeux. Sami offre une interface pleine de charme, aux animations fluides et aux visualisations claires, pour une photothèque agréable à gérer.
-
-APPLICATION UNIVERSELLE
-
-Un seul achat pour iPhone, iPad et Mac, avec les mêmes fonctionnalités partout.
-
-FONCTIONNALITÉS
-
-- Comparaisons côte à côte
-- Accès à la photothèque Apple
-- Optimisation de dossiers personnalisés
-- Planification automatique des tâches
-- Intégration complète à Shortcuts et Siri
-- Tâches accessibles depuis Spotlight
-- Compression des PDF
-- Conversion et combinaison de formats
-- Édition des métadonnées, chapitres et sous-titres
-- Outils Live Photo et films Flash
-- Glisser-déposer de fichiers
-- Estimation des gains d'espace
-- Traitement par lots
-- Qualité réglable ou sans perte visible
-- Application universelle (iOS + macOS)
-- Sans abonnement
-
-IDÉAL POUR
-
-- Libérer de l'espace sur votre appareil
-- Créer des versions allégées de vos médias
-- Archiver d'anciennes photos en qualité réduite
-- Préparer des médias à partager ou téléverser
-- Garder vos bibliothèques de documents légères
-- Entretenir automatiquement votre photothèque
-
 REMARQUE IMPORTANTE
 
 Sami utilise une compression avec perte : les médias optimisés subissent donc une légère perte de qualité. L'aperçu côte à côte vous permet d'évaluer si ce compromis vous convient. Conservez toujours une sauvegarde de vos médias importants.
 
-Téléchargez Sami dès aujourd'hui et reprenez la main sur le stockage de votre appareil.
+Les abonnements se renouvellent automatiquement sauf résiliation au moins 24 heures avant la fin de la période. Gérez-les dans les réglages de votre compte.
+Conditions d’utilisation: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Confidentialité: https://wemiller.com/privacy/
 
 ## keywords
-compression photo,compresser vidéo,réduire pdf,nettoyage stockage,optimiser média,alléger
+réduire,taille,stockage,nettoyage,alléger,redimensionner,convertir,heic,hevc,av1,avif,webp,mp3,média
 
 ## promotional_text
-Récupérez des gigaoctets d'espace grâce à l'optimisation intelligente des médias. Comparez chaque modification avant de valider. Automatisez avec Shortcuts.
+Libérez de l’espace sans perdre vos photos. Comparez avant et après, puis gardez la copie allégée. Gratuit pour 10 éléments par mois, formules illimitées en option.
 
 ## whats_new
-Sécurité et stabilité : lors d’une restauration depuis une sauvegarde, toute entrée pointant hors du dossier de sauvegarde est ignorée, si bien qu’une sauvegarde modifiée ou partagée ne peut plus introduire d’autres fichiers.
+Nouvel écran des formules qui montre ce que chacune apporte. Vos achats sont désormais reconnus sur iPhone et Mac.
 
 ## whats_new_macos
-Sécurité et stabilité : lors d’une restauration depuis une sauvegarde, toute entrée pointant hors du dossier de sauvegarde est ignorée, si bien qu’une sauvegarde modifiée ou partagée ne peut plus introduire d’autres fichiers. Sami vérifie aussi que l’assistant de suppression auquel il parle est bien signé par nous avant de l’utiliser.
+Nouvel écran des formules qui montre ce que chacune apporte. Vos achats sont désormais reconnus sur iPhone et Mac.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

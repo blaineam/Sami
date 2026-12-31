@@ -3,15 +3,52 @@
 <!-- Pulled from App Store Connect. Edit, then: rocket meta Sami -->
 
 ## name
-Sami Media Optimizer
+Sami: Photo & Video Compressor
 
 ## subtitle
-Compress Photos, Videos & PDFs
+Shrink PDFs, free up storage
 
 ## description
-RECLAIM YOUR STORAGE SPACE
+Running out of storage? Sami makes your photos, videos and PDFs smaller, and shows you the difference before you keep anything.
 
-Is your device running out of space? Sami helps you optimize photos, videos, and PDFs with intelligent compression keeping the memories while freeing up gigabytes of storage.
+Slide between the original and the smaller copy. If you can't see a change, keep the small one and get the space back. If you can, change the setting or keep the original.
+
+FREE, EVERY MONTH
+- Optimize 10 items a month
+- Compare every result side by side
+- See the estimated savings before you start
+- Work from Apple Photos or any folder
+
+UNLIMITED AND THE FULL TOOLBOX
+A monthly or yearly subscription, or a one-time lifetime purchase, adds:
+- Unlimited optimizing
+- Watched folders and schedules, so new files are handled for you
+- WebP pictures and AV1 video
+- Titles, artwork, chapters and subtitles for video and music
+- Live Photo tools: take them apart, make new ones, or turn them into animations
+- Combining images into one animation or PDF
+- Pulling frames and soundtracks out of video, and converting audio
+- Playing and recording Flash movies
+- A browser for your backups
+
+YOU CHOOSE WHAT IT TOUCHES
+Point Sami at an album, a folder or a file type, and filter by date and size. It works on what you pick and leaves the rest alone.
+
+VISUALLY LOSSLESS
+Sami can find the smallest size for each photo and video that still looks the same as the original.
+
+SHORTCUTS AND SIRI
+Build tasks, check on them and run them from the Shortcuts app.
+
+ONE APP FOR IPHONE, IPAD AND MAC
+
+GOOD TO KNOW
+Making files smaller this way removes some detail. Always keep a backup of anything you can't replace.
+
+If you bought Sami before it became free to download, you keep everything you paid for.
+
+Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy: https://wemiller.com/privacy/
 
 NEW IN SAMI 2: A MEDIA TOOLBOX
 
@@ -36,8 +73,6 @@ Set tasks to run automatically on a schedule or trigger them from Apple Shortcut
 
 FULL SHORTCUTS & SIRI SUPPORT
 
-Sami's whole job system is scriptable from the Shortcuts app: create optimization tasks with real filters (media types, age, minimum size, quality, video codec and resolution caps), list your tasks, check their status, and queue them to run. The Optimize Media action runs photos, videos, and PDFs straight through Sami's optimizers with the preference profile you choose and hands the optimized files to the next action. You can even read or change Sami's settings from a shortcut, and your tasks show up in Spotlight search.
-
 WORKS WITH YOUR MEDIA
 
 - Apple Photos library integration
@@ -46,59 +81,25 @@ WORKS WITH YOUR MEDIA
 - Photos, videos, and PDF documents
 - Estimate savings before optimizing
 
-FUN & INTUITIVE
-
-Media optimization doesn't have to be boring. Sami features a delightfully playful interface with smooth animations and clear visualizations that make managing your library enjoyable.
-
-UNIVERSAL APPLE APP
-
-One purchase works on iPhone, iPad, and Mac with full feature parity.
-
-FEATURES
-
-- Side-by-side preview comparisons
-- Apple Photos library access
-- Custom folder optimization
-- Automated task scheduling
-- Full Apple Shortcuts & Siri integration
-- Tasks searchable from Spotlight
-- PDF compression support
-- Format conversion and combining
-- Tag, chapter and subtitle editing
-- Live Photo and Flash movie tools
-- Drag and drop files
-- Storage savings estimation
-- Batch processing
-- Quality control settings, or visually lossless per file
-- Universal app (iOS + macOS)
-- No subscription required
-
-PERFECT FOR
-
-- Freeing up device storage
-- Creating reference versions of media
-- Archiving old photos at lower quality
-- Preparing media for sharing or upload
-- Keeping document libraries lean
-- Automated photo library maintenance
-
 IMPORTANT NOTE
 
 Sami uses lossy compression to achieve space savings. There will be some quality loss in optimized media. The side-by-side preview feature helps you evaluate if the quality trade-off meets your needs. Always keep backups of important media.
 
-Download Sami today and take control of your device storage with smart, automated media optimization.
+Subscriptions renew automatically unless cancelled at least 24 hours before the period ends. Manage them in your account settings.
+Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy: https://wemiller.com/privacy/
 
 ## keywords
-photo compress,video optimizer,pdf compress,storage cleaner,media optimizer,shrink photos,batch
+compress,reduce,size,resize,cleaner,space,heic,hevc,av1,avif,webp,mp3,batch,convert,optimizer,media
 
 ## promotional_text
-Reclaim gigabytes of storage with smart media optimization. Preview every change side-by-side before committing. Automate with Apple Shortcuts.
+Free up storage without losing your photos. Compare before and after, then keep the smaller copy. Free for 10 items a month, with optional plans for unlimited use.
 
 ## whats_new
-Security and stability: restoring from a backup now skips any entry that points outside the backup folder, so a tampered or shared backup can no longer pull in other files.
+A new plans screen shows what each plan adds. Something you already bought is now recognised on both iPhone and Mac.
 
 ## whats_new_macos
-Security and stability: restoring from a backup now skips any entry that points outside the backup folder, so a tampered or shared backup can no longer pull in other files. Sami now also checks that the Delete Helper it talks to is genuinely signed by us before using it.
+A new plans screen shows what each plan adds. Something you already bought is now recognised on both iPhone and Mac.
 
 ## marketing_url
 https://wemiller.com/apps/sami/

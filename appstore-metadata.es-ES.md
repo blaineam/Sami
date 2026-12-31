@@ -5,15 +5,52 @@
      source-hashes: name=7924b17d7f12 subtitle=d22bdc0212f1 description=ab439a00c408 keywords=28e900a1f55b promotional_text=e2ff637aa40e whats_new=e96da557d8ed whats_new_macos=e96da557d8ed -->
 
 ## name
-Sami Optimizador Multimedia
+Sami: Comprimir fotos y vídeos
 
 ## subtitle
-Comprime fotos, vídeos y PDF
+Reduce PDF y libera espacio
 
 ## description
-RECUPERA ESPACIO EN TU DISPOSITIVO
+¿Te quedas sin espacio? Sami reduce el tamaño de tus fotos, vídeos y PDF, y te enseña la diferencia antes de que guardes nada.
 
-¿Te estás quedando sin espacio? Sami optimiza fotos, vídeos y PDF con compresión inteligente: conserva tus recuerdos y libera gigas de almacenamiento.
+Desliza entre el original y la copia más pequeña. Si no ves ningún cambio, quédate con la pequeña y recupera el espacio. Si lo ves, cambia el ajuste o conserva el original.
+
+GRATIS, CADA MES
+- Optimiza 10 elementos al mes
+- Compara cada resultado lado a lado
+- Mira el ahorro estimado antes de empezar
+- Trabaja desde Fotos de Apple o desde cualquier carpeta
+
+SIN LÍMITE Y CON TODAS LAS HERRAMIENTAS
+Una suscripción mensual o anual, o una compra única de por vida, añade:
+- Optimización ilimitada
+- Carpetas vigiladas y programación, para que los archivos nuevos se procesen solos
+- Imágenes WebP y vídeo AV1
+- Títulos, carátulas, capítulos y subtítulos para vídeo y música
+- Herramientas para Live Photos: desmóntalas, crea otras nuevas o conviértelas en animaciones
+- Unión de varias imágenes en una sola animación o PDF
+- Extracción de fotogramas y bandas sonoras de un vídeo, y conversión de audio
+- Reproducción y grabación de películas Flash
+- Un explorador para tus copias de seguridad
+
+TÚ ELIGES QUÉ TOCA
+Indícale a Sami un álbum, una carpeta o un tipo de archivo, y filtra por fecha y tamaño. Trabaja con lo que eliges y deja el resto como está.
+
+SIN PÉRDIDA VISIBLE
+Sami puede encontrar, para cada foto y cada vídeo, el tamaño más pequeño que se sigue viendo igual que el original.
+
+ATAJOS Y SIRI
+Crea tareas, consulta cómo van y ejecútalas desde la app Atajos.
+
+UNA SOLA APP PARA IPHONE, IPAD Y MAC
+
+CONVIENE SABERLO
+Reducir archivos de esta forma elimina algo de detalle. Guarda siempre una copia de seguridad de lo que no puedas reemplazar.
+
+Si compraste Sami antes de que la descarga fuera gratuita, conservas todo lo que pagaste.
+
+Condiciones de uso (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Política de privacidad: https://wemiller.com/privacy/
 
 NOVEDAD EN SAMI 2: UNA CAJA DE HERRAMIENTAS MULTIMEDIA
 
@@ -34,11 +71,7 @@ Crea tareas de optimización a medida para álbumes, carpetas o tipos de archivo
 
 AUTOMATÍZALO TODO
 
-Programa las tareas para que se ejecuten solas o actívalas desde Shortcuts. Optimiza las fotos nuevas cada día, comprime vídeos antes de una copia de seguridad o lanza tareas al llegar a casa. Configúralo y olvídate.
-
 COMPATIBLE CON SHORTCUTS Y SIRI
-
-Todo el sistema de tareas de Sami se puede automatizar desde la app Shortcuts: crea tareas con filtros reales (tipo de archivo, antigüedad, tamaño mínimo, calidad, códec y resolución máxima de vídeo), consulta tus tareas, revisa su estado y ponlas en cola. La acción Optimizar archivos procesa fotos, vídeos y PDF con el perfil de preferencias que elijas y entrega el resultado a la siguiente acción. Incluso puedes consultar o cambiar los ajustes de Sami desde un atajo, y tus tareas aparecen en Spotlight.
 
 FUNCIONA CON TUS ARCHIVOS
 
@@ -48,59 +81,25 @@ FUNCIONA CON TUS ARCHIVOS
 - Fotos, vídeos y documentos PDF
 - Cálculo del ahorro antes de optimizar
 
-DIVERTIDA E INTUITIVA
-
-Optimizar archivos no tiene por qué ser aburrido. Sami luce una interfaz desenfadada, con animaciones fluidas y gráficos claros que hacen que gestionar tu biblioteca sea un placer.
-
-APP UNIVERSAL
-
-Una sola compra para iPhone, iPad y Mac, con todas las funciones en cada dispositivo.
-
-FUNCIONES
-
-- Comparativas lado a lado
-- Acceso a la fototeca de Fotos
-- Optimización de carpetas propias
-- Programación automática de tareas
-- Integración total con Shortcuts y Siri
-- Tareas localizables desde Spotlight
-- Compresión de PDF
-- Conversión y combinación de formatos
-- Edición de etiquetas, capítulos y subtítulos
-- Herramientas para Live Photos y películas Flash
-- Arrastrar y soltar archivos
-- Estimación del espacio ahorrado
-- Procesamiento por lotes
-- Ajustes de calidad o sin pérdida visible archivo a archivo
-- App universal (iOS + macOS)
-- Sin suscripción
-
-IDEAL PARA
-
-- Liberar espacio en el dispositivo
-- Crear versiones de consulta de tus archivos
-- Archivar fotos antiguas con menor calidad
-- Preparar archivos para compartir o subir
-- Mantener a raya tus bibliotecas de documentos
-- Cuidar la fototeca de forma automática
-
 NOTA IMPORTANTE
 
 Sami usa compresión con pérdida para ahorrar espacio, así que habrá cierta pérdida de calidad. La vista previa lado a lado te ayuda a valorar si el resultado te convence. Haz siempre copias de seguridad de los archivos importantes.
 
-Descarga Sami hoy mismo y toma el control del almacenamiento con una optimización inteligente y automática.
+Las suscripciones se renuevan solas salvo que se cancelen al menos 24 horas antes del final del periodo. Gestiónalas en los ajustes de tu cuenta.
+Condiciones de uso: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacidad: https://wemiller.com/privacy/
 
 ## keywords
-comprimir fotos,optimizar video,comprimir pdf,liberar espacio,reducir fotos,limpiar
+compresor,almacenamiento,limpiar,tamaño,redimensionar,convertir,heic,hevc,avif,webp,mp3,lote,memoria
 
 ## promotional_text
-Recupera gigas de almacenamiento con optimización inteligente. Compara cada cambio antes de aplicarlo. Automatízalo con Shortcuts.
+Libera espacio sin perder tus fotos. Compara el antes y el después y quédate con la copia pequeña. Gratis para 10 elementos al mes, con planes opcionales sin límite.
 
 ## whats_new
-Seguridad y estabilidad: al restaurar desde una copia, se omite cualquier entrada que apunte fuera de la carpeta de la copia, así que una copia manipulada o compartida ya no puede introducir otros archivos.
+Nueva pantalla de planes que muestra lo que añade cada uno. Lo que ya compraste se reconoce ahora en iPhone y Mac.
 
 ## whats_new_macos
-Seguridad y estabilidad: al restaurar desde una copia, se omite cualquier entrada que apunte fuera de la carpeta de la copia, así que una copia manipulada o compartida ya no puede introducir otros archivos. Sami también comprueba que el ayudante de borrado con el que habla esté realmente firmado por nosotros antes de usarlo.
+Nueva pantalla de planes que muestra lo que añade cada uno. Lo que ya compraste se reconoce ahora en iPhone y Mac.
 
 ## marketing_url
 https://wemiller.com/apps/sami/
