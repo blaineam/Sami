@@ -45,15 +45,31 @@ final class SamiPurchaseChecks: XCTestCase {
     }
 }
 
+/// Run on its own, before the purchase checks: on a simulator that has never run a StoreKit test, the first process gets
+/// its products but `Product.purchase()` can hang there. This one opens the local store and buys nothing.
+final class SamiStoreKitPrimeTests: XCTestCase {
+    @MainActor
+    func testOpenTheLocalStore() async throws {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["SUITE_STOREKIT"], "SUITE_STOREKIT not set")
+        let session = try LocalStoreKit(path: path)
+        let products = try await Product.products(for: [SamiSuiteConfig.lifetimeProductID])
+        XCTAssertEqual(products.count, 1, "the local store is open")
+        session.clear()
+    }
+}
+
 /// `SKTestSession` loaded at run time: importing StoreKitTest does not build here, its headers use a deprecated type
 /// and the project treats that warning as an error.
 private struct LocalStoreKit {
     private let session: NSObject
     init(path: String) throws {
-        let xcode = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] ?? "/Applications/Xcode.app/Contents/Developer"
-        let dev = xcode + "/Platforms/iPhoneSimulator.platform/Developer/Library"
-        _ = Bundle(path: dev + "/Frameworks/StoreKitTest.framework")?.load()
-        let cls = try XCTUnwrap(NSClassFromString("SKTestSession") as? NSObject.Type, "StoreKitTest did not load")
+        // The install name, which the simulator resolves inside its own runtime; a test run also has that folder on its
+        // framework path.
+        if dlopen("/Developer/Library/Frameworks/StoreKitTest.framework/StoreKitTest", RTLD_NOW) == nil {
+            _ = dlopen("StoreKitTest.framework/StoreKitTest", RTLD_NOW)
+        }
+        let why = dlerror().map { String(cString: $0) } ?? ""
+        let cls = try XCTUnwrap(NSClassFromString("SKTestSession") as? NSObject.Type, "StoreKitTest did not load " + why)
         let blank = cls.perform(NSSelectorFromString("alloc"))?.takeUnretainedValue() as? NSObject
         let made = blank?.perform(NSSelectorFromString("initWithContentsOfURL:error:"), with: URL(fileURLWithPath: path), with: nil)?
             .takeUnretainedValue() as? NSObject

@@ -2,7 +2,7 @@
 # purchase, and earlier buyers and the free limit hold. No secrets. Prices in Checks.storekit are made up for the test.
 name: focused checks
 on:
-  push: { branches: [paywall-2.4.2] }
+  push: { branches: [paywall-2.4.2, paywall-2.4.2-checks] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency:
@@ -27,9 +27,12 @@ jobs:
       - name: Purchases, restore, earlier buyers, free limit, saved data, paywall (iPhone)
         run: |
           cp Tools/focused-checks/SamiPurchaseChecks.swift SamiTests/
+          TEST_RUNNER_SUITE_STOREKIT="$PWD/Tools/focused-checks/Checks.storekit" \
+            xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$IPHONE" \
+            -only-testing:SamiTests/SamiStoreKitPrimeTests $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
           only=""
           for c in SamiPurchaseChecks SamiPaywallTests SamiEarlierBuyerTests FreeTierQuotaTests PersistenceMigrationTests; do only="$only -only-testing:SamiTests/$c"; done
-          TEST_RUNNER_SUITE_STOREKIT="$PWD/Tools/focused-checks/Checks.storekit" TEST_RUNNER_DEVELOPER_DIR="$(xcode-select -p)" \
+          TEST_RUNNER_SUITE_STOREKIT="$PWD/Tools/focused-checks/Checks.storekit" \
             xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$IPHONE" \
             $only -only-testing:SamiUITests/SamiPaywallUITests $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
       - name: Paywall (iPad)
