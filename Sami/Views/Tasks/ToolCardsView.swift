@@ -75,16 +75,15 @@ struct ToolCardsView: View {
                 .frame(width: 32, height: 32)
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(tool.title)
-                        .font(.headline)
-                    if tool.feature != nil, !suite.isPro { SamiLockChip() }
-                }
+                Text(tool.title)
+                    .font(.headline)
                 Text(tool.detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
+                // Under the text: beside the title, a narrow card broke the chip's words letter by letter.
+                if tool.feature != nil, !suite.isPro { SamiLockChip().padding(.top, 3) }
             }
             Spacer(minLength: 0)
         }

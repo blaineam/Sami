@@ -7,6 +7,8 @@
 - A new plans screen: each paid feature shown as a picture, with the price, renewal terms, Restore and the legal links always in view. It offers Sami monthly, yearly or once, then Miller Suite and Ultimate, and never sells something you already have.
 - The plans are now offered once after the first run that saved space (it used to take five runs on three days). Later offers are unchanged.
 - A purchase of Miller Suite or Ultimate in another Miller app is now picked up reliably, on every platform.
+- The "Miller Suite" lock on a tool card sits under its text, so it no longer breaks letter by letter on a narrow card.
+- "No Tasks" and its explanation can be read in light appearance (they were black on the dark background).
 
 ### Fixed
 - People who bought Sami before it became free could still meet the paywall. A purchase made on iPhone now counts on the Mac and the reverse, and TestFlight no longer forgets that you had Sami before.

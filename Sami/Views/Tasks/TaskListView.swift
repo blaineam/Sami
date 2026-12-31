@@ -536,6 +536,8 @@ struct TaskListView: View {
             .accessibilityIdentifier("taskList.createFirst")
         }
         .background(.clear)
+        // The screen behind is dark in both appearances.
+        .environment(\.colorScheme, .dark)
     }
 
     // MARK: - Task List

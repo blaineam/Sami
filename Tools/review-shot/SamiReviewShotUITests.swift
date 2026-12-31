@@ -43,8 +43,14 @@ final class SamiReviewShotUITests: XCTestCase {
         for (name, appearance) in [("light", XCUIDevice.Appearance.light), ("dark", .dark)] {
             XCUIDevice.shared.appearance = appearance
             let app = XCUIApplication()
-            app.launchArguments = ["-UITestMode", "-UITestScenario", "empty", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            // An ordinary launch of a fresh install: the test-mode arguments unlock everything, which is the quiet gray gem.
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
             app.launch()
+            // A debug build greets every ordinary launch.
+            let start = app.buttons["Get Started"].firstMatch
+            if start.waitForExistence(timeout: 30) { start.tap() }
+            let no = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"].firstMatch
+            if no.waitForExistence(timeout: 10) { no.tap() }
             XCTAssertTrue(app.buttons["SuitePlansButton"].firstMatch.waitForExistence(timeout: 60))
             sleep(3)
             try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: out + "/tile-" + name + ".png"))

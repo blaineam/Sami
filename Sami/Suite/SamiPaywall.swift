@@ -122,8 +122,9 @@ struct SamiLockChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "lock.fill")
-            Text(String(localized: "Miller Suite"))
+            Text(String(localized: "Miller Suite")).lineLimit(1)
         }
+        .fixedSize()
         .font(.caption2.weight(.semibold))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
