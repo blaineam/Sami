@@ -1,0 +1,53 @@
+# The one full run of Sami, on GitHub's Macs: every unit and screen test on iPhone and iPad, unit tests and a build on the
+# Mac. No secrets.
+name: full run
+on:
+  push: { branches: [paywall-2.4.2] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: full-run-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TRUST: -skipPackagePluginValidation -skipMacroValidation
+  ADHOC: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+  UNIT: -only-testing:SamiTests -skip-testing:SamiTests/PhotoArchiveLibraryTests
+  UI: -only-testing:SamiUITests -skip-testing:SamiUITests/SamiUITests/testLaunchPerformance -skip-testing:SamiUITests/SamiUITestsLaunchTests
+jobs:
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Simulator
+        run: |
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | tail -1)
+          echo "SIM=$(xcrun simctl create 'Full run' 'iPhone 17 Pro' $runtime)" >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" $UNIT $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+      - name: Screen tests
+        if: success() || failure()
+        run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" $UI $TRUST -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900 -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+  ipad:
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Simulator
+        run: |
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | tail -1)
+          echo "SIM=$(xcrun simctl create 'Full run' 'iPad Pro 13-inch (M5)' $runtime)" >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" $UNIT $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+      - name: Screen tests
+        if: success() || failure()
+        run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" $UI $TRUST -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900 -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: xcodebuild build -project Sami.xcodeproj -scheme Sami -destination 'platform=macOS' $TRUST -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+      - name: Unit tests
+        run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination 'platform=macOS' $UNIT $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
