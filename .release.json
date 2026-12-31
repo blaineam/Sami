@@ -1,0 +1,13 @@
+{
+  "versions": [{"file": "Sami.xcodeproj/project.pbxproj", "match": "MARKETING_VERSION = (\\d+\\.\\d+\\.\\d+);"}],
+  "workflows": ["apple-release.yml"],
+  "stages": "pipeline",
+  "storeText": {"apple": ["appstore-metadata*.md"]},
+  "apple": {
+    "bundleId": "com.blainemiller.Sami",
+    "platforms": ["IOS", "MAC_OS"],
+    "builder": "xcode-cloud",
+    "project": "Sami.xcodeproj",
+    "scheme": "Sami"
+  }
+}
