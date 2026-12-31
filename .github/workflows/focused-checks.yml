@@ -61,6 +61,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { repository: blaineam/ark, ref: f8053798b32fb8178b5237f8977b42779cb3f461 }
+        with: { repository: blaineam/ark, ref: 17dcf0e9df52be466a12d7920c6997fd96a909c5 }
       - name: Plan sharing and purchase rules (MillerSuite)
         run: swift test --package-path MillerSuite --no-parallel
