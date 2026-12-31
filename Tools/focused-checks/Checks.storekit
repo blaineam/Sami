@@ -1,0 +1,185 @@
+{
+  "identifier": "CAP1",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "99.99",
+      "familyShareable": false,
+      "internalID": "110",
+      "localizations": [
+        {
+          "description": "Ultimate Lifetime",
+          "displayName": "Ultimate Lifetime",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.blainemiller.Sami.suite.ultimate.lifetime",
+      "referenceName": "Ultimate Lifetime",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "49.99",
+      "familyShareable": false,
+      "internalID": "111",
+      "localizations": [
+        {
+          "description": "Sami Lifetime",
+          "displayName": "Sami Lifetime",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.blainemiller.Sami.lifetime",
+      "referenceName": "Sami Lifetime",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {},
+  "subscriptionGroups": [
+    {
+      "id": "21000001",
+      "localizations": [],
+      "name": "Plans",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "101",
+          "localizations": [
+            {
+              "description": "Miller Suite monthly",
+              "displayName": "Miller Suite monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.blainemiller.Sami.suite.suite.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Miller Suite monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "102",
+          "localizations": [
+            {
+              "description": "Miller Suite yearly",
+              "displayName": "Miller Suite yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.blainemiller.Sami.suite.suite.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Miller Suite yearly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription",
+          "introductoryOffer": {
+            "internalID": "103",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          }
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "3.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "104",
+          "localizations": [
+            {
+              "description": "Ultimate monthly",
+              "displayName": "Ultimate monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.blainemiller.Sami.suite.ultimate.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Ultimate monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "29.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "105",
+          "localizations": [
+            {
+              "description": "Ultimate yearly",
+              "displayName": "Ultimate yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.blainemiller.Sami.suite.ultimate.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Ultimate yearly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription",
+          "introductoryOffer": {
+            "internalID": "106",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          }
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "1.99",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "107",
+          "localizations": [
+            {
+              "description": "Sami Pro Monthly",
+              "displayName": "Sami Pro Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.blainemiller.Sami.pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Sami Pro Monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "9.99",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "108",
+          "localizations": [
+            {
+              "description": "Sami Pro Yearly",
+              "displayName": "Sami Pro Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.blainemiller.Sami.pro.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Sami Pro Yearly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription",
+          "introductoryOffer": {
+            "internalID": "109",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          }
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

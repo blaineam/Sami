@@ -50,7 +50,8 @@ final class SamiPurchaseChecks: XCTestCase {
 private struct LocalStoreKit {
     private let session: NSObject
     init(path: String) throws {
-        let dev = "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library"
+        let xcode = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] ?? "/Applications/Xcode.app/Contents/Developer"
+        let dev = xcode + "/Platforms/iPhoneSimulator.platform/Developer/Library"
         _ = Bundle(path: dev + "/Frameworks/StoreKitTest.framework")?.load()
         let cls = try XCTUnwrap(NSClassFromString("SKTestSession") as? NSObject.Type, "StoreKitTest did not load")
         let blank = cls.perform(NSSelectorFromString("alloc"))?.takeUnretainedValue() as? NSObject
