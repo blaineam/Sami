@@ -84,6 +84,8 @@ struct TaskListView: View {
                         showingPlans = true
                     }
                 }
+                // Without the system's glass, which washes the gem out and clips its tile.
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
                         Button {
