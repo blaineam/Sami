@@ -138,7 +138,7 @@ export default {
     //    run it when touching PhotoArchive / VerifiedCopy.
     'photos-archive-nas': {
       type: 'cmd',
-      cmd: './scripts/qa-photos-archive.sh',
+      cmd: '/Users/blainemiller/Worktrees/hopps-qa/sami-nas-guest.sh',
       env: {
         SAMI_QA_NAS_URL: process.env.SAMI_QA_NAS_URL ?? 'smb://nas.invalid/QA',
         SAMI_QA_NAS_MOUNT: process.env.SAMI_QA_NAS_MOUNT ?? '/Volumes/QA',
