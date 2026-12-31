@@ -53,6 +53,7 @@ export default {
     //    -parallel-testing-enabled NO because the optimizer services are
     //    process-global singletons.
     unit: {
+      buildGroup: 'unit',   // one compile shared by unit, ipad, migration (same scheme, platform, signing)
       type: 'xcodebuild-test',
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
@@ -79,6 +80,7 @@ export default {
     //    can't ship on the iPhone suite's say-so. Run it after `unit`, not
     //    beside it — one simulator at a time.
     ipad: {
+      buildGroup: 'unit',   // one compile shared by unit, ipad, migration (same scheme, platform, signing)
       type: 'xcodebuild-test',
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
@@ -96,6 +98,7 @@ export default {
     //    out of UserDefaults, and settings round-trips (incl. the known-issue
     //    1.0 payload). Also part of `unit`.
     migration: {
+      buildGroup: 'unit',   // one compile shared by unit, ipad, migration (same scheme, platform, signing)
       type: 'xcodebuild-test',
       project: 'Sami.xcodeproj',
       scheme: 'Sami',
@@ -298,7 +301,9 @@ export default {
       // Measured 70.6% on 2026-10-14 (first per-file measurement).
       coverageFloor: 68,
       description: 'SamiTests + SamiUITests together on iPhone — the app-wide line coverage figure',
-      tags: ['ui', 'coverage'],
+      // 'manual' keeps it out of Hopps' automatic QA: its constituents (unit + UI) already run there and Hopps
+      // unions their per-line coverage by file, so this repeats ~15 min of work for the same figure. Run it by hand.
+      tags: ['ui', 'coverage', 'manual'],
     },
   },
 
