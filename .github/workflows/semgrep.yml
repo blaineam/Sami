@@ -36,6 +36,8 @@ jobs:
             --config p/security-audit --config p/secrets --config p/swift --severity ERROR \
             --exclude node_modules --exclude Pods --exclude .build --exclude vendor --exclude '*.min.js' \
             --sarif-output=semgrep.sarif > /dev/null 2> semgrep.err || { echo "The scan itself failed (exit $?)."; exit 1; }
+          # Lines marked as looked at (nosemgrep) stay out of the Security tab.
+          jq 'del(.runs[].results[]? | select((.suppressions // []) | length > 0))' semgrep.sarif > kept.sarif && mv kept.sarif semgrep.sarif
           echo "Scanned with $(jq '[.runs[].tool.driver.rules[]] | length' semgrep.sarif) rules."
       - name: File the results
         # A pull request from a fork can't write to the Security tab.

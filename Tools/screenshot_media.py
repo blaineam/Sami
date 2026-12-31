@@ -76,7 +76,7 @@ FILM_ART = [EARTH, CANYON, ROCK]
 
 
 def run(*cmd):
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)  # nosemgrep: dangerous-subprocess-use-audit (fixed commands, no shell)
 
 
 def fresh(path):
