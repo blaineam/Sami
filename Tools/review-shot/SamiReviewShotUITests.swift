@@ -1,7 +1,7 @@
 import XCTest
 
 /// App Review pictures, one per purchase, on the real paywall against a local StoreKit configuration. Not part of the test
-/// target: `run-review-shot.sh` copies it there in the QA guest only.
+/// target: copy it into the UI tests in a test VM, with a StoreKit file in `TEST_RUNNER_SUITE_STOREKIT`.
 final class SamiReviewShotUITests: XCTestCase {
     @MainActor
     func testReviewScreenshots() throws {
