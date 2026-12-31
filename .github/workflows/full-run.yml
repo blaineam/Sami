@@ -21,13 +21,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Simulator
         run: |
-          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | tail -1)
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9A-Za-z-]+' | tail -1)
           echo "SIM=$(xcrun simctl create 'Full run' 'iPhone 17 Pro' $runtime)" >> "$GITHUB_ENV"
+          grep -q '^SIM=.' "$GITHUB_ENV"
       - name: Unit tests
         run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" $UNIT $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
       - name: Screen tests
         if: success() || failure()
         run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" $UI $TRUST -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900 -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+      - name: Every purchase and restore
+        if: success() || failure()
+        run: |
+          cp Tools/focused-checks/SamiPurchaseChecks.swift SamiTests/
+          for suite in SamiStoreKitPrimeTests SamiPurchaseChecks; do
+            TEST_RUNNER_SUITE_STOREKIT="$PWD/Tools/focused-checks/Checks.storekit" \
+              xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" \
+              -only-testing:SamiTests/$suite $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+          done
   ipad:
     runs-on: xcode-27
     timeout-minutes: 150
@@ -35,8 +45,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Simulator
         run: |
-          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | tail -1)
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9A-Za-z-]+' | tail -1)
           echo "SIM=$(xcrun simctl create 'Full run' 'iPad Pro 13-inch (M5)' $runtime)" >> "$GITHUB_ENV"
+          grep -q '^SIM=.' "$GITHUB_ENV"
       - name: Unit tests
         run: xcodebuild test -project Sami.xcodeproj -scheme Sami -destination "platform=iOS Simulator,id=$SIM" $UNIT $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
       - name: Screen tests

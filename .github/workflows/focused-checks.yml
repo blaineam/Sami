@@ -2,7 +2,7 @@
 # purchase, and earlier buyers and the free limit hold. No secrets. Prices in Checks.storekit are made up for the test.
 name: focused checks
 on:
-  push: { branches: [paywall-2.4.2, paywall-2.4.2-checks] }
+  push: { branches: [paywall-2.4.2] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency:
@@ -21,9 +21,10 @@ jobs:
         with: { ref: review-shots, path: last-release }
       - name: Simulators
         run: |
-          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | tail -1)
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9A-Za-z-]+' | tail -1)
           echo "IPHONE=$(xcrun simctl create 'Checks iPhone' 'iPhone 17 Pro' $runtime)" >> "$GITHUB_ENV"
           echo "IPAD=$(xcrun simctl create 'Checks iPad' 'iPad Pro 13-inch (M5)' $runtime)" >> "$GITHUB_ENV"
+          grep -q '^IPAD=.' "$GITHUB_ENV"
       - name: Purchases, restore, earlier buyers, free limit, saved data, paywall (iPhone)
         run: |
           cp Tools/focused-checks/SamiPurchaseChecks.swift SamiTests/
